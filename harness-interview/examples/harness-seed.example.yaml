@@ -1,0 +1,116 @@
+version: 1
+targets: [claude-code, codex]   # 대상 호스트: claude-code|codex|both(=[claude-code, codex], 선권고)
+presets: [spring, private-aks]   # 앱 스택 + 배포 환경 복수 선택
+project:
+  name: example-msa
+  type: existing
+  goal: "MSA 멀티 프로젝트에 Stage 1 하네스를 적용한다"
+  risk: normal
+topology:
+  kind: multi-repo-msa
+  services:
+    - {name: order-service, owner: team-a, path: services/order}
+    - {name: payment-service, owner: team-b, path: services/payment}
+  contract_dir: contracts
+  inherit_common: true
+stack:
+  languages: [java]
+  frameworks: [spring-boot]
+  build_cmd: "./gradlew build"
+  test_cmd: "./gradlew test"
+  lint_cmd: "./gradlew check"
+autonomy:
+  level: gated
+  bypass_permissions: forbidden
+permission:
+  sandbox: true
+  sandbox_auto_allow: false
+  deny_paths: [".env", "~/.ssh/**"]
+  deny_commands: ["rm -rf", "curl"]
+  network: ask
+verification:
+  verify_script: true
+  ci_gate: true
+  review_lenses: [correctness, security]
+  reviewer: true
+  stop_hook_timeout_sec: 120
+  tdd: recommended   # 기본값(미확정) — 스펙 확정 후 첫 구현 착수 전에 off|recommended(선권고)|required 중 선택
+  tdd_confirmed: false  # 선택 확정 시 true
+implementation:
+  mode: interactive   # 기본값(선권고, 미확정) — 스펙 확정 게이트에서 TDD와 함께 interactive|ralph 중 선택. 랄프는 토큰 소모가 훨씬 크다
+  mode_confirmed: false  # 선택 확정 시 true
+  ralph_report_interval: 0  # 랄프 보고 주기 (--report-every 값: 0=종료·중단 시에만, 1=매 반복, N=N회마다)
+  cross_review: codex  # 교차 리뷰 (codex|off, 선권고: codex 있으면 사용)
+  cross_review_confirmed: false  # 게이트에서 선택 확정 시 true
+  orchestration: sequential  # 오케스트레이션 (sequential|external|off, 선권고: 순차 랄프)
+  orchestration_confirmed: false  # 게이트에서 선택 확정 시 true
+traceability:
+  enabled: true
+  ledger: traceability.yaml
+  adr_dir: docs/adr
+  req_id_required: true
+team:
+  size: 5
+  sharing: project
+  managed_settings: false
+cost:
+  model_policy: tiered
+  max_turns: 50
+  context_policy: compact-at-milestone
+mcp:
+  allowlist: [context7]
+  approval: per-server
+  registry: "https://npm-mirror.example.com/"   # 사내 npm 미러(https만). npx MCP에 --registry로 반영됨. 없으면 npx 자동 설치·무결성 미검증 경고
+memory:
+  enabled: true
+  max_lines: 150
+pr:
+  automation: draft      # 1단계: push + Draft PR까지만. Ready·리뷰 요청·머지는 사람
+  base_branch: main
+  branch_prefix: feature/
+  labels: []
+  reviewers: []
+  merge_method: squash
+pm:
+  mode: basic            # none|basic|full (선권고 basic: 담당·기한·마일스톤·진행현황)
+  report_path: docs/pm-report.md
+  overdue_warn_days: 3
+  # 대시보드는 세션 시작 자동실행 없음 (--html 정적 파일 / --serve 로컬 서버 수동)
+  nag_on_start: summary  # off|summary(선권고)|detail — 세션 시작 잔소리(기한 초과·장기 차단·담당 미정·기한 임박). 구버전 seed 기본 summary, 항목 없으면 무출력
+agents:
+  - {name: contract-reviewer, role: "서비스 간 계약 변경의 영향 범위 검토", model_tier: standard}
+skills:
+  - {name: traceability-check, purpose: "REQ-코드-테스트 연결 누락 검사"}
+interview:
+  interviewer: "하네스 담당자"
+  approver: "팀장"
+  approval_evidence: {type: pr, ref: "https://github.com/example-org/example-repo/pull/7"}   # 승인 외부 증거(git-commit|pr|codeowners). auto-merge/pm full/고위험(risk high 이상)이면 필수, 그 외 없으면 WARN
+  approved_at: "2026-12-15T15:00:00+09:00"
+  ambiguity: 0.135
+  clarity:
+    goal: 0.9
+    topology: 0.9
+    stack: 0.95
+    autonomy: 0.85
+    permission: 0.9
+    verification: 0.9
+    traceability: 0.85
+    team: 0.8
+    cost: 0.7
+    mcp_memory: 0.7
+  decisions:
+    - dimension: permission
+      decision: "sandbox on, autoAllow off, .env와 ~/.ssh/** 차단, 네트워크는 ask"
+      rationale: "서비스별 자격증명이 섞여 있어 비밀값 차단이 게이트 차원이다"
+      rejected: ["sandbox off — 격리 없이 자율 실행하면 사고 범위가 서비스 전체로 번진다"]
+    - dimension: verification
+      decision: "verify.sh 단일 진입점 + CI 게이트 + reviewer 기본 포함"
+      rationale: "계약 변경이 잦아 완료 판정을 실행 가능한 검사로 고정해야 한다"
+      rejected: ["수동 확인만 — 계약 누락을 머지 전에 막을 수 없다"]
+    - dimension: autonomy
+      decision: "gated + PR 자동화 draft (push + Draft PR까지만) + 요구사항 PM basic"
+      rationale: "팀 공유 레포라 위험 작업 승인이 필요하고, PR은 Draft까지만 자동화해 Ready·리뷰 요청·머지는 사람이 한다. 요구사항 담당·기한 추적은 파일 기반 PM basic으로 충분하다"
+      rejected: ["auto — 검증 게이트가 아직 없음", "ready/auto-merge — 리뷰·머지 자동화는 아직 팀 합의 전", "pm none — 담당·기한 추적 수단이 없음", "pm full — 승인 게이트·GitHub Issues 연동은 아직 팀 합의 전"]
+  risk_acceptance: []   # 구조화 항목만: [{target: auto-merge|sandbox-off|deny-empty, accepted: true, reason: "10자 이상"}]
+  assumptions: ["cost 차원은 기본값 채택"]
+  open_questions: []

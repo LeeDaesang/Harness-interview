@@ -1,0 +1,174 @@
+# spec-seed 예시 — 스펙 인터뷰 결과를 결정화한 파일
+# 문자열 값은 콜론·특수문자가 있어도 안전하도록 따옴표로 감싼다.
+project: example-order-system
+# 제품 방향: 기획 인터뷰 앞단에서 형태·구조를 신호 기반으로 선권고해 정한다.
+# 이미 정해진 프로젝트는 다시 묻지 않고 기록만 한다. 비어 있으면 req_check P2.
+# 구조가 msa면 하네스 인터뷰 Round 0 토폴로지 확정으로 이어진다.
+product_direction:  # deployment: environment on-premise|cloud|hybrid, runtime vm|container|serverless|managed
+  form: web
+  architecture: modular-monolith
+  deployment: {environment: cloud, runtime: container, managed_services: ["관리형 DB"], existing_integration: "기존 회원 시스템 SSO 연동"}
+  rationale: "단일 팀, 화면 중심이라 모듈러 모놀리식으로 시작"
+problem: "주문 처리가 수작업이라 누락과 지연이 잦다"
+users:
+  - "고객: 주문 생성/조회"
+  - "운영자: 주문 상태 관리"
+scope_in:
+  - "주문 생성/조회/취소"
+  - "결제 연동"
+scope_out:
+  - "배송 추적 (2차)"
+  - "쿠폰/프로모션"
+success_metrics:       # KPI: 성공 판정 수치. v0.10.0부터 MET- ID 부여
+  # baseline(기준선)·measure(측정 담당·시점·관찰 방법)는 선택 필드.
+  # 기획 REQ 지표에서 비어 있으면 req_check P2 경고.
+  - {id: MET-001, text: "주문 누락률 월 0.1% 이하", baseline: "현재 월 1.2%", measure: {owner: "기획", when: "출시 후 4주", source: "주문 로그 집계"}}
+  - {id: MET-002, text: "주문 생성 성공률 99.9% 이상", baseline: "현재 99.5%", measure: {owner: "개발", when: "출시 후 2주", source: "API 성공률 대시보드"}}
+pm:
+  mode: basic            # none|basic|full. 없으면 harness-seed pm.mode를 따르고, 둘 다 없으면 none
+  report_path: docs/pm-report.md
+  overdue_warn_days: 3
+# approval:              # pm.mode=full일 때 필수 (없으면 render_specs 거부)
+#   approver: "팀장"
+#   approved_at: "2026-12-15"
+#   scope: "REQ-001~REQ-002"
+#   evidence: {type: pr, ref: "https://github.com/example-org/example-repo/pull/9"}   # 승인 외부 증거. full이면 approval.evidence 또는 harness-seed interview.approval_evidence 중 하나 필수
+requirements:
+  # requirement_kind: planning(기획) | development(개발). 없으면 development로 취급.
+  # 기획 REQ 예시는 주석으로만 둔다. 실제로 쓰면 대응 개발 REQ를 승인받아
+  # 등록하고 개발 REQ에 source_requirements: ["REQ-000"]을 연결한다.
+  # - id: REQ-000
+  #   title: "주문 상태 안내 정책"
+  #   requirement_kind: planning
+  #   priority: must
+  #   purpose: "주문 상태 문의로 인한 운영 비용을 줄인다"  # 기획 REQ 필수
+  #   success_metrics: [{id: MET-101, text: "주문 상태 문의율 월 10% 이하", baseline: "현재 월 18%", measure: {owner: "기획", when: "출시 후 4주", source: "문의 로그 집계"}}]  # 기획 REQ 필수, baseline/measure 없으면 P2
+  #   scope_out: ["배송 실시간 추적은 제외"]              # 기획 REQ 필수
+  #   journey: "주문 완료 → 상태 변경 알림 → 실패 시 재시도 → 취소 시 중단"
+  #   policy_rules: [{id: POL-101, text: "본인 주문만 조회, 운영자는 전체 조회"}]  # 정책·권한 있으면 사실상 필수
+  #   approver: "운영팀장"                                 # 없으면 req_check P2
+  #   priority_rationale: "문의 비용이 가장 크다"
+  #   acceptance: [{id: AC-101, format: checklist, checklist: ["주문 상태 문의율 월 10% 이하"], verifies: [MET-101], verification: [TEST-101]}]
+  - id: REQ-001
+    requirement_kind: development
+    title: "주문 생성 API"
+    priority: must
+    owner: team-a        # 담당 (full 모드 이슈 연동 시 GitHub 사용자명 권장)
+    due: "2027-01-15"    # YYYY-MM-DD
+    milestone: M1
+    estimate: 5          # 선택 (숫자 또는 "3d" 같은 문자열)
+    status: in-progress  # todo|in-progress|in-review|done|blocked (구 pending은 todo로 매핑)
+    # v0.10.0 구조화 AC: id/format/scenario_type/Given-When-Then/verifies/verification.
+    # 구형 문자열 acceptance도 읽을 때 정규화해 호환되지만 마이그레이션 안내(P2)가 뜬다.
+    acceptance:
+      - id: AC-001
+        format: scenario
+        scenario_type: normal
+        given: "재고가 있는 상품과 유효한 주문 요청"
+        when: "주문 생성을 요청한다"
+        then: "201과 주문 ID를 반환한다"
+        verifies: [MET-002]
+        verification: [TEST-001]
+      - id: AC-002
+        format: scenario
+        scenario_type: exception
+        given: "재고가 부족한 상품"
+        when: "주문 생성을 요청한다"
+        then: "409를 반환하고 주문을 만들지 않는다"
+        verifies: [EXC-001]
+        verification: [TEST-001]
+    bdd: {decision: recommended, rationale: "멱등·중복 규칙이 있어 핵심 흐름만 시나리오로 고정한다"}  # 신호 있는 개발 REQ만 판정+근거 기록
+    tests: [{id: TEST-001, path: "tests/test_order_create.py"}]
+    scope_out: ["결제 승인 자체는 PG 연동 REQ 범위, 쿠폰 적용 제외"]
+    policy_rules: [{id: POL-001, text: "중복 요청은 멱등 키로 1건만 생성"}]
+    exceptions: [{id: EXC-001, text: "재고 부족 시 409"}, {id: EXC-002, text: "중복 요청은 기존 주문을 반환"}]  # 개발 REQ 필수 (없으면 req_check P1)
+    code_paths: ["src/order/create.py"]  # 관련 파일 경로 (선택). impact_check가 변경 파일→영향 REQ 역추적에 쓴다. 디렉터리 접두사는 끝 슬래시
+    # planning_trace: "지표 '주문 누락률 월 0.1% 이하' → 수용 기준 '201과 주문 ID 반환'"  # 기획→개발 대응 기록 (선택)
+    # 선택 필드 (대시보드 표시용, 없으면 표시 안 함):
+    # links: {doc: "docs/adr/0001-order.md", pr: "https://github.com/example-org/example-repo/pull/12"}
+    # blocked_since: "2026-12-11"   # status=blocked일 때 차단 시작일 (기간 표시)
+    # blocked_reason: "결제 PG 계약 대기"  # 차단 사유 (상세 패널 표시)
+    # verify: "verify.sh"           # verify 연결 기록 (품질 탭)
+    # tdd_evidence: "red 실패 로그 후 green 통과"  # TDD 증거 기록 (품질 탭)
+  - id: REQ-002
+    requirement_kind: development
+    title: "주문 조회 API"
+    priority: must
+    owner: team-b
+    due: "2027-01-22"
+    milestone: M1
+    estimate: 3
+    status: todo
+    # BDD required: 정상·예외·권한·경계·상태 범주마다 시나리오 또는
+    # bdd.not_applicable_categories의 해당 없음+이유가 있어야 한다 (누락 P1).
+    acceptance:
+      - {id: AC-003, format: scenario, scenario_type: normal, given: "본인 주문이 존재한다", when: "주문 조회를 요청한다", then: "200과 주문 상세를 반환한다", verifies: [POL-002], verification: [TEST-002]}
+      - {id: AC-004, format: scenario, scenario_type: exception, given: "존재하지 않는 주문 ID", when: "주문 조회를 요청한다", then: "404를 반환한다", verifies: [EXC-003], verification: [TEST-002]}
+      - {id: AC-005, format: scenario, scenario_type: permission, given: "타인 주문이 존재한다", when: "주문 조회를 요청한다", then: "존재를 숨겨 404를 반환한다", verifies: [POL-002, EXC-004], verification: [TEST-002]}
+      - {id: AC-006, format: scenario, scenario_type: boundary, given: "주문 목록이 100건을 넘는다", when: "목록 조회를 요청한다", then: "페이지당 100건까지만 반환한다", verifies: [POL-002], verification: [TEST-002]}
+      - {id: AC-007, format: scenario, scenario_type: state, given: "취소된 주문이 존재한다", when: "주문 조회를 요청한다", then: "취소 상태와 취소 시각을 반환한다", verifies: [POL-002], verification: [TEST-002]}
+      - {id: AC-008, format: scenario, scenario_type: alternative, given: "운영자로 로그인했다", when: "타인 주문 조회를 요청한다", then: "200과 주문 상세를 반환한다", verifies: [POL-002], verification: [TEST-002]}
+    bdd: {decision: required, rationale: "권한 경계가 틀리면 타인 주문 정보가 새므로 범주별 시나리오로 고정한다"}
+    tests: [{id: TEST-002, path: "tests/test_order_read.py"}]
+    scope_out: ["배송 추적 조회 제외 (2차)"]
+    policy_rules: [{id: POL-002, text: "본인 주문만 조회 가능, 운영자는 전체 조회"}]
+    exceptions: [{id: EXC-003, text: "없는 주문은 404"}, {id: EXC-004, text: "권한 없음도 존재를 숨겨 404"}]
+    code_paths: ["src/order/read.py"]
+    derived_from: "보안 관점 확장 제안: 개인정보 포함"  # 확장 제안에서 파생된 REQ 출처 (선택)
+# 비기능: 측정 기준 포함 + 관련 REQ ID 표기 관행 (예: "REQ-001: ...")
+# 성능 항목은 {metric, budget, tolerance} 구조로 허용 회귀 범위를 기록할 수 있다.
+# budget=목표 상한, tolerance=감수할 저하 상한. 수치 포함 문자열도 상한으로 인정.
+nonfunctional:
+  - {metric: "REQ-001 응답 시간 p95", budget: "300ms 이하", tolerance: "이전 측정 대비 +10%까지 허용"}
+  - "개인정보 암호화 저장"
+architecture:
+  boundary: "주문 서비스 경계 단독, 결제는 외부 PG 연동"
+  integrations:
+    - "PG 결제 API"
+  data: "주문 데이터는 주문 서비스가 소유"
+  decisions:
+    - "ADR-001: 단일 서비스로 시작, 데이터 소유는 주문 서비스 (MSA 분리는 트래픽 확인 후)"
+infrastructure:
+  environment: "Private AKS (사내 클러스터)"
+  network: "인그레스만 공개, 서비스 간 통신은 클러스터 내부"
+  iac: "Helm 차트로 관리, 이미지 태그는 커밋 SHA 고정"
+  cicd: "GitHub Actions, main 병합 시 스테이징 자동 배포"
+  observability: "구조화 로그 + 메트릭, 오류율 알림"
+  backup: "DB 일일 백업, 복구 목표 4시간"
+  cost: "월 인프라 비용 상한 명시"
+rejected_suggestions:  # 거절한 확장 제안 기록 — 다시 제안하지 않는다 (선택)
+  - {title: "감사 로그 대시보드", perspective: 보안, reason: "1차 범위 밖으로 거절, M2에서 재검토"}
+  - {title: "결제 서비스 분리", perspective: 설계자, reason: "현재 규모에서는 과잉, 트래픽 증가 시 ADR로 재검토"}
+perspective_reviews:  # 관점 검토 기록 최소형 (선택). reviewer 금지 — 실제 승인이 아니다
+  # 핵심 여섯 관점은 기록을 강제하지 않는다. 조건부 관점(디자인/감리/데이터/운영)은
+  # 신호가 있을 때만 대표 질문을 묻고 기록한다. not_applicable이면 reason 필수.
+  - {perspective: audit, status: reviewed, requirements: ["REQ-002"]}
+  - {perspective: design, status: not_applicable, reason: "API 전용 변경이라 신규 화면 흐름이 없다"}
+decisions:  # 결정 로그 (선택). 충돌·되돌리기 비싼 결정만 남긴다
+  - id: DEC-002
+    topic: "제품 방향: 형태와 구조"
+    options: ["웹 + 모듈러 모놀리식 + 클라우드 컨테이너", "웹 + MSA + 클라우드 컨테이너", "웹 + 모듈러 모놀리식 + 온프레미스 VM"]
+    decision: "웹 + 모듈러 모놀리식 + 클라우드 컨테이너, 관리형 DB 활용, 기존 회원 시스템 SSO 연동"
+    rationale: "단일 팀이라 MSA 운영 비용이 과하고, 기존 회원 시스템을 재사용한다"
+    decided_by: "product-owner"
+  - id: DEC-001
+    topic: "주문 조회 감사 증적 보존 기간"
+    options: ["1년 보존", "90일 보존 후 익명화"]
+    decision: "90일 보존 후 익명화"
+    rationale: "감사 요구와 개인정보 최소화를 함께 만족한다"
+    decided_by: "product-owner"
+    dissent: [{perspective: audit, note: "분쟁 대응 기간이 짧아질 수 있다"}]
+assumptions:  # 검증 시점·담당 표기 권고
+  - "초기 사용자는 국내 고객만 — 검증: 베타 출시 전, 담당: 기획"
+open_questions: []
+interview:
+  ambiguity: 0.15
+  clarity:
+    problem: 0.9
+    users: 0.85
+    scope: 0.9
+    functional: 0.85
+    nonfunctional: 0.8
+    architecture: 0.8
+    infrastructure: 0.8
+    acceptance: 0.85

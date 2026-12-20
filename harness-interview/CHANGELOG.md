@@ -1,0 +1,1098 @@
+# Changelog
+
+이 패키지의 버전별 변경 내역이다. 버전 표기의 단일 기준은 이 파일의 최신 항목이며,
+README와 SKILL.md 본문의 버전 표기는 이를 따른다.
+0.6.0부터 기록을 시작하며, 그 이전 버전의 이력은 소급해 적지 않는다.
+
+## 0.10.0 — 2026-12-18
+
+버전을 올린 이유: AC 구조화 스키마 세대 교체. 수용 기준이 자유 텍스트
+문자열에서 구조화 AC 목록으로 바뀌는 스키마 변경이라, 동결 중이던
+0.9.x 안의 수정이 아니라 새 버전으로 올렸다.
+
+- 구조화 AC: `acceptance`는 `[{id: AC-001, format: scenario|checklist,
+  scenario_type: normal|exception|permission|boundary|state|alternative,
+  given/when/then 또는 checklist, verifies: [POL-/MET-/EXC- ID],
+  verification: [TEST- ID]}]`가 기본형이다. 정책·지표·예외도
+  `{id, text}` 항목으로 POL-/MET-/EXC- ID를 부여하고, 테스트는
+  `tests: [{id: TEST-001, path: ...}]`로 선언한다.
+- 호환·마이그레이션: 구형 문자열 acceptance와 문자열 목록
+  policy_rules/success_metrics/exceptions는 읽을 때
+  `scripts/_spec_schema.py` 정규화 계층으로 구조화 형식으로 바꿔 읽는다.
+  기존 seed는 그대로 동작하고, req_check가 마이그레이션 안내(P2)를 낸다.
+- req_check 연결 검사: AC/POL/MET/EXC ID 중복·형식 오류, verifies·
+  verification 끊긴 참조를 P1로 잡는다. SRS·tasks·스냅샷·대시보드
+  상세·이슈 본문·랄프 프롬프트·리워드 해킹 예시 값 탐지까지 구조화
+  AC를 전파한다.
+- REQ별 BDD 판정: 권한·상태 전이·업무 규칙·사용자 흐름 신호가 있는
+  개발 REQ만 `bdd: {decision: required|recommended|not_applicable,
+  rationale}`를 기록한다(누락·근거 없음 P1). 신호 없는 REQ는 무기록이
+  기본값이고, 간이 기획 경로(`interview.planning_path: simple`)도
+  기본값 처리해 경량을 유지한다. 신호 점수 임계값은 쓰지 않는다.
+- BDD required 범주 검사: 정상·예외·권한·경계·상태 범주마다 시나리오
+  또는 `not_applicable_categories`의 해당 없음+이유가 없으면 P1,
+  대안 범주는 P2다. required AC에 verification 테스트 연결이 없으면
+  P1이다. Grill Me에 약한 판정·과한 BDD 반박 항목을 추가했고,
+  대시보드 REQ 상세에 BDD 판정·근거와 AC를 표시한다.
+- 넣지 않은 것: 게이트 4단계 분리, 승인 해시, constitution 문서,
+  lite 프로필, 신호 점수 임계값, methodology.sdd 중복 기록. 검토에서
+  불필요로 판정된 항목이라 이번 세대 교체에도 포함하지 않았다.
+- 다관점 검토 반영 (버전 유지, 0.10.0 안에서 추가): 디자인/감리/데이터/
+  운영 조건부 관점은 신호(화면·접근성, 규제·증적, 지표 정의·이벤트,
+  수동 처리 등)가 있을 때만 대표 질문 1~2개를 선권고로 묻는다. 핵심
+  여섯 관점은 기존 건너뛰기+이유 기록 방식을 유지하고 기록을 강제하지
+  않는다. 사업·조달은 기획, DBA는 개발자 관점으로 흡수한다.
+- 관점 검토 기록 `perspective_reviews` 최소형
+  ({perspective, status: reviewed|not_applicable, reason, requirements}).
+  reviewer 등 그 외 필드는 거부한다 — AI 검토 기록이 실제 승인으로
+  읽히면 안 된다. 조건부 관점 신호가 있는데 기록이 없거나
+  not_applicable 이유가 없으면 req_check P1이다.
+- 결정 로그 `decisions` ({id: DEC-001, topic, options, decision,
+  rationale, decided_by, dissent}). 충돌·되돌리기 비싼 결정만 남기고
+  모든 결정에 강제하지 않는다. 충돌 조정 규칙(되돌리기 어려운 위험
+  우선, 결정권자 한 명, 진 쪽 의견 기록)을 문서화했다. 기록과 결정
+  로그는 요구사항 문서·tasks·스냅샷에 전파된다. 대시보드 표시와
+  검토 완료율은 넣지 않았다 (기록이 자리 잡은 뒤 판단).
+- 영향 목록 자동 표시 검사 (버전 유지, 0.10.0 안에서 추가): REQ 선택
+  필드 `code_paths`(관련 파일 경로, 디렉터리 접두사는 끝 슬래시)를
+  추가하고 tasks·스냅샷·SRS·대시보드 상세에 전파한다. 기존 seed는
+  그대로 동작한다. `scripts/impact_check.py`가 git diff 변경 파일을
+  역추적해 직접 영향 REQ, depends_on 연결 REQ, 기획 REQ
+  (source_requirements/planning_trace), AC verification 연결 테스트를
+  목록으로만 보여 준다 — 자동 수정·차단은 하지 않는다. 랄프 루프는
+  반복 전후 변경 파일로 목록을 만들어 로그와 reviewer 프롬프트에
+  전달하고, 생성 reviewer.md에도 영향 목록 확인 절이 들어간다.
+  req_check는 code_paths 경로 형식만 P2로 본다. 한계: code_paths가
+  비어 있는 REQ와 공유 라이브러리 등 간접 의존은 잡히지 않으며, 그
+  영역은 연결 테스트와 reviewer 독립 검증이 잡는다.
+
+- Codex 교차 리뷰 절차 (버전 유지, 0.10.0 안에서 추가): 스펙 확정
+  게이트의 구현 방식 선택에서 교차 리뷰 사용 여부를 함께 묻는다
+  (`implementation.cross_review: codex|off`, 선권고는 codex CLI가
+  있으면 사용, 토큰 추가 소모·실세션 미검증 고지). 사용 확정 시
+  구현·verify 통과 후 `codex exec -s read-only` 또는
+  `codex review --uncommitted`로 읽기 전용 교차 리뷰를 받는다
+  (코덱스에 파일 수정 권한 없음). 기준은 AGENTS.md/REVIEW.md 규칙과
+  스펙(spec-seed·요구사항 문서·수용 기준)이며 지적마다 파일:줄,
+  실패 시나리오, 재현 테스트를 리포트받는다. P0/P1 수정-재리뷰는
+  최대 2라운드, 초과하면 사람 확인으로 넘긴다. codex CLI가 없으면
+  실패 처리하지 않고 경고 후 사람 확인 단계로 넘어가며 PR 요약에
+  교차 리뷰 미수행을 표시한다. 생성 문서(CLAUDE.md/AGENTS.md
+  가드레일·검증 절)·reviewer.md·랄프 종료 안내에 연결했다.
+  spec.md/tasks.json 새 원본, worktree 격리, doctor 실행 항목,
+  PR 강제는 넣지 않았다 (기존 원본 체계·PR 단계 선택과 상충).
+
+- 게이트 보강 필수 7건 (버전 유지, 0.10.0 안에서 추가; 게이트별 검증
+  재확인 보고서 반영): ① render_specs가 req_check P0/P1을 재검사해
+  차단한다 (PM 필드 누락은 기존 경고 수위 유지). ② reward_hack_check
+  기본 기준을 기본 브랜치와의 merge-base로 고정해 커밋된 테스트 약화도
+  잡고, 랄프 반복 기준선은 루프 시작 시점으로 고정한다. ③ verify
+  공허 구성(검사 0개, `true`, `|| true` 꼬리)은 verify.sh가 실패하도록
+  생성하고, Gradle `-x test` 제외를 포함으로 오인해 테스트 단계를
+  생략하지 않으며, pipefail을 켠다. ④ 성공 지표 측정 판정은 숫자+단위/
+  비교를 요구한다 ("원활하게"의 원·명 부분 매칭 제거). ⑤ create_pr.py가
+  실행 시점에 seed/policy의 현재 단계·approval_evidence·ci_gate를
+  재확인해 단계 하향 후 잔존 스크립트 실행을 막는다. ⑥ doctor는 stale
+  거부 기록으로 manifest 항목 누락을 면제하지 않고, manifest에 없는
+  .new와 기대 목록에 없는 추가 실행 파일(스크립트/훅/워크플로/에이전트)을
+  탐지한다 (다른 호스트 잔존은 기존 WARN 유지). ⑦ 교차 리뷰는 랄프에서
+  최종 커밋·PR 전에 실행한다 (확정 시 자동 실행, P0/P1이면 PR 차단,
+  codex 없으면 경고 후 사람 확인 + PR 요약 미수행 표시). 권고·보류와
+  과잉 차단 항목(P2 exit 등)은 손대지 않았다.
+
+- 다관점 부족 부분 검토 우선 추가 4묶음 (버전 유지, 0.10.0 안에서
+  추가; 2026-12-19): ① 거짓 안심 제거 — req_check `--project-dir`로
+  AC verification이 가리키는 tests[].path와 code_paths의 파일 실재를
+  P2로 검사한다(차단 아님, render_specs 재검사는 자동 연결해 WARN
+  출력). status done인데 links.pr·verify 기록이 모두 없으면
+  req_check P2(done-evidence-missing)와 대시보드 품질 탭 "증거 없음"
+  표시. 생성 verify.sh가 실행 결과·시각·커밋을
+  `.harness/last-verify.json`에 남기고(best-effort, gitignore 등록,
+  Stop 훅 서명 제외) 품질 탭이 마지막 실행 시점·기록 없음·7일 초과
+  오래됨 경고를 표시한다. ② risk 차등 게이트 — 고위험
+  (project.risk high/regulated/sensitive-data)이면 approval_evidence가
+  WARN이 아닌 필수(거부), 감리 관점 perspective_reviews 기록 강제
+  (신호 무관 P1, not_applicable+이유 인정), interviewer와 approver가
+  같으면 직무 분리 경고. ③ 변경 diff 확장 — pm_report 변경 이력이
+  acceptance/policy_rules/exceptions 변경을 건수+해시 요약으로
+  표시한다(본문 전체 미복제, 구 스냅샷에 없던 필드는 거짓 변경으로
+  보지 않음). ④ 컨텍스트 린트 — doctor가 지침 파일
+  (CLAUDE.md/AGENTS.md 300줄, rules/스킬 SKILL.md 200줄 상한 — 생성물
+  실측보다 여유 있어 자기 린트 통과) 초과와 깨진 내부 링크를 WARN으로
+  알린다. 파일럿 뒤 항목(eval 골든셋, 실행 원장, 델타 아카이브,
+  병렬 레인, 새 관점·게이트·탭)은 넣지 않았다.
+- 오케스트레이션 지금 반영분 (버전 유지, 0.10.0 안에서 추가): 스펙
+  확정 게이트에서 오케스트레이션 방식(`implementation.orchestration:
+  sequential|external|off`, 선권고 순차 랄프, 토큰 경고 고지)을 묻고
+  seed에 기록한다. `references/orchestration.md` 가이드(작업 패킷
+  owned_paths·interface_contract·merge_order, 병렬 가능 판정 게이트,
+  lane manifest, fan-in 순차 통합, bounded verify-fix 루프)와 외부
+  연동 계약(원본은 spec-seed·tasks.yaml 유지, verify 종료 코드·
+  reviewer 판정이 완료 판정, fan-in 자동 merge 금지)을 내장했다. 순차 랄프
+  빈틈 3건을 고쳤다: depends_on ready-set 스케줄링(priority 정렬),
+  blocked 시 독립 작업 계속, 실패 피드백 다음 시도 주입. 병렬
+  레인·worktree 직접 구현, 스웜, best-of-N 상시, fan-in 자동 merge는 넣지
+  않았다.
+- 목표·회귀범위 보강 (버전 유지, 0.10.0 안에서 추가): 성공 지표
+  항목에 선택 필드 `baseline`(기준선, 현재 값)과
+  `measure: {owner, when, source}`(측정 담당·시점·관찰 방법)를
+  허용하고, 기획 REQ에서 비어 있으면 req_check P2로 경고한다.
+  비기능 항목에 허용 회귀 범위 구조 `{metric, budget, tolerance}`
+  (budget 목표 상한, tolerance 감수할 저하 상한)를 허용하고, 성능
+  신호가 있는데 수치 상한이 없으면 P2다. 수치 포함 문자열 비기능과
+  문자열 지표는 기존 호환을 유지한다. 상한 초과 통제(verify·reviewer
+  판정에서 완료 처리 금지, 수정 또는 사람 승인 후 결정 로그 기록)를
+  문서화했다. 벤치마크 자동 실행·통계적 회귀 판정은 넣지 않았다.
+- 제품 방향 결정 단계 (버전 유지, 0.10.0 안에서 추가): 기획 인터뷰
+  앞단에서 형태(form: web|mobile-app|api|batch|cli|library|desktop|
+  embedded|other), 구조(architecture: monolith|modular-monolith|
+  msa|serverless|other), 배포 환경(deployment: environment
+  on-premise|cloud|hybrid, runtime vm|container|serverless|managed,
+  managed_services, existing_integration)을 항목마다 묻지 않고 대표
+  질문으로 묶어 신호 기반으로 선권고해 정하고, spec-seed
+  `product_direction`과 `decisions` 로그에 기록한다. 이미 정해진
+  프로젝트는 다시 묻지 않고 기록만 하며, 비어 있거나 열거값이
+  아니면 req_check P2 경고 수준이다(차단 아님). 구조가 MSA면
+  하네스 인터뷰 Round 0 토폴로지 확정으로 이어진다. 요구사항·
+  아키텍처 문서에 제품 방향을 표시한다.
+
+- 안티그래비티 점검 수용 항목 반영 (버전 유지, 0.10.0 안에서 추가):
+  reward_hack_check가 main 직접 커밋 약화도 경고 병행 HEAD~1 폴백으로
+  잡고(무조건 폴백의 오탐 가능성을 경고로 고지, --base 명시 안내),
+  의미적 assert 약화(비교 → is not None/truthiness)는 P2 경고한다.
+  교차 리뷰는 루프 시작 SHA 기준 diff(앞선 작업 커밋분+미커밋)로
+  범위를 잡고, 랄프 자동 실행 1회와 메인 세션 2라운드 절차를 문서에
+  구분 표기했다(자동 루프화는 하지 않음). 공허 명령 탐지는
+  `pytest || (true)`·`python3 -c "pass"` 우회를 막고
+  `echo hi && pytest` 오탐을 없앴으며, verify 거부 메시지는
+  shlex.quote로 감싸 명령 치환 실행을 막고 개행 명령은 거부한다.
+  랄프는 seed orchestration이 off/external이면 경고를 출력한다
+  (중단은 하지 않음). render 단계에서도 구형 acceptance 마이그레이션
+  안내(P2)를 노출하고, 제품 방향 구조와 topology.kind 불일치는
+  req_check P2로 경고한다. Windows 테스트 목 처리를 보강했다.
+  Windows 전체 재실행(미검증 13건 포함)은 체크리스트 잔여로 유지한다.
+
+- 전체 리뷰 P1 다섯 건 반영 (버전 유지, 0.10.0 안에서 추가):
+  ① 공허 verify 판정을 셸 연산자(&&/||/;/&/|/!/괄호) 조합의 가능한
+  종료 결과 평가로 바꿔 `pytest || true && true`,
+  `pytest; true && echo done`, `pytest || true # comment`,
+  `pytest || ! false`, `python3 -c "pass; pass"`,
+  `python3 -c "import sys; sys.exit(0)"` 같은 복합 꼬리 우회를
+  거부한다(`echo hi && pytest` 등 정상 명령 오탐 없음).
+  ② reward_hack_check는 분기점(merge-base)을 못 찾으면 HEAD~1만
+  보지 않고 최근 10개 커밋을 개별 검사해, main 직접 커밋 약화 뒤에
+  무해한 커밋을 쌓아도 잡는다(경고 병행, 최근 정상 커밋 오탐
+  가능성은 경고로 고지). 생성 reviewer.md·SKILL·README·references
+  지침에 작업 시작 SHA나 PR base를 `--base`로 명시하게 했고,
+  base를 모르면 기본 실행만으로 통과 판정하지 않는다.
+  ③ "자동 merge 불필요" 표기에 fan-in 한정어를 붙여, 게이트를 갖춘
+  PR 자동화 3단계 auto-merge 구현과 충돌하지 않게 했다.
+  ④ 교차 리뷰·오케스트레이션·제품 방향·조건부 관점·영향 목록
+  실세션 점검을 체크리스트 Windows 절(I-2) 밖 호스트 공통 절로
+  분리하고 점검 프롬프트 양쪽에 추가했다.
+  ⑤ 트리거 기준 관계 정리: 체크리스트 A절 3+3문구는 빠른 확인용
+  축소본, 통과 판정은 evals 전수(acceptance 12·near_miss 10,
+  호스트별) 기록이 기준임을 체크리스트·프롬프트·README·evals에
+  명시했다. P2 항목은 손대지 않았다.
+
+- 전체 리뷰2 선권고 묶음 (버전 유지, 0.10.0 안에서 추가):
+  ① 공허 verify 판정에 leaf 목록 밖 무조건 성공 변형을 추가했다
+  (`exit 0; pytest`·`exec true; pytest`처럼 셸이 끝나 뒤 검사가
+  도달 불가인 경우, `pytest || cd .`·`export X=1`·`pwd`·
+  `test -n x`·`[ -n x ]`·`((1))`·`printf "%s" ok`·`eval true`·
+  `bash -c true`, `if pytest; then true; else true; fi`,
+  `while false; do pytest; done`, `pytest & wait`,
+  `python3 -c "raise SystemExit"`). 정상 명령 오탐은 없다.
+  ② reward_hack_check 폴백 검사 범위를 넓혔다: 최근 500개 커밋 중
+  테스트·통과 기준 파일을 건드린 최근 100개 커밋을 개별 검사해,
+  무해한 커밋이 10개 이상 쌓여도 main 직접 커밋 약화를 잡는다
+  (범위보다 오래된 커밋은 보지 않음을 경고에 명시, --base 안내 유지).
+  ③ 교차 리뷰 "P0/P1 지적 없음" 오탐을 고쳤다: 프롬프트가 마지막 줄
+  판정 표기(교차 리뷰 판정: P0/P1 있음/없음)를 요구하고, 판정 줄이
+  없는 출력에서는 부정 표현을 지운 뒤 P0/P1 토큰을 찾는다.
+  ④ CHANGELOG 두 곳의 fan-in 자동 merge 한정어 누락을 고쳤다.
+  나머지 P2·P3는 손대지 않았다.
+
+- 실행 오피스 모니터링 (버전 유지, 0.10.0 안에서 추가): 실행 이벤트
+  원장 `reports/execution-events.jsonl`을 도입했다. 랄프 루프가
+  작업 시작·시도 종료·verify·reviewer·교차 리뷰·blocked·게이트
+  실패·PR 단계를 짧은 상태 이벤트(시각·run_id·역할/라벨·task_id·
+  연결 REQ·이벤트·상태·시도·메시지)로 기록하며 프롬프트 본문·
+  비밀·파일 내용은 기록하지 않는다. reports/ 관례대로
+  gitignore·커밋 제외, 2MiB 초과 시 최근 2,000줄 유지, 프로젝트
+  밖 symlink 거부. 대시보드에 실행 탭(오피스 책상·캐릭터 인라인
+  SVG/CSS, 카드·타임라인·선택 상세)을 추가했다 (기존 탭+실행 탭,
+  절제된 실무형 디자인 유지, 외부 자산 없음). `pm_report.py
+  --serve` 수동 모드는 별도 대시보드가 아니라 같은 대시보드를
+  로컬 서버 프로세스 하나로 127.0.0.1에만 띄운다 (포트 선택 가능,
+  주소만 출력·자동 열기 없음, 종료 Ctrl+C, 실행 탭은
+  /api/execution-events polling, 그 외 경로 404, XSS 이스케이프).
+  정적 `--html`은 생성 시점 스냅샷임을 표시한다. 일반 세션
+  서브에이전트는 Claude Code·Codex 공식 SubagentStart/SubagentStop
+  훅에 `.claude/hooks/execution_event.py`를 직접 배선하는 선택
+  연동으로만 기록한다 (기본 배선 없음, 응답 본문·트랜스크립트
+  경로·원본 세션 ID 미기록, 실세션 표시 미검증). 토큰·시간 통계와
+  실행 분석은 파일럿 뒤 보류로 유지한다.
+- 실행 탭 캐릭터 시각화 (버전 유지): 오피스 캐릭터를 역할별
+  색·소품·명찰(구현 헤드폰, 리뷰 안경·문서, 교차 리뷰 안경·양방향
+  화살표, verify 방패, 서브에이전트 안테나, 게이트 표지, PR 브랜치,
+  루프 헤드셋)과 상태별 표정·자세·말풍선(작업 중 타이핑 애니메이션,
+  대기, 완료 손 들기, 오류·blocked 팔짱)으로 구분했다. 인라인
+  SVG/CSS만 쓰고 외부 자산·이모지 아이콘·그라데이션은 없으며,
+  애니메이션은 `prefers-reduced-motion`에서 꺼진다. 정적 스냅샷과
+  실시간 polling 재렌더가 같은 캐릭터를 그리고, 버튼 aria-label에
+  이름·상태·작업을 담는다.
+
+- 감리·전체 리뷰 P1 묶음 반영 (버전 유지, 0.10.0 안에서 수정,
+  테스트 546개): 생성 PreCompact 훅 SyntaxError 수정과 doctor 훅
+  구문(compile) 검사, 요구사항 id 타입 오류 시 pm_report·서버 경고 후
+  제외, doctor 타입 틀린 JSON 진단 출력(traceback 없음),
+  `.gitattributes`로 `*.sh` LF 보장, 보호 훅 백슬래시 경로 정규화
+  차단, cp949 stdin에서 UTF-8 한국어 JSON 정상 처리(보호 훅·실행
+  이벤트 훅), blocked 등 미완료 잔존 시 랄프 완료 선언 금지와
+  done 후 교차 리뷰·커밋·PR 실패 시 `ralph_post_steps` pending으로
+  재실행 재시도, 기획 REQ를 tasks 원장·랄프 구현 대상에서 제외
+  (생애주기: 기획 승인 → 개발 REQ 파생 → 개발 REQ만 실행),
+  교차 리뷰 확정 판정을 _gate와 랄프에서 일치, 공허 verify 의미
+  우회(--collect-only·--ignore·skipTests 등·항상 성공 명령)와 CI
+  폴백 공허 검사, 리워드 해킹 실행 설정 우회 탐지(conftest·
+  pytest.ini·CI 워크플로·package.json/Makefile 테스트 명령·
+  coverage 하한). 병행·조직 확산 전 나머지 P1과 P2는 건드리지
+  않았다.
+- 코드 지도 최소 구현 (버전 유지, 0.10.0 안에서 추가, 테스트 560개):
+  `scripts/code_map.py` generate/check/query. 기본 꺼짐·수동 생성·
+  조언 전용으로 인터뷰 선택지·자동 생성이 없고, 실행한 프로젝트에만
+  `.harness/code-map.json`(gitignore)이 생긴다. 모듈·파일·import만
+  기계 추출(Python ast·JS/TS 상대 경로·Java/Kotlin 패키지 단위,
+  그 외 파일 목록만), 호출 그래프·의미 요약·자동 갱신·대시보드
+  탭 없음. HEAD SHA+작업 트리 지문 낡음 자가 검사와 해석 커버리지
+  표시, 최신 지도만 impact_check 깊이 2 그래프 추론(직접/추론 구분),
+  낡으면 경고만. doctor 지도 있을 때만 WARN, 잔소리 포인터 한 줄.
+  게이트 근거 사용·code_paths 자동 채움 금지. 파일럿 첫 브라운필드
+  과제 2~3건은 지도 없이 기준선을 남긴 뒤 켜서 비교한다.
+- 전체리뷰4 P1 잔여 4건 반영 (버전 유지, 테스트 567개): 공허
+  verify를 leaf 목록이 아니라 실패 가림 구조로 판정한다. 정보
+  명령(cat·env·sleep·git status 등)은 검사가 아니고,
+  `pytest || cat log`·`pytest; npm test`·`trap 'exit 0' EXIT`·
+  `! pytest`·`pytest --version`·`pytest -k 'not test_'`를 거부하며
+  같은 검사 재시도·명시적 실패·부분 제외(-k 'not slow')·
+  -DskipTests=false는 허용한다. 리워드 해킹 설정 탐지에
+  pom.xml·gradle 테스트 skip/실패 무시, vite/playwright 등 러너
+  설정, package.json jest testMatch, norecursedirs/python_functions,
+  GNUmakefile, composite action, CircleCI, codecov 하한, 테스트
+  래퍼 스크립트, sitecustomize.py, CODEOWNERS를 더하고 미추적
+  폴더(tests/ conftest.py)도 파일 단위로 본다. 요구사항 종류
+  정규화를 _spec_schema 한 곳으로 모아 product 기획 REQ가 랄프
+  구현 대상이 되지 않게 하고, 숫자 id는 문자열로 정규화해
+  대시보드·서버 traceback을 없앴다. P2는 건드리지 않았다.
+
+## 0.9.8 — 2026-12-18
+
+TDD 모드 선택 시점을 하네스 구성 인터뷰에서 구현 착수 전으로 옮겼다.
+
+- 구성 인터뷰 verification 라운드에서 TDD 모드를 묻지 않는다. 기본값
+  `recommended`와 `verification.tdd_confirmed: false`(미확정)를 seed에
+  두고, 생성 문서(CLAUDE.md/AGENTS.md 가드레일·검증 절)에 "구현 착수 전
+  확인 — TDD 모드 선택" 안내를 남긴다.
+- 선택 시점은 요구사항·스펙 문서가 확정된 뒤 첫 구현 작업 착수 전이다.
+  off / recommended(선권고) / required를 물어 seed `verification.tdd`에
+  기록하고 `tdd_confirmed: true`로 재렌더한 뒤 구현을 시작한다.
+- 기존 seed에 `verification.tdd`가 있고 `tdd_confirmed`가 없으면 확정된
+  값으로 보고 다시 묻지 않는다. `tdd` 자체가 없으면 미확정으로 보고
+  선택 안내를 생성한다 (모드 문구는 off로 간주).
+- required의 reviewer FAIL·랄프 강제, recommended 권고 동작은 유지한다.
+  doctor는 seed↔policy 일관성만 점검하고 확정을 강제하지 않으며,
+  구버전 policy에 `tdd_confirmed`가 없어도 불일치로 보지 않는다.
+- 기획 명확성 강화: 기획 인터뷰 종료 조건을 엄격하게 했다. 문제·대상
+  사용자·여정·성공 지표·정책/예외·우선순위·제외 범위가 각각 구체
+  문장으로 확정되지 않으면 기획 REQ로 등록하지 않고, 모호 표현
+  ("대략", "일반적으로" 등)이 남으면 대표 질문으로 되물으며 가정으로
+  넘기지 않는다. 기획 REQ 필수 필드로 `purpose`(목적 한 문장)·
+  `success_metrics`(숫자/판정 기준)·`scope_out`(제외 범위)를 뒀다.
+- 기획→개발 번역 강화: 개발 REQ 후보는 제목만이 아니라 수용 기준·
+  제외 범위·예외/오류 조건·`source_requirements`를 함께 제안해
+  승인받으며, 기획 성공 지표·정책이 개발 수용 기준으로 옮겨진 대응을
+  표시한다.
+- 스펙 확정 게이트: 구현 착수 전 req_check+Grill Me로 수용 기준·제외
+  범위·예외 조건·기획 근거 연결과 기획 명확성을 통과해야 구현을
+  시작하고, 통과 못 하면 간이/심층 인터뷰로 되돌린다. TDD 모드 선택은
+  이 게이트에서 묻는다.
+- req_check 결정적 검사 추가: 기획 REQ 목적·성공 지표·제외 범위 누락
+  P1, 개발 REQ 제외 범위 누락 P2, 모호 표현 키워드 탐지 P2. Grill Me에
+  기획 명확성 판정(목적 한 문장·측정 가능한 성공 지표·제외 범위)을
+  추가했다. 새 필드는 SRS·작업 원장까지 전파된다.
+- 구현 방식 선택도 같은 게이트에서 TDD 모드 선택과 함께 묻는다.
+  구성 인터뷰에서는 묻지 않고 기본값 `interactive`(일반 구현, 선권고)와
+  `implementation.mode_confirmed: false`(미확정)를 seed에 두며, 생성
+  문서에 "구현 착수 전 확인 — 구현 방식 선택" 안내를 남긴다. 랄프
+  루프(`ralph`)는 반복마다 에이전트를 새로 실행해 토큰 소모가 훨씬
+  크다는 경고를 선택지 설명에 반드시 표시하고, 고르면 진행 상황 보고
+  주기도 그 자리에서 물어 `implementation.ralph_report_interval`
+  (--report-every 값)에 기록한 뒤 시작 전 예상 토큰 소모·보고 주기·
+  중단 방법을 안내해 진행 여부를 한 번 더 확인한다. 선택 후
+  `mode_confirmed: true`로 재렌더하며, 기존 seed에 `mode` 값이 있고
+  `mode_confirmed`가 없으면 확정으로 보고 다시 묻지 않는다. 확정된
+  방식은 생성 문서 검증 절과 policy.json에 기록되고, 구버전 policy에
+  implementation이 없어도 doctor는 불일치로 보지 않는다. 랄프 실행
+  자체와 PR 단계 연동은 유지한다.
+- 기획의도→개발 상세화 검토(필수 6건·권고 6건) 반영. 기획 REQ에
+  `journey`·`policy_rules`·`approver` 기록 필드를, 개발 REQ에
+  `exceptions`(예외/오류 조건)·`planning_trace`(기획→개발 대응)·
+  `priority_rationale`를 추가하고 SRS·tasks·스냅샷·대시보드 상세
+  패널까지 전파한다. req_check 게이트 강화: 측정 불가 성공 지표,
+  개발 예외 조건 누락, 열린 질문(`open_questions`) 잔존,
+  `depends_on` 참조·순환 오류를 P1로, 승인자·priority 누락과
+  "없음" 단독 제외 범위·예외 조건, 정책 신호 있는데 `policy_rules`
+  없음을 P2로 알린다. 간이 인터뷰 결과는 경량 기획 REQ로 기록하는
+  것을 원칙으로 하고, 순서를 기획 인터뷰 → 개발 후보 번역 → 기획 외
+  5개 관점 대표 질문으로 고정했으며, 기존 스펙 의도 명확성 판정
+  체크리스트(왜/누구/성공 기준/정책/승인 인용 항목 수)와 "항목:
+  스펙 위치" 인용 기록, 비기능 측정 기준·REQ ID 표기 관행, 가정
+  검증 시점 표기와 Grill Me 가정 반박 질문을 추가했다.
+- 리워드 해킹 검증 추가: `scripts/reward_hack_check.py`가 git diff
+  기준으로 테스트 파일·케이스 삭제, skip/xfail 추가, assert 약화와
+  통과 기준 파일(verify.sh·harness-seed.yaml·spec-seed.yaml·
+  .harness/policy.json·훅/설정) 변경을 P1로 막고, 수용 기준 예시 값
+  하드코딩·예외 삼키기·TODO/stub은 P2로 경고한다. 정상 테스트
+  추가·수정은 허용하고, 사람 승인 시 `--allow-test-change`로 낮춘다.
+  랄프 루프는 반복 전후 스냅샷으로 같은 검사를 자동 실행해 P1이면
+  완료 처리하지 않고 결과를 reviewer 프롬프트에 전달하며, 게이트
+  해시 검사 대상에 seed·policy를 추가했다. 생성 reviewer.md에
+  리워드 해킹 점검 절을 넣고, 구현과 다른 세션의 독립 검증 절차와
+  기계 검사의 한계를 문서화했다.
+- 테스트 327개 (v0.9.8 신규 55개 포함).
+
+## 0.9.7 — 2026-12-18
+
+대시보드 세션 시작 자동실행을 제거하고, 요구사항 상세 패널을 추가했다.
+
+- SessionStart 대시보드 자동 최신화·자동 열기를 제거했다.
+  `dashboard_on_start_template.py`를 삭제하고, 양쪽 호스트 훅 배선과
+  인터뷰의 대시보드 동작 선택지, 자동 열기 동의 게이트
+  (`dashboard_on_start_consent`)를 없앴다. 대시보드 생성 자체
+  (`pm_report.py --html` 수동 생성)와 탭·그래프, 세션 시작 잔소리는
+  유지한다.
+- 구버전 seed/policy의 `pm.dashboard_on_start`·
+  `dashboard_on_start_consent`는 값과 무관하게 읽되 무시하고 WARN으로
+  정리를 안내한다 (오류 아님, policy에 다시 기록하지 않음).
+- 기존 프로젝트에 이미 생성된 `scripts/dashboard_on_start.py`와
+  SessionStart 배선은 재렌더/doctor가 잔존으로 감지해 안내한다.
+  스크립트는 자동 삭제하지 않으며(doctor FAIL, 수동 삭제 후 재렌더),
+  하네스 훅 배선은 재렌더 병합으로 제거돼 자동실행이 멈춘다.
+- 대시보드 상세 패널: 모든 탭(개요·개발·PM·품질·변경 이력·그래프)에서
+  REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목, 종류(기획/개발),
+  상태, 담당, 기한, 마일스톤, 수용 기준, 연결된 기획/개발 REQ,
+  문서·PR 링크, 차단 사유(`blocked_reason`) 등 원장에 있는 필드만
+  표시한다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고
+  닫기 버튼·Esc로 닫으며, 상세 본문은 이스케이프해 서버 렌더링하고
+  외부 참조는 없다. 변경 이력의 삭제된 REQ도 스냅샷 필드로 상세를
+  볼 수 있다.
+- 테스트 262개 → 272개 (자동실행 전용 테스트 3건 제거, v0.9.7 테스트
+  13건 추가, 나머지는 새 동작으로 수정).
+
+## 0.9.6 — 2026-12-18
+
+기획자 인터뷰 기능을 추가했다.
+
+- 요구사항 생성 시작 시 기획 요구사항인지 개발 요구사항인지 먼저
+  선권고로 정한다. 기능·사용자 경험·정책 결정은 기획, 기술 구현·제약은
+  개발로 기록한다(`requirement_kind: planning|development`).
+- 기획 요구사항은 문제 정의, 대상 사용자, 사용자 여정·시나리오, 핵심
+  가치와 성공 지표, 정책·예외 규칙, 화면·흐름, 우선순위와 범위 제외,
+  이해관계자 승인을 대표 질문·선권고 인터뷰로 확정한다.
+- 기획 항목마다 개발 REQ 후보를 제안해 승인받아 등록하고, 개발 REQ의
+  `source_requirements`와 `derived_from`에 기획 REQ ID를 연결한다.
+  종류와 연결은 요구사항/SRS/tasks/스냅샷과 대시보드 그래프에 전파된다.
+- 기획/간이 인터뷰는 기존 스펙이 없는 경우에 한다. 기존 스펙이 있으면
+  기획 의도는 스펙에서 읽고, 부족한 부분만 대표 질문으로 보완한 뒤
+  개발 요구사항으로 이어간다. 기존 스펙이 있어도 기획 의도가 명확하지
+  않으면 간이 인터뷰와 심층(전체 기획) 인터뷰 중 선택하게 하고,
+  스펙에서 읽힌 부분은 다시 묻지 말고 불명확한 부분만 질문한다.
+  선택지와 선권고를 제시하되 가정으로 넘어가는 경로는 없다.
+- 기존 스펙이 없는 상태에서 개발 요구사항으로 시작했더라도 왜 만드는지,
+  누구를 위한 것인지, 성공 기준이 없거나 약하면 전체 기획 인터뷰와
+  간이 기획 인터뷰 중 하나를
+  고르게 한다. 간이 기획 인터뷰는 왜/누구/성공 기준만 대표 질문
+  2~3개로 짧게 묻는다. 아무것도 안 하고 가정으로 넘어가는 경로는
+  두지 않는다.
+- Grill Me와 `req_check.py`가 대응 개발 REQ가 없는 기획 REQ, 근거 없는
+  개발 REQ, 잘못된 종류/연결 ID를 점검한다. 종류 필드가 없는 기존 REQ는
+  개발 요구사항으로 취급한다.
+- 테스트 251개 → 262개.
+
+## 0.9.5 — 2026-12-18
+
+Codex 점검 결과 검토의 반영 목록 2건을 수정했다. 보류 항목(Stop 훅
+bash 의존 제거, 실제 Codex 세션 재검증, 검증 환경 PATH 정리)은
+건드리지 않았다.
+
+- doctor 훅 명령 실행 프로브: Claude Code·Codex 훅 명령의
+  `python3`/`python`과 `bash`를 PATH 존재 여부가 아니라 실제로
+  실행해 종료 코드와 버전을 확인한다. 깨진 shim, Python 3.8 미만,
+  Windows WSL bash 런처를 경고한다. 생성 파일에는 머신별 절대 경로를
+  박지 않아 공유 산출물 이식성을 유지한다.
+- Windows 전제 명시: `python3` 별칭이 실제 Python 3.8+로 실행되어야
+  하고 PATH에 Git Bash의 `bash`가 필요함을 README·SKILL·가이드·
+  체크리스트에 기록했다.
+- Windows 테스트 2건의 `WARN 0` 단언을 `FAIL 0` 기준으로 바꿔
+  의도된 sandbox WARN을 허용했다.
+- 테스트 242개 → 251개.
+
+## 0.9.4 — 2026-12-18
+
+Claude Code 검증 결과 검토에서 필수 2건과 권고 3건을 반영했다.
+보류 항목(PR dry-run preflight, 헤드리스 seed 출력, 승인 기록 CLI,
+Windows headless 감지, 훅 래퍼, symlink CI)은 건드리지 않았다.
+
+- 필수: Windows 기본 콘솔(cp949)에서 em dash 등 출력이
+  UnicodeEncodeError로 죽던 문제를 공통 처리했다. 모든 CLI 진입점
+  (`ensure_python_version` 경유)과 생성 훅·생성 스크립트 템플릿이
+  stdout/stderr를 UTF-8로 재구성한다. `PYTHONIOENCODING=cp949`
+  회귀 테스트를 추가했다.
+- 필수: traceability 계약 정정. 원장은 사람이 행을 채우는 구조라
+  render가 새 REQ 행을 자동 등록하지 않음을 문서·생성 헤더에 명시하고,
+  spec-seed REQ와 원장 행이 어긋나면 doctor가 WARN, req_check가
+  P2로 알린다. 자동 동기화 구현은 하지 않았다.
+- 권고: doctor sandbox 보고를 "설정 반영"으로 좁히고 실제 강제
+  여부와 구분했으며, Windows에서는 미활성 가능성과 대안을 경고한다.
+- 권고: 대시보드 자동 열기가 서브프로세스 종료 코드를 확인하고,
+  실패하면 성공으로 보고하지 않는다.
+- 권고: doctor가 훅 명령의 Python 해석 가능 여부를 점검해
+  python3 별칭이 없으면 경고한다.
+- 테스트 231개 → 242개.
+
+## 0.9.3 — 2026-12-17
+
+세션 시작 잔소리 기능 추가.
+
+- `pm.nag_on_start`(off/summary/detail, 선권고 summary) 인터뷰 선택지:
+  Claude Code/Codex 양쪽 SessionStart 훅에서 기한 초과·장기 차단(3일
+  이상)·담당 미정·기한 임박을 텍스트로 상기시킨다. summary는 건수와
+  가장 오래된 항목·다음 행동 한 줄, detail은 항목 목록까지 출력한다.
+- 대시보드 자동 실행(`pm.dashboard_on_start`)과 독립적으로 켜고 끈다.
+  구버전 seed에 필드가 없으면 summary가 기본이며, 텍스트 출력만이라
+  자동 열기와 달리 동의 게이트가 필요 없다.
+- 데이터는 기존 tasks.yaml/spec-seed.yaml 원장을 재사용하고 새 데이터
+  파일을 만들지 않는다. 해당 항목이 없거나 원장이 없으면 무출력,
+  실패해도 세션 시작을 막지 않는다(항상 exit 0, UTF-8 출력 보장).
+- seed/policy 기록과 doctor 검사(스크립트 존재·모드·양쪽 호스트 훅
+  배선·의미 대조)를 추가했다. 테스트 222개 → 231개.
+
+## 0.9.2 — 2026-12-17
+
+버전 체계 조정. 아직 정식 버전이 아니라 0.9점대로 내렸다.
+기능 변경은 없고, 구 1.7.2와 동일하다. 아래 1.7.2 이하 항목은
+구 버전 체계의 역사 표기로 그대로 유지한다.
+
+## 1.7.2 — 2026-12-17
+
+개발 방법론 최소 보강 (절차 추가 없이 개념 연결만).
+
+- ATDD 명시: Interview Me에서 정하는 수용 기준이 곧 합격 기준(ATDD)이고
+  Grill Me·req_check·리뷰가 그 기준으로 판정한다는 점을 README/SKILL/
+  references에 명시했다.
+- BDD 선택 안내: 행동 시나리오가 중요한 프로젝트는 수용 기준을
+  Given-When-Then으로 쓰고 필요하면 실행 가능한 BDD 도구를 선택적으로
+  붙일 수 있다. 도구 강제·기본 설치는 하지 않는다.
+- 방법론 관계 한 줄: SDD가 뼈대, TDD는 모드 선택, ATDD는 수용 기준,
+  BDD는 선택, DDD는 경계·계약 수준, FDD는 REQ 단위와 겹쳐 별도 절차
+  없음을 README/SKILL에 적었다.
+
+## 1.7.1 — 2026-12-16
+
+P2 선별 7건 + 문서 잔차 시정.
+
+- frontmatter 주입 차단: agent role/skill purpose의 개행·제어문자를
+  접어 `tools: Bash` 같은 권한 필드 위조를 막는다.
+- 위험 조합 게이트: autonomy=auto + bypass=disposable-only +
+  network=allow 조합은 network-allow·bypass-permissions 구조화 위험
+  수용 없이는 렌더를 거부한다.
+- YAML 앵커 확장 바이트 상한(4MiB)과 중복 키 거부. 노드 수가 적어도
+  큰 문자열 별칭 반복으로 수십 MB로 부푸는 입력을 막는다. 내장
+  파서·생성 템플릿 복사본도 같은 기준이다.
+- doctor가 하네스가 레포 하위 폴더에 있어 Codex 훅 경로가 어긋나는
+  경우를 FAIL로 감지한다.
+- `.new` 제안이 미적용인 렌더에서는 spec 스냅샷 기준선을 이동하지
+  않는다. 적용 후 재렌더에서 갱신된다.
+- 대시보드 표시 필드(links/doc_url/pr_url/blocked_since/tests/verify/
+  tdd_evidence/derived_from)가 tasks.yaml·스냅샷 산출물에 전파된다.
+- req_check 거짓 안심 제거: 빈 acceptance 키·거절된 제안만으로 관점
+  신호가 통과하지 않고, 존재하지 않는 날짜(예: 2026-02-30)를 거부한다.
+- 문서 잔차 동기화: README 여섯 관점 표기, 패키지 버전 표기, 스키마
+  PM/대시보드 필드 누락을 고쳤다.
+
+## 1.7.0 — 2026-12-16
+
+v1.6.1 전체 리뷰 P1 9건 시정.
+
+- 거부한 `.new` 제안이 다음 렌더에서 원본을 덮어쓰는 경로를 막았다.
+  거부된 제안은 manifest에 사용자 파일 해시를 기록하지 않고, 거부
+  기록이 있는 파일은 생성 스크립트·이전 생성물·병합 등 어떤 직접
+  갱신 경로로도 덮어쓰지 않으며 제안이 달라지면 `.new`로 다시 제안한다.
+- 랄프 루프가 게이트 변조를 감지한다. 반복 시작 시 verify.sh·보호
+  훅·settings·Codex 설정 해시와 작업 원장 스냅샷을 고정하고,
+  에이전트/리뷰어/verify 실행 뒤 달라졌으면 완료로 처리하지 않고
+  중단한다. 원장은 루프만 기록한다.
+- 보호 훅 fail-closed 강화: tool_input 형식 오류는 차단(exit 2)하고,
+  매처에 MultiEdit·Grep·Glob를 추가했다. Grep 재귀 검색 범위 안에
+  보호 파일이 있으면 차단하고, `.envrc`를 비밀 파일로 취급하며,
+  명령명 대소문자 변형(CURL/RM)과 `rm -R` 동의어를 차단한다.
+- Stop 훅이 reports 디렉터리뿐 아니라 hook-last.log·
+  .verify-signature 파일 자체의 symlink 실경로도 검사해 프로젝트 밖
+  파일을 덮어쓰지 않는다.
+- 랄프 `--commit` 범위 제한: 루프 시작 전부터 dirty였던 경로와 비밀
+  파일(*.pem/*.key/id_rsa/credentials 등)은 커밋하지 않는다.
+- doctor가 "추가된" 위험 설정을 잡는다: allowlist 밖 추가 MCP 서버
+  (.mcp.json·config.toml), 정책에 없는 추가 settings allow, Codex
+  writable_roots 추가, seed allowlist가 있는데 .mcp.json이 삭제된
+  경우를 FAIL로 보고한다. 렌더 시점에 보존된 사용자 allow/MCP는
+  policy.json preserved에 기록해 통과시킨다.
+- 담당/마일스톤이 리터럴 `(미정)`이어도 대시보드 그래프 생성이
+  크래시하지 않는다.
+- 커버리지 도구 sitecustomize 템플릿의 이스케이프 오류를 고쳐
+  측정이 다시 동작한다.
+- 파일럿 체크리스트를 v1.7.0 기준으로 갱신했다 (탭·그래프·P1 시정
+  검증 항목, 테스트 수 동기화).
+
+## 1.6.1 — 2026-12-16
+
+대시보드 그래프 뷰 탭 추가.
+
+- HTML 대시보드에 그래프 탭을 추가했다 (개요/개발/PM/품질/변경 이력/
+  그래프, 기존 탭·키보드 이동·해시 딥링크 유지). REQ·마일스톤·담당자
+  노드와 REQ-마일스톤, REQ-담당자, REQ-derived_from 엣지를 인라인
+  SVG로 그린다. derived_from은 자유 텍스트 출처이므로 실제 REQ ID와
+  일치할 때만 REQ 간 연결로 그리고, 나머지는 노드를 만들지 않고
+  선택 상세에만 남긴다. 연결이 하나도 없는 REQ는 추적 끊김(고아)으로
+  구분 표시한다.
+- 결정적 열 배치(마일스톤 | REQ | 담당자, 같은 데이터면 같은 배치),
+  노드 드래그, 배경 팬, 확대/축소(버튼·휠), 검색, 타입 필터, 호버·
+  포커스 시 연결 강조, 노드 선택 시 상태·담당·기한·링크 상세 패널을
+  지원한다. JS가 꺼져도 그래프는 표시되고 상호작용만 비활성이며
+  안내를 남긴다. 노드가 400개를 넘으면 결정적 순서로 잘라내고
+  경고를 표시한다 (성능 보호).
+- 디자인 규칙 유지: 무채색 위주 + 강조색 1개(상태 색만 예외),
+  그라데이션·과한 둥근 모서리·두꺼운 그림자·이모지 금지,
+  tabular-nums, 빈 상태·긴 제목 말줄임. 외부 참조 0, 사용자 문자열
+  이스케이프(SVG 텍스트 포함), 위험 스킴 링크 차단을 유지한다.
+  JSON에는 graph(노드·엣지·고아 목록·상한 여부)가 추가됐고 기존 키는
+  그대로다.
+
+## 1.6.0 — 2026-12-16
+
+대시보드 탭 구조와 역할별 보기 (개발·PM·품질).
+
+- HTML 대시보드를 개요/개발/PM/품질/변경 이력 탭으로 나눴다 (기본 개요,
+  키보드 화살표·Home/End 이동, 해시 딥링크). 개발 탭은 오늘 할 일
+  (기한 초과·차단·임박)과 담당자 필터, REQ 문서/PR 링크를, PM 탭은
+  마일스톤 남은 가중치·잔여 일수·차단 기간(며칠째)을, 품질 탭은 REQ별
+  수용 기준·테스트·verify 연결·TDD 증거 유무를, 변경 이력 탭은 스냅샷
+  대비 최근 변경 요약을 보여준다.
+- 디자인 규칙 적용: 무채색 위주 + 강조색 1개(상태 표시 색만 예외),
+  그라데이션·과한 둥근 모서리·두꺼운 그림자·이모지 금지, tabular-nums,
+  상단 요약 숫자 4개, 빈 상태·스켈레톤·긴 텍스트 말줄임. 외부 참조 없는
+  단일 파일 원칙을 유지해 React/Tailwind CDN 없이 같은 시각 언어를
+  인라인 CSS/JS로 구현했다 (아이콘은 인라인 SVG 선 굵기 1.5 통일).
+- REQ 선택 필드 추가 (기존 파일 호환): `links: {doc, pr}`(또는
+  `doc_url`/`pr_url`), `blocked_since`, `tests`/`verify`, `tdd_evidence`.
+  없으면 표시하지 않고, 링크는 http(s)·상대 경로만 허용한다. TDD 모드는
+  harness-seed `verification.tdd`를 읽는다. JSON에는 마일스톤
+  남은 가중치·잔여 일수, 차단 기간, 품질 집계가 추가됐고 기존 키는
+  그대로다.
+
+## 1.5.4 — 2026-12-16
+
+Windows 실검증 마지막 1건 실수정 + Python 최소 버전 확정.
+
+- 랄프 루프 프롬프트 전달: 여러 줄 프롬프트를 argv로 넘기면 Windows
+  `.cmd` 래퍼(npm `codex.cmd` 포함)의 `%*`가 첫 줄에서 잘라먹는 문제를
+  고쳤다. 기본 `--prompt-mode stdin`으로 stdin 전달(codex `exec -`,
+  claude `-p` stdin 읽기)하고, 임시 파일 경로를 `HARNESS_PROMPT_FILE`
+  환경변수로도 제공한다(이중 경로, 실행 후 정리). `file` 모드는 파일로만,
+  `argv` 모드는 기존 방식이며 여러 줄 프롬프트에서 .cmd 잘림 경고를 낸다.
+  커스텀 `--agent-cmd`도 기본은 stdin으로 받는다.
+- Python 최소 버전 3.8 확정: 실제 하한은 `shlex.join`(3.8)이며
+  tomllib(3.11)는 선택적 폴백이라 하한을 올리지 않는다. 모든 스크립트
+  진입점(생성 템플릿·보호 훅 포함)이 미달 시 한국어 안내와 함께 종료하고,
+  doctor는 Python 버전을 검사해 미달 시 FAIL로 보고한다.
+
+## 1.5.3 — 2026-12-16
+
+Windows 실검증 3차 지적 시정. 핵심 기준(doctor FAIL 0·멱등·Windows
+줄바꿈/인코딩)은 통과했고, 남은 5건을 고쳤다.
+
+- verify 셸 해석: ralph 루프와 Stop 훅이 `HARNESS_VERIFY_SHELL` 명시 >
+  Git Bash > PATH의 bash > sh 순으로 셸을 고르고, WSL 런처
+  (`system32\bash.exe`)는 Windows 경로 스크립트를 실행하지 못해
+  제외한다. 적합한 셸이 없으면 Git Bash 설치나 환경변수 지정을
+  안내하고 종료한다(verify 건너뛰고 성공 처리 금지).
+- 테스트 목 인코딩: 목 본문 문자열 안 `open()`까지 전수 검사해
+  encoding="utf-8"을 고정했다(cp949에서 em-dash 인코딩 실패 방지).
+- 테스트 목 인자 기록: gh/codex/claude .bat 목의 echo 인자전개 방식을
+  python 헬퍼 기록으로 바꿔 cmd 특수문자에서도 기록이 깨지지 않게 했다.
+- TDD: Windows 3차 테스트 12개를 먼저 실패 확인한 뒤 수정했다.
+
+## 1.5.2 — 2026-12-16
+
+Windows 실검증 2차 지적 시정. 체크리스트 핵심 기준(doctor FAIL 0·멱등,
+Windows 항목)은 충족됐고, 남은 실패를 고쳤다.
+
+- 실버그: ralph_loop `--agent-cmd`를 Windows에서 posix=False로 나눠
+  백슬래시 경로(C:\\Users\\...)가 깨지지 않게 했다. 따옴표 포함
+  공백 경로도 처리한다.
+- 실행 파일 해석: Windows CreateProcess가 PATHEXT(.bat/.cmd)를 찾지
+  못해 gh/codex 목과 npm shim이 실행되지 않던 문제를, ralph·create_pr·
+  sync_issues·dashboard 스크립트가 shutil.which로 실제 경로를 찾아
+  실행하게 고쳤다.
+- 테스트 이식성: 텍스트 open 전수에 encoding="utf-8" 고정(cp949 저장
+  방지), 대시보드 열기 명령을 HARNESS_DASHBOARD_OPEN_CMD 환경변수로
+  주입 가능하게 해 Windows cmd 내장 start 없이도 테스트할 수 있게 하고,
+  테스트 파일 핸들 누수를 닫았다.
+- TDD: Windows 2차 테스트 9개를 먼저 실패 확인한 뒤 수정했다.
+
+## 1.5.1 — 2026-12-16
+
+Windows 실검증(Claude)에서 발견된 문제 시정.
+
+- 생성 파일 줄바꿈 LF 고정: 렌더러·템플릿의 모든 텍스트 쓰기에
+  `newline="
+"`을 적용해 Windows에서 CRLF로 변환되지 않게 했다.
+  policy.json만이 아니라 CLAUDE.md/AGENTS.md/settings/hooks/verify.sh/
+  스크립트/스펙 문서/PM 보고/issue-map 등 전 쓰기 경로가 대상이다.
+  verify.sh 등 셸 스크립트의 CRLF 실행 오류도 함께 막는다.
+- policy.json manifest 해시를 인메모리 문자열이 아니라 디스크 바이트
+  기준(sha256_file)으로 기록해 Windows에서 doctor가 매번
+  "manifest 드리프트" FAIL을 내던 문제를 고쳤다.
+- 테스트 이식성: 모든 테스트 subprocess에 `encoding="utf-8"`과
+  자식 출력 UTF-8 고정(PYTHONIOENCODING)을 적용해 한국어 로케일
+  Windows(cp949)에서 디코딩 오류가 나지 않게 했다. 생성 스크립트의
+  subprocess 텍스트 출력도 UTF-8로 고정했다.
+- 환경 제약: symlink 테스트는 권한(Windows 개발자 모드/관리자)이
+  없으면 실패가 아니라 사유를 명시하고 skip한다. codex/gh/열기 명령
+  목에 Windows용 .bat를 함께 만들어 실제 설치 여부와 무관하게 동작한다.
+- TDD: Windows 시정 테스트 6개를 먼저 실패 확인한 뒤 수정했다.
+
+## 1.5.0 — 2026-12-16
+
+보안 보완. 개발은 TDD로 진행해 새 테스트 36개(`tests/test_v150_security.py`)를
+먼저 작성해 실패(red: 23 failures + 2 errors)를 확인한 뒤 구현해
+통과(green)시켰다 (기존 109개 유지, 총 145개, 커버리지 81.4% (4668/5732)).
+파일럿 단계 표기는 유지한다 (트리거 실세션 미실측).
+
+- **YAML 입력 상한** (`scripts/_yaml_guard.py` 신설): 모든 YAML 로딩 경로
+  (validate/render/doctor/render_specs/req_check/ralph_loop, 생성되는
+  pm_report/sync_issues의 내장 로더, create_pr 원장 리더와 k8s 정책
+  체커의 파일 크기 검사)에 크기 1MiB·중첩 깊이 64·항목 수(앵커/별칭
+  확장 후) 100,000개·문자열 100,000자 상한을 적용한다. billion laughs류
+  앵커/별칭 폭주와 자기 참조 앵커는 확장 규모를 펼치지 않고 세어 한국어
+  오류로 거부한다. `_yaml_lite` 폴백도 같은 상한을 적용하고, 생성
+  스크립트 템플릿은 단독 실행이라 같은 검사를 내장 복사본으로 갖는다
+  (PyYAML 없는 환경에서는 앵커/별칭/병합 키를 명시 거부).
+- **승인 외부 증거 게이트** (`interview.approval_evidence`): seed 안 승인
+  기록만으로는 증거가 부족하므로 git-commit/pr/codeowners 참조를 연결한다.
+  `pr.automation: auto-merge` 또는 `pm.mode: full`이면 없으면 거부
+  (구버전 seed도 동일, `--force` 우회 불가), 그 외에는 없으면 WARN
+  (doctor WARN). full 스펙 렌더는 spec `approval.evidence` 또는
+  harness-seed `interview.approval_evidence` 중 하나면 된다. 형식만
+  검사하며 참조 실재는 사람이 대조해야 한다.
+- **자동 실행 동의 기록** (`pm.dashboard_on_start_consent: explicit`):
+  세션 시작 자동 열기(update-open)는 명시 선택 기록이 없으면 doctor
+  WARN이다. `init_seed.py` 초기값은 열지 않는 `update`로 바꾸고, 구버전
+  seed에 필드가 없으면 `update`로 낮추는 기존 동작은 유지한다.
+- **MCP 공급망** (`mcp.registry`): 사내 미러 https URL만 허용한다
+  (자격증명·쿼리·프래그먼트·http 거부). 지정하면 Claude `.mcp.json`과
+  Codex config.toml 양쪽 npx 설정에 `--registry`로 반영하고 policy.json에
+  기록하며, doctor가 설정에서 registry가 빠졌는지 대조한다. 서버별
+  `--registry` 명시는 존중한다. 없으면 렌더/doctor가 npx 자동 설치·
+  무결성 미검증을 경고한다.
+- **보호 훅 우회 보강**: 생성 훅이 따옴표/이스케이프 분할, 서브셸·그룹·
+  함수·케이스, 환경변수 경유, 래퍼(sudo/env/command/exec/eval/timeout/
+  nice/xargs/find -exec/busybox/setsid/컨테이너 exec 등), bash -c,
+  셸 here-doc/here-string, 프로세스 치환 echo 리터럴, 인코딩 파이프
+  (base64 -d | sh)까지 검사한다. echo/printf 인자, git commit/tag 메시지,
+  which/command -v, mycurl, cat here-doc 본문 같은 오탐은 통과를 유지한다.
+  인터프리터 경유·스크립트 파일 내용·알 수 없는 치환 결과 실행은 훅
+  한계로 생성 파일과 문서에 명시했다.
+- 예제 seed에 approval_evidence·dashboard 동의·registry 예시를 추가해
+  정상 예제가 doctor WARN 없이 통과하게 했고, README/SKILL/references에
+  신뢰 경계·자동 실행 동의·승인 증거·MCP 공급·훅 한계·doctor 한계를
+  동기화했다. 버전 표기를 1.5.0으로 올렸다 (파일럿 단계 유지).
+- 한계: approval_evidence와 동의 기록은 존재·형식만 검사하고, doctor는
+  seed+policy+manifest 동시 변조를 탐지하지 못한다. 트리거·실세션 동작은
+  여전히 미실측이다.
+
+## 1.4.0 — 2026-12-16
+
+요구사항 관점에 설계자를 여섯 번째 관점으로 추가. 개발은 TDD로 진행해
+새 테스트 6개를 먼저 작성해 실패(red: 5 failures)를 확인한 뒤 구현해
+통과(green)시켰다 (기존 103개 유지, 총 109개, 커버리지 74.9% 3969/5302).
+
+- **설계자 관점 신설** (`references/perspective-expansion.md`): 개발자
+  (구현 방법)와 구분해 구조 결정 중심 — 서비스/모듈 경계와 책임, 데이터
+  소유권과 정합성 모델, 계약 호환성과 버전 전략, 확장성·병목, 결합도와
+  의존 방향, 마이그레이션·점진 전환, ADR, 장애 격리, 일관성 수준 선택.
+  대표 질문 2개(경계/데이터 소유, 계약 변경·호환성)와 확장 규칙 5개
+  (다중 서비스, 공유 데이터, 트래픽 증가, 외부 의존, 구조 변경) 추가.
+  질문 총량 가이드는 대표 질문 6~12개 + 제안 승인 1라운드로 갱신하고,
+  문서의 관점 표기를 전부 여섯 관점으로 동기화했다.
+- **절차 연결**: Interview Me·스펙 인터뷰/보강에 설계자 대표 질문과 확장
+  제안을 반영하고, Grill Me 질문 뱅크에서 설계자를 종합 관점에서 독립
+  관점으로 승격해 기존 관점과 중복되는 질문을 제거했다.
+- **req_check 설계자 커버리지**: 경계·계약 호환·데이터 소유·ADR·
+  마이그레이션 등 신호 부재를 P2 경고로 보고한다.
+  `rejected_suggestions`의 perspective에 설계자(architect)를 허용했다
+  (req_check와 render_specs 게이트 공통).
+- 예제 spec-seed에 설계자 신호(경계·ADR)와 거절 기록 예시를 추가했다.
+- 한계: 실제 인터뷰 품질은 실세션 미검증이며, req_check 커버리지는
+  키워드 신호 검사라 신호가 있다고 구조 결정이 충분한 것은 아니다.
+
+## 1.3.0 — 2026-12-16
+
+요구사항 생성/스펙 보강을 다섯 관점(기획/개발자/인프라/품질/보안) 대표
+질문과 확장 제안 방식으로 개선. 개발은 TDD로 진행해 새 테스트 5개를 먼저
+작성해 실패(red: 4 failures + 1 error)를 확인한 뒤 구현해 통과(green)시켰다
+(기존 98개 유지, 총 103개, 커버리지 74.9% 3968/5301).
+
+- **`references/perspective-expansion.md` 신설**: 관점별 대표 질문 1~2개만
+  frontier 라운드로 묻고(질문 총량 기본 5~10개 + 제안 승인 1라운드),
+  답변 신호에서 파생 요구사항 후보를 만들어 먼저 제안하는 방식. 관점별
+  확장 규칙 각 5개(총 25개), 선권고, 묶음/개별 승인·수정·거절 절차,
+  미승인 후보 clarity 상한(가정 0.7) 명시.
+- **기존 절차 연결**: Interview Me(requirement-create)를 세 관점 질문
+  나열에서 다섯 관점 대표 질문+확장 제안으로 재구성(게이트 유지),
+  스펙 인터뷰와 기존 스펙 보강에도 같은 방식 적용(보강 시 이미 답이 있는
+  관점은 묻지 않음), Grill Me 질문 뱅크를 다섯 관점으로 확장하고 기존
+  PM/기획/설계자와의 매핑 표 추가.
+- **req_check 관점 커버리지**: 기획/개발자/인프라/품질/보안 신호 부재를
+  관점별 경고(P2)로 보고. 기존 검사 유지, 휴리스틱 한계 명시.
+- **spec-seed 필드**: REQ `derived_from`(확장 제안 출처)과 최상위
+  `rejected_suggestions`(`{title, perspective, reason}`, 거절 기록이라
+  다시 제안하지 않음) 추가. 선택 필드라 하위 호환되며, 형식 오류는
+  req_check와 render_specs가 거부한다. 예제 seed에 파생 REQ와 거절
+  기록 예시 추가.
+- 한계: 파생 후보는 제안일 뿐 승인 전 확정 요구사항이 아니며, 실제
+  인터뷰 품질(권고·후보 타당성)은 실세션 미검증이다.
+
+## 1.2.0 — 2026-12-16
+
+감리 지적 P0·P1·P2 시정. 각 시정은 감리 반례를 재현하는 실패 테스트를
+먼저 확인(red)한 뒤 고쳐 통과(green)시키는 TDD 순서로 진행했고,
+`tests/test_v120_audit.py`에 반례 테스트 23개를 추가했다 (기존 75개 유지,
+총 98개).
+
+### P0
+
+- **doctor 무결성 강화**: seed 게이트 재검증(clarity 재계산, 게이트 차원
+  최소, decisions 근거, 구조화 risk_acceptance, 승인자/승인일), 보호 훅·
+  `verify.sh`·`create_pr.py`·`dashboard_on_start.py` 본문의 정책/템플릿
+  기대값 의미 대조(manifest 해시를 함께 고쳐도 본문이 다르면 FAIL),
+  manifest 항목 삭제/누락 FAIL(기대 파일 목록을 seed/policy에서 도출).
+  의도적 수정은 기존 `.new`/`--reject` 거부 절차로 해소할 수 있다.
+  변조 탐지 한계(seed+policy+manifest 동시 일관 변조 시 탐지 불가)를
+  doctor 출력과 README에 명시했다.
+- **symlink 쓰기 차단 일관 적용**: `.gitignore`, `.mcp.json`, render_specs
+  산출물·스냅샷, pm_report `--write`/`--output`/`--html`, sync_issues
+  issue-map, 백업, `.new`, policy/manifest, init_seed, ralph 원장/로그 등
+  모든 쓰기 경로에 실경로(realpath) 프로젝트 포함 검사를 적용했다.
+  프로젝트 밖 symlink는 한국어 오류로 거부하고, 내부 symlink는 허용한다.
+  pm_report 절대경로 출력도 프로젝트 밖이면 거부한다.
+- **승인·위험수용 구조화**: `risk_acceptance`는
+  `[{target, accepted: true, reason}]` 구조화 항목만 인정한다
+  (target: auto-merge/sandbox-off/deny-empty 등, reason 10자 이상).
+  부정문·문자열 substring 통과를 막고, 구버전 문자열 리스트는
+  마이그레이션 안내와 함께 거부한다 (하위 호환 없음 정책).
+  `approver`가 비어 있으면 거부, `approved_at` 날짜 형식 검증과 미래
+  날짜 거부, decisions rationale 10자 미만 거부를 적용했다.
+
+### P1
+
+- **보호 훅 보강**: 대소문자 비구분 비교(`.ENV`, `.SSH`), symlink 실경로
+  확인, `rm --recursive --force` 긴 옵션, `bash -c`/`sh -c` 내부 명령
+  재귀 검사를 추가했다. 오탐 케이스(`echo curl`, 커밋 메시지, `mycurl`)는
+  통과를 유지한다.
+- PM full에서 spec-seed가 없으면 doctor가 WARN이 아니라 FAIL을 낸다.
+- **트리거 평가**: Claude Code/Codex 양쪽 호스트 실행 절차를
+  `evals/trigger-cases.yaml`에 문서화했다. 실세션 없이 기록할 수 없는
+  `results`는 비워 두고(`[]`, 미실측), README/SKILL 버전 옆에
+  "파일럿 단계 — 트리거 실세션 미실측"을 표기했다. 가짜 결과는 기록하지 않았다.
+- **SessionStart 기본값**: 신규 인터뷰 선권고는 `update-open`을 유지하되,
+  구버전 seed에 `dashboard_on_start`가 없으면 기본을 `update`(최신화만)로
+  낮추고 렌더/doctor가 업그레이드 고지 문구를 출력한다. 인터뷰 선택지
+  설명을 동기화했다.
+
+### P2
+
+- **req_check 정밀도**: 유사 중복·scope 충돌의 부분 겹침 심각도를 P2로
+  하향하고(완전 포함/고유사도만 P1), 동의어 정규화(생성/등록 등)와
+  부분 겹침 탐지를 보완했다. 숫자 토큰만 있는 수용 기준과 단위 없는
+  맨숫자+모호 표현을 탐지한다. 오탐/미탐 케이스를 테스트로 고정했다.
+- **커버리지 측정 도입**: `scripts/coverage_report.py` 신설. coverage.py
+  없이 표준 라이브러리 trace 방식(sitecustomize + `sys.settrace`)으로
+  테스트 서브프로세스까지 수집한다. 현재 수치(98개 테스트, 템플릿·생성
+  사본 제외): 합계 74.7% (3902/5222), render_harness 91.6%,
+  doctor 79.7%, _gate 80.3%, req_check 81.4%.
+- README 대시보드 호스트 표기를 Claude/Codex 양쪽으로 정정하고, 생성
+  스크립트 docstring(dashboard_on_start 등)을 동기화했다.
+
+### 남은 한계 (미검증)
+
+- 트리거 실세션(Claude Code/Codex) 미실측 — 파일럿 단계 표기 유지.
+- 실제 gh/PR·GitHub Issues 실환경, 실제 Codex 훅 동작은 목·단위 테스트만
+  검증했다.
+- doctor 변조 탐지는 seed+policy+manifest 동시 일관 변조를 탐지하지 못한다.
+
+## 1.1.0 — 2026-12-16
+
+### 요구사항 생성(Interview Me) / 적합성 점검(Grill Me)
+
+- PM·기획·설계자 관점 검토로 공백을 확정했다: 전체 스펙 신규 인터뷰와
+  구조 누락 점검(audit_spec), PM 필드·보고·변경 이력은 있었으나, 기존
+  스펙에 요구사항 1건을 추가하는 증분 생성 절차와, 기존 요구사항이 지금도
+  적합한지 반박하며 추가 항목을 식별하는 절차가 없었다. REQ 단위의
+  KPI·의존성·예외 정책·계약 호환성·마이그레이션/롤백도 비어 있었다.
+- `references/requirement-create.md` 신설: 질문마다 권고안·대안·이유를
+  먼저 제시해 승인/수정/거절로 확정하는 선권고 인터뷰. 시작 전 기존 REQ와
+  중복·충돌(scope_out 포함) 확인, 문제·사용자·범위·수용 기준 게이트,
+  PM(가치·KPI·우선순위·마일스톤·담당/기한·의존성)·기획(흐름·예외·정책·
+  범위 제외)·설계자(계약·데이터 소유·보안·비기능·마이그레이션) 세 관점.
+  산출은 spec-seed REQ 추가와 결정·가정·미결 기록, 재렌더로
+  tasks/traceability/스냅샷 변경 이력 연결.
+- `references/requirement-grill.md` 신설: 요구사항이 틀렸다고 가정하고
+  세 관점에서 반박하는 질문 뱅크, 발견 항목 P0/P1/P2와 근거 위치,
+  REQ별 판정(적합/보완 필요/재검토)과 추가 항목 목록 산출. 점검만으로
+  문서를 고치지 않고 P0/P1은 Interview Me로 승인한 것만 반영한다.
+- `scripts/req_check.py` 신설: spec-seed 휴리스틱 점검(ID 중복, 제목 유사
+  중복, scope_out 충돌, 수용 기준 없음/측정 불가 표현, must REQ PM 필드
+  누락, 문제·사용자·범위 누락, 비기능·보안·데이터·KPI 신호 부재).
+  마크다운/JSON 보고, 발견 시 exit 1, 입력 오류 exit 2(한국어 메시지).
+  audit_spec(구조 누락)과 역할 구분을 문서화하고 휴리스틱 한계를 출력에 명시.
+- SKILL.md 트리거 라우팅에 신규 요구사항 생성/적합성 점검을 추가하고,
+  예제 spec-seed에 `success_metrics`(KPI) 예시를 넣었다. 트리거 평가
+  acceptance에 두 문구를 추가했다.
+- 개발은 TDD로 진행했다: req_check 동작과 문서 존재·트리거 문구 테스트를
+  먼저 작성해 실패(red)를 확인한 뒤 구현해 통과(green)시켰다.
+- 한계: 인터뷰·반박 품질은 진행자 모델에 달려 있고 실제 세션 품질은
+  미검증이다. req_check는 휴리스틱이라 적합성을 판정하지 못한다.
+
+## 1.0.0 — 2026-12-16
+
+### Codex 지원 (대상 호스트 targets)
+
+- 인터뷰에서 대상 호스트를 묻는다: claude-code / codex / both(선권고).
+  seed 최상위 `targets` 목록에 기록하고(`both`=[claude-code, codex]),
+  validate가 빈 배열·알 수 없는 값·중복을 거부한다. `.harness/policy.json`에
+  targets와 Codex 매핑을 기록해 doctor가 대조한다. 구버전 seed에 targets가
+  없으면 claude-code만으로 간주해 기존 동작 그대로다. 예제 seed는 both,
+  `init_seed.py` 템플릿에도 targets를 포함한다.
+- SKILL.md 호스트 중립화: 스크립트 경로를 `$SKILL_DIR` 기준으로 찾는다
+  (Claude `${CLAUDE_SKILL_DIR}` 또는 `.claude/skills/harness-interview`,
+  Codex `.agents/skills/harness-interview` 또는 `~/.agents/skills/...`).
+  설치 안내에 양쪽 경로를 병기하고 description은 양쪽 트리거를 유지한다.
+- Codex 생성물(targets에 codex 포함 시): `AGENTS.md`(CLAUDE.md와 같은 공통
+  본문 소스, 호스트 절만 다름), `.codex/config.toml`(autonomy→approval_policy,
+  sandbox→sandbox_mode, network→network_access, MCP `[mcp_servers]` 변환.
+  공식 확인된 키만 사용, 기존 파일은 병합 없이 `.new` 제안),
+  `.codex/hooks.json`(SessionStart 대시보드, PreToolUse Bash|apply_patch
+  보호 훅, Stop verify. deep merge로 사용자 훅 보존, 구조 충돌 시 `.new`.
+  훅 경로는 git 루트 기준), `.agents/skills/`, 서비스별 `AGENTS.md`.
+  Codex 에이전트/규칙 파일 형식은 공식 확인하지 못해 생성하지 않고
+  AGENTS.md에 reviewer/전문가 역할을 기술한다.
+- 보호 훅(`.claude/hooks/protect_paths.py`, 공통 위치)이 양쪽 입력을 모두
+  처리한다: Claude Read/Edit/Write/NotebookEdit file_path와 Codex
+  apply_patch 패치 본문의 파일 헤더, 양쪽 Bash. .env 차단은 양쪽에서 동작한다.
+- Claude 생성물은 targets에 claude-code 포함 시 기존과 동일하다. both면
+  양쪽 모두, 공통 파일은 한 벌만 만든다. codex만이면 CLAUDE.md·
+  `.claude/settings.json`·`.claude/agents`·`.mcp.json`을 만들지 않는다.
+  targets를 바꿔 재렌더하면 이전 호스트 잔존 파일은 자동 삭제하지 않고
+  경고하며 doctor가 WARN을 낸다.
+- 랄프 루프 `--agent claude|codex` 추가 (기본: seed targets 첫 항목,
+  없으면 claude. codex는 `codex exec "<프롬프트>"`). `--agent-cmd` 직접
+  지정이 우선한다.
+- doctor가 targets별로 검사한다: AGENTS.md, config.toml TOML 파싱·매핑,
+  hooks.json 파싱·훅 배선, CLAUDE/AGENTS 공통 본문 일치, policy 대조.
+  한쪽만 선택했는데 다른 쪽 잔존 파일이 있으면 WARN이다.
+- 한계: 실제 Codex/Claude 세션 실행은 미검증이다 (목·단위 테스트만).
+  Codex 프로젝트 신뢰와 `/hooks` 훅 신뢰 승인이 있어야 훅이 동작한다.
+
+### TDD 모드 (verification.tdd)
+
+- 인터뷰 verification 라운드에서 TDD 모드를 묻는다:
+  off / recommended(선권고) / required. seed `verification.tdd`에 기록하고
+  validate 열거 검증, policy.json 기록, doctor 대조를 한다. 구버전 seed에
+  없으면 off로 간주한다. 예제 seed는 recommended, init_seed 템플릿에도 포함.
+- recommended: CLAUDE.md/AGENTS.md 가드레일·검증 절과 `.claude/rules`에
+  테스트 선행 권고 문구, reviewer 점검 항목에 테스트 선행·실패 확인 기록
+  확인을 포함하되 위반 시 경고 수준이다.
+- required: 필수 규칙으로 쓰고, 테스트 선행 증거가 없으면 reviewer FAIL
+  판정을 지시한다. 랄프 루프 프롬프트에도 단계(실패 테스트 작성→실패
+  확인→최소 구현→통과→리팩터)와 기록 요구를 강제한다. verify.sh는 기존대로
+  전체 테스트를 실행한다.
+- off: TDD 문구를 생성하지 않는다 (기존 동작).
+- 한계: 테스트 선행 여부는 사후 기계 검증이 완전하지 않아 커밋 순서·기록과
+  reviewer 판정으로 보완한다.
+
+## 0.9.0 — 2026-12-15
+
+### HTML 대시보드 + 세션 시작 자동 최신화/열기
+
+- `scripts/pm_report.py --html [경로]`(기본 `docs/pm-dashboard.html`,
+  `--write`와 동시 사용 가능) 추가 (pm.mode basic/full). 단일 파일
+  자급자족 HTML로 외부 CDN/폰트/이미지/스크립트 참조 없이 인라인 CSS와
+  SVG/CSS 막대만 쓴다. 프로젝트명·생성 시각, 완료율 게이지(건수+우선순위
+  가중), 상태별 색상 카드, 마일스톤별 진행 막대, 담당자별 표, 기한
+  초과·임박·차단·미정 목록, 전체 REQ 표를 표시하고 빈 섹션은 '없음'으로
+  적는다. 사용자 문자열은 전부 HTML 이스케이프하고, 상대 출력 경로는
+  프로젝트 안이어야 한다 (밖이면 거부). 라이트/다크 모드
+  (prefers-color-scheme)와 모바일 가로 스크롤을 지원한다.
+  **생성 시점 기준이며 실시간이 아니다.**
+- seed `pm.dashboard_on_start: update-open(기본, 선권고)|update|off` 추가.
+  인터뷰 PM 모드 질문에서 함께 묻고, validate가 열거를 검증하며,
+  `.harness/policy.json`에 기록해 doctor가 SessionStart 배선·생성
+  스크립트와 대조한다. 구버전 seed에 없으면 `update-open` 기본값이라
+  PM이 켜진 프로젝트는 재렌더 시 훅이 배선된다 (원하지 않으면
+  `update`/`off`를 적고 재렌더).
+- `update-open`/`update`면 프로젝트 `scripts/dashboard_on_start.py`를
+  생성하고 `.claude/settings.json`에 SessionStart 훅으로 배선한다
+  (기존 settings deep merge 규칙 유지, 다른 훅은 지우지 않음).
+  세션 시작 시 대시보드를 재생성하고, `update-open`이면 플랫폼 열기
+  명령(macOS `open`, Linux `xdg-open`, Windows `start`)으로 연다.
+  헤드리스/원격(DISPLAY 없음, SSH, CI)에서는 열기를 건너뛰고 경로만
+  출력한다. 원장이 없으면 조용히 건너뛰고, 어떤 실패도 세션 시작을
+  막지 않게 항상 exit 0이다. `off`거나 pm.mode none이면 훅을 배선하지
+  않는다. 매 세션 브라우저가 열리는 게 싫으면 `update`로 바꾸면 된다.
+
+## 0.8.0 — 2026-12-15
+
+### 요구사항 PM (선택, 파일 기반)
+
+- 인터뷰에 새 차원을 만들지 않고 autonomy/team frontier 라운드에서 PM 모드를
+  묻는다. 선권고는 `basic`이며, 모드 차이와 한계(파일 기반 보고, 실시간
+  대시보드 아님)를 질문 시점에 고지한다.
+- 모드: `none`(기본, 기존 동작) / `basic`(담당·기한·마일스톤·진행현황) /
+  `full`(basic + 승인 게이트 + GitHub Issues 연동).
+  seed에 `pm` 섹션 추가: `mode`, `report_path`(기본 `docs/pm-report.md`),
+  `overdue_warn_days`(기본 3). 섹션이 없으면 `none`으로 취급돼 구버전 seed는
+  기존 동작 그대로다. validate가 열거·타입·경로를 검증한다.
+- PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed `pm.mode`
+  (render_specs의 `--harness-seed` 또는 프로젝트의 harness-seed.yaml) > `none`.
+  `report_path`/`overdue_warn_days`는 spec-seed 값이 있으면 우선한다.
+- spec-seed requirements 필드 확장: `owner`, `due`(YYYY-MM-DD),
+  `milestone`, `estimate`(선택), `status`
+  (`todo|in-progress|in-review|done|blocked`). 기존 priority/acceptance 유지,
+  필드가 없으면 기존 동작이다. 날짜 형식·상태 열거·타입 오류는 거부한다.
+  정책: basic/full에서 must 우선순위 REQ의 owner/due/milestone 누락은
+  **경고만 하고 렌더는 진행**한다 (pm_report 미정 목록에 계속 표시).
+- 작업 원장 연동: `render_specs --tasks`가 owner/due/milestone/priority/
+  estimate/status를 tasks.yaml에 기록한다. 구버전 상태값 `pending`은 읽을 때
+  `todo`로 매핑하고, 랄프 루프는 todo 항목만 집으며 PM 필드를 보존한다
+  (in-progress/in-review는 건드리지 않음).
+- 진행현황 보고: `pm.mode != none`이면 프로젝트 `scripts/pm_report.py`를
+  생성한다 (render_harness/render_specs 모두). tasks.yaml/spec-seed/
+  traceability를 읽어 상태별·담당자별·마일스톤별 건수, 완료율(건수 기준 +
+  우선순위 가중 must=3/should=2/could=1), 기한 초과, 기한 임박
+  (`overdue_warn_days` 이내), 차단, 담당/기한 미정 목록을 마크다운으로
+  출력하고 `--json`, `--today`(기준일), `--write`(report_path 저장)를 지원한다.
+- 변경 이력: render_specs가 `.harness/spec-snapshot.yaml`에 요구사항
+  스냅샷을 저장한다 (이전 스냅샷은 `spec-snapshot.prev.yaml`로 보관).
+  `pm_report.py --changes`가 추가/삭제/변경된 REQ(제목·우선순위·담당·기한·
+  마일스톤·상태)를 표시하고, 스냅샷이 없으면 그 사실을 알린다.
+- 승인 게이트(full): spec-seed `approval: {approver, approved_at, scope}`
+  기록이 없으면 render_specs가 **거부**한다 (경고 아님).
+  doctor는 PM 모드와 생성물 존재·모드 일치, full 승인 기록을 검사하고
+  (구조 불일치는 FAIL), 기한 초과는 WARN으로만 알린다 (`--today` 지원).
+- GitHub Issues 연동(full): 프로젝트 `scripts/sync_issues.py` 생성.
+  REQ별 `gh issue create` 명령을 만들되 기본은 dry-run(명령만 출력)이고
+  `--execute` 명시 시에만 실행한다. 라벨(REQ ID, `milestone:<이름>`),
+  마일스톤, 담당자(GitHub 사용자명 형식일 때 `--assignee`)를 포함한다.
+  생성된 이슈는 `.harness/issue-map.yaml`에 REQ→이슈 번호로 기록해
+  중복 생성을 막는다. GitLab/Jira는 지원하지 않는다.
+- 모드 변경 재렌더 시 생성 스크립트는 갱신되고, 모드를 낮추면 기존 생성
+  스크립트는 자동 삭제 없이 경고 + doctor FAIL이다 (PR 자동화와 같은 규칙).
+- 예제 seed의 `pm.mode`는 basic으로, 예제 spec-seed/tasks에
+  owner/due/milestone/status 예시를 추가했다.
+- 전제·한계 명시: 파일 기반이라 실시간 대시보드가 아니고, 보고는 원장을
+  고친 뒤 다시 실행해야 최신이다. GitHub Issues 연동은 gh 인증과
+  라벨/마일스톤 사전 생성이 필요하며, 실제 gh 이슈 생성 실환경은 미검증이고
+  dry-run·목(mock) 검증만 했다.
+
+## 0.7.0 — 2026-12-15
+
+### PR 자동화 단계 (선택)
+
+- 인터뷰에 새 차원을 만들지 않고 autonomy/team frontier 라운드에서 PR 자동화
+  단계를 묻는다. 선권고는 `draft`이며, 단계 차이와 3단계(auto-merge)의 위험,
+  전제(GitHub + `gh` CLI 필요, GitLab 미지원)를 질문 시점에 고지한다.
+- 단계: `none`(0, 기본, 기존 동작) / `draft`(1: push + Draft PR, Ready·리뷰
+  요청·머지는 사람) / `ready`(2: 일반 PR + 리뷰어(CODEOWNERS 또는 seed)·라벨 +
+  CI 체크 대기 보고, 머지는 사람) / `auto-merge`(3: 2단계 + 체크 통과 시
+  `gh pr merge --auto`).
+- seed에 `pr` 섹션 추가: `automation`, `base_branch`(기본 `main`),
+  `branch_prefix`(기본 `feature/`), `labels`, `reviewers`,
+  `merge_method`(`squash|merge|rebase`, 기본 `squash`).
+  섹션이 없으면 `none`으로 취급돼 구버전 seed는 기존 동작 그대로다.
+- 3단계 게이트: `interview.risk_acceptance`에 `auto-merge` 항목과
+  `interview.approver`가 둘 다 없으면 validate/render가 거부하며
+  `--force`로도 우회할 수 없다.
+- 렌더: `automation != none`이면 설정 내장·단계 표기된 `scripts/create_pr.py`를
+  생성하고 `.harness/policy.json`에 pr 결정을 기록해 doctor가 대조한다.
+  `none`이면 생성하지 않는다. 단계 변경 재렌더 시 생성 스크립트는 갱신되고,
+  `none`으로 바꾸면 기존 생성 스크립트는 자동 삭제 없이 경고 + doctor FAIL이다.
+- `create_pr.py`: `gh` 사용. `--dry-run`은 명령만 출력한다. 실제 실행 시
+  gh 인증 확인, base 브랜치에서 거부, 더러운 작업 트리 거부
+  (`--allow-dirty`로 명시 허용), push 후 PR 생성. 제목·본문은
+  tasks.yaml/traceability 원장 우선, 없으면 커밋 메시지, 본문에 verify 결과
+  자리(`--verify-result`). 2·3단계만 라벨/리뷰어 + `gh pr checks --watch`
+  (실패 시 비정상 종료), 3단계만 자동 머지, 1단계는 리뷰어/체크/머지를 하지 않는다.
+- 랄프 루프 `--pr` 옵션(기본 꺼짐, `--reviewer`와 함께 써야 함): 모든 작업
+  완료 + verify + reviewer PASS 후 커밋까지 수행하고 `create_pr.py`를 호출한다.
+- 예제 seed에 `pr` 섹션(`automation: draft`)을 추가해 예제 렌더에
+  `create_pr.py`가 포함되게 했다.
+- 전제·한계 명시: gh 인증과 push 권한이 필요하고, auto-merge는 레포 브랜치
+  보호에서 auto-merge 허용이 필요할 수 있다. 실제 gh/PR 실환경은 미검증이며
+  dry-run·목(mock) 검증만 했다.
+
+## 0.6.0 — 2026-12-15
+
+### P0 — 안전·게이트·비파괴 보장
+
+- 게이트 강화: `interview.decisions`가 비어 있거나 permission/verification
+  결정 근거(rationale)가 없으면 validate/render가 거부한다.
+  샌드박스를 끄거나 deny_paths/deny_commands 중 하나라도 비우는 구성은 `interview.risk_acceptance`에
+  위험 수용 사유가 명시돼야 한다.
+  승인자·승인 시각·인터뷰 진행자를 `interview.approver`/`approved_at`/`interviewer`에 기록한다.
+- README의 "우회 불가" 과장을 정정했다. clarity는 인터뷰 진행자의 자기채점이며,
+  게이트는 ambiguity 재계산과 근거 기록 존재를 강제할 뿐 점수의 타당성을 보증하지 않는다.
+- .new 제안 거부 절차: `render_harness.py --reject <상대경로>`로
+  `.harness/rejected.yaml`에 경로와 제안 해시를 기록한다.
+  같은 제안은 재렌더해도 다시 만들지 않고, 제안 내용이 바뀌면 다시 제안한다.
+- settings.json deep merge: 기존 allow 목록·model 등 충돌하지 않는 설정을 보존하고,
+  양립할 수 없는 충돌이 있을 때만 `.new`로 제안한다.
+- 조건부 생성: `verification.verify_script: false`면 verify.sh를 만들지 않고
+  Stop 훅도 배선하지 않는다. `verification.ci_gate: true`면
+  `.github/workflows/harness-verify.yml`을 생성한다.
+- managed settings: `team.managed_settings: true`면
+  `.harness/managed-settings.json`과 배포 안내(`.harness/managed-settings.README.md`)를 생성한다.
+  실제 조직 배포는 수동 작업이다.
+- doctor 강화: manifest 부재 시 FAIL, manifest의 seed 해시와 현재 seed 대조,
+  하위 폴더에서 실행하면 상위로 탐색해 프로젝트 루트를 찾는다.
+- 입력 검증: seed 경로가 프로젝트 밖을 가리키면(경로 탈출) 거부하고,
+  파일명이 되는 이름은 `^[a-z0-9][a-z0-9-]*$` 형식을 강제한다.
+
+### P1 — 사용성·문서·배포
+
+- 에이전트 `model_tier` 매핑(fast=haiku / standard=sonnet / deep=opus)과
+  생성되는 에이전트·스킬 description의 "Use when ..." 발동 조건 표기.
+- `.gitignore` 병합: 기존 줄을 보존하고 필요한 항목만 중복 없이 추가한다.
+- 백업 보관: `.harness-backup/`은 최근 5개까지만 유지하고 오래된 백업은 정리한다.
+- 업그레이드 절차 문서화: zip 교체 방법, 구버전 manifest의 재렌더 갱신,
+  거부 기록 유지, 강화된 게이트에 걸리는 구버전 seed의 보완 방법.
+- 병합 규칙과 거부 절차를 README·SKILL.md·references에 명시하고,
+  seed 스키마에 신규 필드와 결정→산출물 반영 표를 추가했다.
+- 예제 seed에 permission/verification 결정 근거와
+  approver/approved_at/interviewer 예시를 추가해 강화된 게이트를 통과할 수 있게 했다.
+- 트리거 평가(`evals/trigger-cases.yaml`)에 수동 세션 실행 절차와
+  results 기록 양식을 명시했다.
+- 한계 명시: Bash 변수 조립 등으로 보호 경로를 숨기는 우회는 훅이 잡지 못할 수 있고,
+  실제 Claude Code에서의 스킬 트리거와 deny 규칙 의미론은 아직 검증되지 않았다.
+- LICENSE(MIT) 추가. SKILL.md frontmatter에는 스킬 스펙에 없는 버전 필드를
+  넣지 않고 본문에 버전을 표기한다.

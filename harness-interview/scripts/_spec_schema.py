@@ -1,0 +1,768 @@
+#!/usr/bin/env python3
+"""spec-seed 구조화 스키마 정규화 (v0.10.0 AC 세대 교체).
+
+v0.10.0부터 수용 기준(acceptance)은 구조화 목록이 기본형이다:
+
+    acceptance:
+      - id: AC-001
+        format: scenario          # scenario | checklist
+        scenario_type: permission # normal|exception|permission|boundary|state|alternative
+        given: "본인 주문이 존재한다"
+        when: "타인 주문 조회를 요청한다"
+        then: "404를 반환한다"
+        verifies: [POL-001]       # 정책(POL)·지표(MET)·예외(EXC) ID
+        verification: [TEST-001]  # 테스트 ID (tests에 {id, path}로 선언)
+
+체크리스트형은 given/when/then 대신 checklist: ["...", ...]를 쓴다.
+정책·지표·예외도 {id, text} 항목으로 ID를 부여한다
+(policy_rules: POL-, success_metrics: MET-, exceptions: EXC-).
+
+호환: 구형 문자열 acceptance와 문자열 목록 policy_rules/success_metrics/
+exceptions는 읽을 때 이 모듈로 정규화한다. 정규화된 구형 항목에는
+legacy=True가 붙고, ID는 REQ 번호에서 결정적으로 만든다. req_check는
+구형 acceptance에 마이그레이션 안내(P2)를 내지만 차단하지 않는다.
+
+BDD 판정은 개발 REQ의 bdd: {decision, rationale}에 기록한다.
+decision은 required|recommended|not_applicable이며, required면
+not_applicable_categories: [{category, reason}]로 범주 제외를 남길 수 있다.
+신호 점수 임계값이나 methodology.sdd 같은 중복 기록은 두지 않는다.
+
+제품 방향: 기획 인터뷰 앞단에서 형태(form), 구조(architecture),
+배포 환경(deployment: environment 온프레미스/클라우드/하이브리드,
+runtime VM/컨테이너/서버리스/관리형, managed_services 기존 관리형
+서비스 활용, existing_integration 기존 시스템 연동 여부)을 항목마다
+묻지 않고 대표 질문으로 묶어 신호 기반으로 선권고해 정하고 spec-seed
+최상위 product_direction과 decisions 로그에 기록한다. 이미 정해진 프로젝트는 다시 묻지 않으며,
+비어 있으면 req_check P2 경고 수준이다(차단 아님). MSA로 정하면
+하네스 인터뷰 Round 0 토폴로지 확정(서비스 인벤토리·소유권·계약
+경계)으로 이어진다.
+
+목표·회귀 범위: 성공 지표 항목은 선택 필드 baseline(기준선, 현재 값)과
+measure({owner, when, source} 측정 담당·시점·관찰 방법)를 가질 수 있다.
+기획 REQ에서 비어 있으면 req_check가 P2로 경고한다(차단 아님).
+비기능(nonfunctional) 항목은 문자열 또는 {metric, budget, tolerance}
+구조를 허용한다. budget은 목표 상한(예: "p95 300ms 이하"), tolerance는
+허용 가능한 회귀 범위(예: "이전 측정 대비 +10%까지")다. 성능 신호가
+있는데 수치 상한이 없으면 req_check P2다. 구형 문자열 비기능에 수치가
+있으면 상한 기록으로 인정한다.
+
+영향 추적: REQ 선택 필드 code_paths에 관련 파일 경로(프로젝트 상대
+경로, 디렉터리 접두사는 끝 슬래시)를 기록하면 impact_check.py가
+git diff 변경 파일에서 영향 REQ를 역추적한다. 없으면 그 REQ는
+영향 목록에 잡히지 않는다 — 간접 의존은 테스트가 잡는 영역이다.
+"""
+import os
+import re
+import sys
+import os as _os
+sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _pyversion import ensure_python_version  # noqa: E402
+ensure_python_version()
+
+SCENARIO_TYPES = ("normal", "exception", "permission", "boundary",
+                  "state", "alternative")
+SCENARIO_TYPE_LABELS = {"normal": "정상", "exception": "예외",
+                        "permission": "권한", "boundary": "경계",
+                        "state": "상태", "alternative": "대안"}
+# required REQ가 시나리오 또는 해당 없음+이유로 덮어야 하는 범주.
+# 대안(alternative)은 권고 수준이라 필수 범주에서 뺀다.
+REQUIRED_CATEGORIES = ("normal", "exception", "permission", "boundary",
+                       "state")
+_CATEGORY_ALIASES = {label: key for key, label in
+                     SCENARIO_TYPE_LABELS.items()}
+_CATEGORY_ALIASES.update({"error": "exception", "auth": "permission",
+                          "edge": "boundary", "transition": "state",
+                          "alt": "alternative"})
+BDD_DECISIONS = ("required", "recommended", "not_applicable")
+# BDD 판정 기록을 요구하는 신호. 신호가 없는 개발 REQ는 무기록을
+# not_applicable로 본다. 점수화하지 않는다 — 선권고 근거는
+# "틀리면 비싼 지점"을 문장으로 적는 것이 원칙이다.
+BDD_SIGNALS = ("권한", "인가", "역할", "본인", "타인", "운영자", "관리자",
+               "상태 전이", "상태 변경", "승인", "반려", "결제", "금액",
+               "환불", "과금", "정책", "업무 규칙", "사용자 흐름", "여정",
+               "취소", "멱등", "동시 수정", "permission", "state transition",
+               "workflow", "approval", "payment")
+ID_PREFIXES = {"AC": "acceptance", "POL": "policy", "MET": "metric",
+               "EXC": "exception", "TEST": "test"}
+_ID_RE = {prefix: re.compile(r"^" + prefix + r"-[A-Za-z0-9][\w-]*$")
+          for prefix in ID_PREFIXES}
+_TEXT_KEYS = ("text", "rule", "metric", "description", "title", "name")
+
+# 요구사항 종류 정규화의 단일 기준. 모듈마다 표를 따로 두면
+# req_check는 product를 기획으로 보는데 render·랄프는 개발로 보는
+# 식의 불일치가 생겨 기획 REQ가 구현 대상이 된다. 새 별칭은
+# 여기에만 추가한다. (pm_report_template은 프로젝트에 복사되는
+# 단독 파일이라 같은 표의 사본을 두며, 테스트가 일치를 검사한다.)
+REQUIREMENT_KINDS = {
+    "planning": "planning", "기획": "planning", "product": "planning",
+    "development": "development", "개발": "development",
+    "engineering": "development",
+}
+
+
+def normalize_requirement_kind(value):
+    """종류 값을 planning/development로 정규화. 모르면 None."""
+    if value is None:
+        return None
+    return REQUIREMENT_KINDS.get(str(value).strip().lower())
+
+
+def requirement_kind_of(item, default="development"):
+    """REQ/task dict의 종류. 필드 없음·빈 값은 default, 모르는 값은
+    원문 그대로 돌려줘 표시·진단에서 드러나게 한다."""
+    if not isinstance(item, dict):
+        return default
+    raw = item.get("requirement_kind")
+    if raw is None or str(raw).strip() == "":
+        raw = item.get("kind")
+    if raw is None or str(raw).strip() == "":
+        return default
+    return normalize_requirement_kind(raw) or str(raw).strip().lower()
+
+
+def valid_id(prefix, value):
+    return isinstance(value, str) and bool(_ID_RE[prefix].match(value.strip()))
+
+
+def _req_suffix(req_id):
+    match = re.search(r"(\d+)\s*$", str(req_id or ""))
+    return match.group(1) if match else str(req_id or "000")
+
+
+def _legacy_id(prefix, req_id, index):
+    return f"{prefix}-{_req_suffix(req_id)}-{index:02d}"
+
+
+def _str_list(value):
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value.strip()] if value.strip() else []
+    if isinstance(value, (list, tuple)):
+        return [str(v).strip() for v in value if str(v).strip()]
+    return [str(value).strip()] if str(value).strip() else []
+
+
+def normalize_category(value):
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    if text in SCENARIO_TYPES:
+        return text
+    return _CATEGORY_ALIASES.get(text) or _CATEGORY_ALIASES.get(
+        str(value).strip())
+
+
+def normalize_acceptance(value, req_id="REQ-000"):
+    """acceptance 값을 구조화 AC 목록으로 정규화한다.
+
+    구형 문자열/문자열 목록은 checklist형 legacy 항목이 된다.
+    형식이 깨진 항목도 버리지 않고 legacy=False인 채로 돌려줘
+    req_check가 acceptance-format으로 지적할 수 있게 한다.
+    """
+    if value is None or value == "" or value == []:
+        return []
+    if isinstance(value, (str, int, float)):
+        text = str(value).strip()
+        if not text:
+            return []
+        return [{"id": _legacy_id("AC", req_id, 1), "format": "checklist",
+                 "scenario_type": None, "checklist": [text],
+                 "verifies": [], "verification": [], "legacy": True}]
+    if isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return [{"id": None, "format": None, "scenario_type": None,
+                 "checklist": [], "verifies": [], "verification": [],
+                 "legacy": False, "raw": value}]
+    out = []
+    for idx, item in enumerate(value, 1):
+        if isinstance(item, (str, int, float)):
+            text = str(item).strip()
+            if not text:
+                continue
+            out.append({"id": _legacy_id("AC", req_id, idx),
+                        "format": "checklist", "scenario_type": None,
+                        "checklist": [text], "verifies": [],
+                        "verification": [], "legacy": True})
+            continue
+        if not isinstance(item, dict):
+            out.append({"id": None, "format": None, "scenario_type": None,
+                        "checklist": [], "verifies": [],
+                        "verification": [], "legacy": False, "raw": item})
+            continue
+        fmt = str(item.get("format") or "").strip().lower() or None
+        if fmt is None:
+            fmt = "scenario" if any(item.get(k) for k in
+                                    ("given", "when", "then")) \
+                else "checklist"
+        checklist = _str_list(item.get("checklist") or item.get("items")
+                              or item.get("text")
+                              or item.get("description"))
+        out.append({
+            "id": str(item["id"]).strip() if item.get("id") else None,
+            "format": fmt,
+            "scenario_type": normalize_category(
+                item.get("scenario_type") or item.get("category")),
+            "scenario_type_raw": item.get("scenario_type")
+            or item.get("category"),
+            "given": str(item["given"]).strip() if item.get("given") else "",
+            "when": str(item["when"]).strip() if item.get("when") else "",
+            "then": str(item["then"]).strip() if item.get("then") else "",
+            "checklist": checklist,
+            "verifies": _str_list(item.get("verifies")),
+            "verification": _str_list(item.get("verification")),
+            "legacy": False,
+        })
+    return out
+
+
+def normalize_id_items(value, prefix, req_id="REQ-000"):
+    """policy_rules/success_metrics/exceptions를 {id, text} 목록으로."""
+    if value is None or value == "" or value == []:
+        return []
+    if isinstance(value, (str, int, float, dict)):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return [{"id": None, "text": str(value), "legacy": False}]
+    out = []
+    for idx, item in enumerate(value, 1):
+        if isinstance(item, dict):
+            text = ""
+            for key in _TEXT_KEYS:
+                if item.get(key):
+                    text = str(item[key]).strip()
+                    break
+            entry = {
+                "id": str(item["id"]).strip() if item.get("id") else None,
+                "text": text, "legacy": False}
+            if prefix == "MET":
+                entry["baseline"] = str(item["baseline"]).strip() \
+                    if item.get("baseline") not in (None, "") else ""
+                measure = item.get("measure")
+                if isinstance(measure, dict):
+                    entry["measure"] = {
+                        k: str(measure[k]).strip()
+                        if measure.get(k) not in (None, "") else ""
+                        for k in ("owner", "when", "source")}
+                elif measure:
+                    entry["measure"] = {"owner": "", "when": "",
+                                        "source": str(measure).strip()}
+                else:
+                    entry["measure"] = {"owner": "", "when": "",
+                                        "source": ""}
+            out.append(entry)
+        else:
+            text = str(item).strip()
+            if not text:
+                continue
+            entry = {"id": _legacy_id(prefix, req_id, idx),
+                     "text": text, "legacy": True}
+            if prefix == "MET":
+                entry["baseline"] = ""
+                entry["measure"] = {"owner": "", "when": "", "source": ""}
+            out.append(entry)
+    return out
+
+
+def id_item_texts(value, prefix, req_id="REQ-000"):
+    """표시용 'ID: 본문' 문자열 목록. 지표는 기준선·측정 계획 포함."""
+    out = []
+    for i in normalize_id_items(value, prefix, req_id):
+        if not i.get("text"):
+            continue
+        text = f"{i['id']}: {i['text']}" if i.get("id") else i["text"]
+        if prefix == "MET":
+            bits = []
+            if i.get("baseline"):
+                bits.append(f"기준선 {i['baseline']}")
+            measure = i.get("measure") or {}
+            mparts = [f"{label} {measure[key]}" for key, label in
+                      (("owner", "담당"), ("when", "시점"),
+                       ("source", "관찰")) if measure.get(key)]
+            if mparts:
+                bits.append("측정 " + ", ".join(mparts))
+            if bits:
+                text += " (" + "; ".join(bits) + ")"
+        out.append(text)
+    return out
+
+
+def normalize_nonfunctional(value):
+    """nonfunctional 정규화: 문자열 또는 {metric, budget, tolerance}.
+
+    budget은 목표 상한, tolerance는 허용 가능한 회귀 범위다.
+    구형 문자열은 legacy=True로 남긴다.
+    """
+    if value is None or value == "" or value == []:
+        return []
+    if isinstance(value, (str, dict)):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return [{"text": str(value), "metric": "", "budget": "",
+                 "tolerance": "", "legacy": False}]
+    out = []
+    for item in value:
+        if isinstance(item, dict):
+            text = ""
+            for key in _TEXT_KEYS:
+                if item.get(key):
+                    text = str(item[key]).strip()
+                    break
+            metric = str(item["metric"]).strip() if item.get("metric") \
+                else ""
+            out.append({
+                "text": text or metric, "metric": metric,
+                "budget": str(item["budget"]).strip()
+                if item.get("budget") not in (None, "") else "",
+                "tolerance": str(item["tolerance"]).strip()
+                if item.get("tolerance") not in (None, "") else "",
+                "legacy": False})
+        else:
+            text = str(item).strip()
+            if text:
+                out.append({"text": text, "metric": "", "budget": "",
+                            "tolerance": "", "legacy": True})
+    return out
+
+
+def nonfunctional_texts(value):
+    """표시용 비기능 문자열 목록. 구조 항목은 상한·허용 회귀 포함."""
+    out = []
+    for i in normalize_nonfunctional(value):
+        if not i.get("text") and not i.get("metric"):
+            continue
+        text = i["text"] or i["metric"]
+        bits = []
+        if i.get("budget"):
+            bits.append(f"상한 {i['budget']}")
+        if i.get("tolerance"):
+            bits.append(f"허용 회귀 {i['tolerance']}")
+        if bits:
+            text += " (" + "; ".join(bits) + ")"
+        out.append(text)
+    return out
+
+
+def ac_text(ac):
+    """AC 한 건의 사람이 읽는 한 줄 표현."""
+    label = ac.get("id") or "AC-?"
+    stype = ac.get("scenario_type")
+    head = f"{label}({SCENARIO_TYPE_LABELS.get(stype, stype)})" \
+        if stype else label
+    if ac.get("format") == "scenario":
+        body = (f"Given {ac.get('given', '')} / When {ac.get('when', '')} "
+                f"/ Then {ac.get('then', '')}")
+    else:
+        body = "; ".join(ac.get("checklist") or [])
+    links = []
+    if ac.get("verifies"):
+        links.append("verifies " + ", ".join(ac["verifies"]))
+    if ac.get("verification"):
+        links.append("verification " + ", ".join(ac["verification"]))
+    return head + ": " + body + (f" [{'; '.join(links)}]" if links else "")
+
+
+def acceptance_text(req):
+    """REQ 수용 기준 전체 텍스트 (측정 가능성·모호 표현 검사용)."""
+    acs = normalize_acceptance(req.get("acceptance"), req.get("id"))
+    return " ".join(ac_text(ac) for ac in acs)
+
+
+def declared_test_ids(req):
+    """tests/test_cases에 선언된 테스트 ID 집합.
+
+    tests는 {id: TEST-001, path: ...} 구조화가 기본형이고, 구형
+    경로 문자열도 verification이 경로로 직접 가리키면 인정한다.
+    """
+    ids = set()
+    for field in ("tests", "test_cases"):
+        value = req.get(field)
+        if isinstance(value, (str, dict)):
+            value = [value]
+        if not isinstance(value, (list, tuple)):
+            continue
+        for item in value:
+            if isinstance(item, dict):
+                if item.get("id"):
+                    ids.add(str(item["id"]).strip())
+                if item.get("path"):
+                    ids.add(str(item["path"]).strip())
+            elif str(item).strip():
+                ids.add(str(item).strip())
+    return ids
+
+
+def test_display_texts(req):
+    out = []
+    value = req.get("tests")
+    if isinstance(value, (str, dict)):
+        value = [value]
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            if isinstance(item, dict):
+                bits = [str(item[k]) for k in ("id", "path", "name")
+                        if item.get(k)]
+                if bits:
+                    out.append(": ".join(bits))
+            elif str(item).strip():
+                out.append(str(item).strip())
+    return out
+
+
+def bdd_decision(req):
+    """bdd 판정 정규화: {decision, rationale, not_applicable} 또는 None."""
+    raw = req.get("bdd")
+    if raw is None or raw == "" or raw == {}:
+        return None
+    if isinstance(raw, str):
+        return {"decision": raw.strip().lower(), "rationale": "",
+                "not_applicable": {}}
+    if not isinstance(raw, dict):
+        return {"decision": None, "rationale": "", "not_applicable": {}}
+    na = {}
+    for item in raw.get("not_applicable_categories") or []:
+        if isinstance(item, dict):
+            category = normalize_category(
+                item.get("category") or item.get("scenario_type"))
+            reason = str(item.get("reason") or "").strip()
+            if category:
+                na[category] = reason
+        elif isinstance(item, str):
+            category = normalize_category(item)
+            if category:
+                na[category] = ""
+    return {"decision": str(raw.get("decision") or "").strip().lower()
+            or None,
+            "rationale": str(raw.get("rationale") or "").strip(),
+            "not_applicable": na}
+
+
+# 관점: 핵심 여섯(기획/개발자/설계자/인프라/품질/보안)은 기존
+# 건너뛰기+이유 기록 방식을 유지하고 기록을 강제하지 않는다.
+# 조건부 네 관점(디자인/감리/데이터/운영)은 신호가 있을 때만
+# 대표 질문을 돌리고 perspective_reviews 최소형 기록을 요구한다.
+PERSPECTIVE_LABELS = {
+    "planning": "기획", "developer": "개발자", "architect": "설계자",
+    "infrastructure": "인프라", "quality": "품질", "security": "보안",
+    "design": "디자인", "audit": "감리", "data": "데이터",
+    "operations": "운영",
+}
+_PERSPECTIVE_ALIASES = {label: key for key, label in
+                        PERSPECTIVE_LABELS.items()}
+_PERSPECTIVE_ALIASES.update({
+    "ux": "design", "디자인·ux": "design", "compliance": "audit",
+    "감사": "audit", "감리·컴플라이언스": "audit", "ops": "operations",
+    "운영·cs": "operations", "cs": "operations",
+    "pm": "planning", "qa": "quality",
+})
+CONDITIONAL_PERSPECTIVES = ("design", "audit", "data", "operations")
+# 기계 검사용 신호 키워드. 인터뷰 신호 표(화면·개인정보·지표·수동 처리
+# 등)보다 좁게 잡아 거짓 P1을 줄인다 — 키워드가 없다고 신호가 없는
+# 것은 아니며, 진행자 판단이 우선한다.
+CONDITIONAL_SIGNALS = {
+    "design": ("접근성", "오류 문구", "빈 상태", "디자인 시스템",
+               "입력 폼", "화면 상태", "ux", "accessibility"),
+    "audit": ("규제", "감사", "증적", "컴플라이언스", "법무",
+              "직무 분리", "개인정보 보존", "개인정보 파기",
+              "동의 철회", "compliance", "audit trail"),
+    "data": ("지표 정의", "이벤트 스키마", "로그 분석", "데이터 품질",
+             "분석 이벤트", "추천 모델", "ml 모델"),
+    "operations": ("수동 처리", "고객 문의 대응", "장애 커뮤니케이션",
+                   "운영 절차", "공지 기준", "수동 복구"),
+}
+REVIEW_STATUSES = ("reviewed", "not_applicable")
+_NONE_ONLY_REASONS = {"없음", "해당 없음", "해당없음", "none", "n/a",
+                      "na", "-"}
+
+
+def normalize_perspective(value):
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    if text in PERSPECTIVE_LABELS:
+        return text
+    return _PERSPECTIVE_ALIASES.get(text) or _PERSPECTIVE_ALIASES.get(
+        str(value).strip())
+
+
+def normalize_perspective_reviews(value):
+    """perspective_reviews 최소형 정규화.
+
+    항목은 {perspective, status, reason, requirements}만 허용한다.
+    reviewer 등 그 외 필드는 raw에 남겨 검사가 거부하게 한다 —
+    AI가 관점을 연기한 기록이 실제 승인으로 읽히면 안 된다.
+    """
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)):
+        return [{"perspective": None, "status": None, "reason": "",
+                 "requirements": [], "extra_keys": [], "raw": value}]
+    out = []
+    for item in value:
+        if not isinstance(item, dict):
+            out.append({"perspective": None, "status": None, "reason": "",
+                        "requirements": [], "extra_keys": [],
+                        "raw": item})
+            continue
+        out.append({
+            "perspective": normalize_perspective(item.get("perspective")),
+            "perspective_raw": item.get("perspective"),
+            "status": str(item.get("status") or "").strip().lower()
+            or None,
+            "reason": str(item.get("reason") or "").strip(),
+            "requirements": _str_list(item.get("requirements")),
+            "extra_keys": sorted(
+                k for k in item
+                if k not in ("perspective", "status", "reason",
+                             "requirements")),
+        })
+    return out
+
+
+def _signal_corpus(value):
+    """신호 코퍼스: scope_out·기록 필드 자체는 신호로 세지 않는다."""
+    parts = []
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if k in ("scope_out", "exclusions", "out_of_scope",
+                     "perspective_reviews", "decisions",
+                     "rejected_suggestions"):
+                continue
+            parts.append(_signal_corpus(v))
+    elif isinstance(value, (list, tuple)):
+        parts.extend(_signal_corpus(v) for v in value)
+    elif value is not None:
+        parts.append(str(value))
+    return " ".join(parts)
+
+
+def conditional_perspective_signals(seed):
+    """조건부 관점 신호: {perspective: [걸린 키워드]}."""
+    corpus = _signal_corpus(seed).lower()
+    out = {}
+    for perspective, keywords in CONDITIONAL_SIGNALS.items():
+        hit = [kw for kw in keywords if kw.lower() in corpus]
+        if hit:
+            out[perspective] = hit
+    return out
+
+
+def normalize_decisions(value):
+    """decisions 결정 로그 정규화 (충돌·고비용 결정만 기록)."""
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)):
+        return [{"id": None, "raw": value}]
+    out = []
+    for item in value:
+        if not isinstance(item, dict):
+            out.append({"id": None, "raw": item})
+            continue
+        dissent = []
+        raw_dissent = item.get("dissent") or []
+        if isinstance(raw_dissent, (str, dict)):
+            raw_dissent = [raw_dissent]
+        if isinstance(raw_dissent, (list, tuple)):
+            for d in raw_dissent:
+                if isinstance(d, dict):
+                    dissent.append({
+                        "perspective": normalize_perspective(
+                            d.get("perspective")),
+                        "perspective_raw": d.get("perspective"),
+                        "note": str(d.get("note") or "").strip()})
+                else:
+                    dissent.append({"perspective": None,
+                                    "perspective_raw": None,
+                                    "note": str(d).strip()})
+        out.append({
+            "id": str(item["id"]).strip() if item.get("id") else None,
+            "topic": str(item.get("topic") or "").strip(),
+            "options": _str_list(item.get("options")),
+            "decision": str(item.get("decision") or "").strip(),
+            "rationale": str(item.get("rationale") or "").strip(),
+            "decided_by": str(item.get("decided_by") or "").strip(),
+            "dissent": dissent,
+            "dissent_raw": item.get("dissent"),
+        })
+    return out
+
+
+def bdd_signals(req):
+    """이 REQ에 BDD 판정 기록이 필요한 신호 목록.
+
+    제목·목적·여정·정책 규칙에서만 찾는다. exceptions/acceptance는
+    모든 개발 REQ에 있어 신호로 세면 전부 판정 대상이 되므로 제외한다.
+    """
+    parts = [str(req.get("title") or ""), str(req.get("purpose") or ""),
+             str(req.get("journey") or "")]
+    parts += [i["text"] for i in normalize_id_items(
+        req.get("policy_rules"), "POL", req.get("id"))]
+    corpus = " ".join(parts).lower()
+    return [sig for sig in BDD_SIGNALS if sig.lower() in corpus]
+
+
+_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+
+
+def _code_path_items(value):
+    """code_paths 원본 항목 목록. 형식이 틀리면 None."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value] if value.strip() else None
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return None
+
+
+def _normalize_code_path(item):
+    text = str(item).strip().replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    return text
+
+
+def code_path_problems(value):
+    """code_paths 형식 문제 목록. 없거나 올바르면 빈 목록.
+
+    프로젝트 상대 경로만 허용한다. 절대 경로·상위 폴더 탈출(..)·
+    빈 항목·문자열이 아닌 항목은 문제로 본다. 디렉터리 접두사는
+    끝 슬래시로 적는다 (예: src/order/).
+    """
+    items = _code_path_items(value)
+    if items is None:
+        return [f"code_paths 형식이 올바르지 않습니다: {value!r}"]
+    problems = []
+    for item in items:
+        if not isinstance(item, str) or not item.strip():
+            problems.append(
+                f"code_paths 항목이 빈 문자열이거나 문자열이 아닙니다: "
+                f"{item!r}")
+            continue
+        text = _normalize_code_path(item)
+        if text.startswith("/") or _DRIVE_RE.match(text):
+            problems.append(
+                f"code_paths에 절대 경로가 있습니다: {item!r} "
+                "(프로젝트 상대 경로로 적으세요)")
+        elif ".." in text.split("/"):
+            problems.append(
+                f"code_paths에 상위 폴더 탈출(..)이 있습니다: {item!r}")
+    return problems
+
+
+def normalize_code_paths(value):
+    """code_paths 정규화: 상대 경로 목록 (중복 제거, 순서 유지).
+
+    형식이 틀린 항목은 빼고 돌려준다. 문제 자체는
+    code_path_problems로 따로 확인한다 (req_check P2).
+    """
+    items = _code_path_items(value)
+    if not items:
+        return []
+    out = []
+    for item in items:
+        if not isinstance(item, str) or not item.strip():
+            continue
+        text = _normalize_code_path(item)
+        if text.startswith("/") or _DRIVE_RE.match(text) \
+                or ".." in text.split("/"):
+            continue
+        if text not in out:
+            out.append(text)
+    return out
+
+
+def code_path_matches(code_path, changed_file):
+    """code_paths 항목이 변경 파일에 걸리는지.
+
+    파일 경로면 정확히 일치, 디렉터리 접두사(끝 슬래시 또는
+    슬래시 없는 디렉터리명)면 그 아래 파일 전체에 걸린다.
+    """
+    entry = _normalize_code_path(code_path)
+    changed = _normalize_code_path(changed_file)
+    if changed == entry.rstrip("/"):
+        return True
+    return changed.startswith(entry.rstrip("/") + "/")
+
+
+def main(argv=None):
+    """모듈 설명 출력 (라이브러리 모듈이라 --help만 지원)."""
+    print("spec-seed 구조화 스키마 정규화 모듈 (v0.10.0).")
+    print("acceptance 구조화 AC·POL/MET/EXC/TEST ID·BDD 판정 정규화를")
+    print("req_check/render_specs/ralph_loop가 가져다 쓴다. 직접 실행할")
+    print("작업은 없으며, 검사는 req_check.py를 실행하세요.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+
+PRODUCT_FORMS = ("web", "mobile-app", "api", "batch", "cli", "library",
+                 "desktop", "embedded", "other")
+PRODUCT_ARCHITECTURES = ("monolith", "modular-monolith", "msa",
+                         "serverless", "other")
+_FORM_ALIASES = {"웹": "web", "앱": "mobile-app", "모바일 앱": "mobile-app",
+                 "모바일앱": "mobile-app", "배치": "batch",
+                 "라이브러리": "library", "데스크톱": "desktop",
+                 "임베디드": "embedded", "기타": "other"}
+_ARCH_ALIASES = {"모놀리식": "monolith", "모놀리스": "monolith",
+                 "모듈러 모놀리식": "modular-monolith",
+                 "모듈러모놀리식": "modular-monolith",
+                 "마이크로서비스": "msa", "서버리스": "serverless",
+                 "기타": "other"}
+DEPLOYMENT_ENVIRONMENTS = ("on-premise", "cloud", "hybrid", "other")
+DEPLOYMENT_RUNTIMES = ("vm", "container", "serverless", "managed",
+                       "other")
+_ENV_ALIASES = {"온프레미스": "on-premise", "온프렘": "on-premise",
+                "onpremise": "on-premise", "on-prem": "on-premise",
+                "클라우드": "cloud", "하이브리드": "hybrid",
+                "기타": "other"}
+_RUNTIME_ALIASES = {"컨테이너": "container", "서버리스": "serverless",
+                    "관리형": "managed", "관리형 서비스": "managed",
+                    "기타": "other"}
+
+
+def normalize_product_direction(value):
+    """product_direction 정규화: {form, architecture, rationale}.
+
+    한국어 값도 읽을 때 영문 열거값으로 바꾼다. 알 수 없는 값은
+    원문 그대로 남겨 req_check가 invalid로 경고하게 한다.
+    """
+    if not isinstance(value, dict):
+        return {"form": None, "architecture": None, "rationale": "",
+                "deployment": {"environment": None, "runtime": None,
+                               "managed_services": [],
+                               "existing_integration": ""},
+                "raw": value}
+    form = str(value.get("form") or "").strip()
+    arch = str(value.get("architecture") or value.get("structure")
+               or "").strip()
+    return {
+        "form": _FORM_ALIASES.get(form, form.lower()) or None,
+        "form_raw": value.get("form"),
+        "architecture": _ARCH_ALIASES.get(arch, arch.lower()) or None,
+        "architecture_raw": value.get("architecture")
+        or value.get("structure"),
+        "rationale": str(value.get("rationale") or "").strip(),
+        "deployment": _normalize_deployment(value.get("deployment")),
+    }
+
+
+def _normalize_deployment(value):
+    if not isinstance(value, dict):
+        return {"environment": None, "environment_raw": value,
+                "runtime": None, "runtime_raw": None,
+                "managed_services": [], "existing_integration": ""}
+    env = str(value.get("environment") or "").strip()
+    runtime = str(value.get("runtime") or "").strip()
+    return {
+        "environment": _ENV_ALIASES.get(env, env.lower()) or None,
+        "environment_raw": value.get("environment"),
+        "runtime": _RUNTIME_ALIASES.get(runtime, runtime.lower()) or None,
+        "runtime_raw": value.get("runtime"),
+        "managed_services": _str_list(value.get("managed_services")),
+        "existing_integration": str(
+            value.get("existing_integration") or "").strip(),
+    }

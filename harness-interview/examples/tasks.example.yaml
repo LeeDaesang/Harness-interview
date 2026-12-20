@@ -1,0 +1,22 @@
+# 랄프 루프 작업 원장 예시 — 프로젝트 루트에 tasks.yaml로 복사해 사용
+# status: todo | in-progress | in-review | done | blocked
+# (구버전 pending은 읽을 때 todo로 매핑된다)
+# owner/due/milestone/priority는 PM 보고(scripts/pm_report.py)가 읽는다.
+# title 등 문자열은 콜론·특수문자가 있어도 안전하도록 따옴표로 감싼다.
+tasks:
+  - id: REQ-001
+    title: "주문 생성 API 구현"
+    status: in-progress
+    owner: team-a
+    due: "2027-01-15"
+    milestone: M1
+    priority: must
+    attempts: 0
+  - id: REQ-002
+    title: "주문 조회 API 구현"
+    status: todo
+    owner: team-b
+    due: "2027-01-22"
+    milestone: M1
+    priority: must
+    attempts: 0

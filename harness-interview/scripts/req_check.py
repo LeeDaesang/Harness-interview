@@ -1,0 +1,1516 @@
+#!/usr/bin/env python3
+"""spec-seed 요구사항 적합성 휴리스틱 점검 (Grill Me 보조 도구).
+
+검사: ID 중복, 제목 유사 중복(동의어 정규화, 부분 겹침은 P2로 하향),
+scope_out과 겹치는 REQ(완전 포함 P1/부분 겹침 P2), 수용 기준
+없음/측정 불가 표현/숫자 토큰만 있는 기준, 기획 REQ의 목적·성공 지표·
+제외 범위 누락(P1), 측정 불가 성공 지표(P1), 개발 REQ 예외/오류 조건
+누락(P1), 열린 질문 잔존(P1), depends_on 참조·순환 오류(P1),
+개발 REQ 제외 범위 누락(P2), 제외 범위 '없음' 단독·승인자 누락·
+priority 누락(P2), 모호 표현(P2),
+must REQ의 PM 필드 누락,
+문제·사용자·범위 누락, 기획/개발 요구사항 구분과 기획-개발 연결 누락,
+비기능·보안·데이터 신호 부재, KPI 신호 부재(PM 모드),
+구조화 AC·정책/지표/예외/테스트 ID 연결, BDD 판정·범주 누락,
+제품 방향(product_direction 형태·구조) 누락·형식 오류·decisions
+로그 누락(P2 경고 수준),
+기획 지표 기준선(baseline)·측정 계획(measure 담당·시점·관찰 방법)
+누락(P2), 성능 신호가 있는데 비기능 수치 상한(budget/tolerance 또는
+수치 포함 문자열)이 없으면 허용 회귀 범위 누락(P2),
+code_paths 경로 형식(P2)과 --project-dir 지정 시 AC verification이
+가리키는 tests[].path·code_paths 실재(P2, 차단 아님),
+status done인데 links.pr·verify 기록이 모두 없으면 증거 없음(P2),
+고위험(project.risk high/regulated/sensitive-data, harness-seed에서
+읽음)이면 감리 관점 perspective_reviews 기록 강제(P1),
+같은 폴더 traceability.yaml 원장과 REQ 행 불일치(원장은 사람이 채우며
+자동 등록되지 않으므로 누락 행을 P2로 알린다).
+
+이 도구는 키워드·토큰 기반 휴리스틱이다. 요구사항이 실제로 적합한지는
+판정하지 못하며, 발견 항목은 Grill Me 인터뷰
+(references/requirement-grill.md)에서 사람이 확정해야 한다.
+구조 누락 점검은 audit_spec.py, 적합성 점검은 이 스크립트와 Grill Me가 맡는다.
+
+usage: req_check.py [spec-seed.yaml] [--json] [--pm-mode none|basic|full]
+                    [--harness-seed harness-seed.yaml]
+                    [--project-dir 프로젝트폴더]
+발견 항목이 있으면 exit 1, 없으면 exit 0, 잘못된 입력이면 exit 2.
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import sys
+import os as _os
+sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _pyversion import ensure_python_version  # noqa: E402
+ensure_python_version()
+from collections import Counter
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _yaml_guard import load_yaml_file  # noqa: E402
+import _spec_schema as schema  # noqa: E402
+
+HEURISTIC_LIMIT = ("휴리스틱 한계: 키워드·토큰 기반 점검이라 요구사항의 실제 "
+                   "적합성을 판정하지 못합니다. 발견 항목과 미발견 모두 "
+                   "Grill Me 인터뷰로 사람이 확정하세요.")
+
+VAGUE_WORDS = ["빠르게", "빠른", "적절히", "적절하게", "충분히", "안정적으로",
+               "최대한", "사용자 친화", "직관적", "원활", "효율적", "잘 동작",
+               "잘 처리", "문제없이", "자연스럽게"]
+# 기획 명확성(v0.9.8): 목적·성공 지표·제외 범위·수용 기준에 남으면
+# 대표 질문으로 되물어야 하는 모호 표현. 키워드 기반 P2 경고 수준이다.
+PLANNING_VAGUE_WORDS = ["대략", "일반적으로", "적당히", "상황에 따라",
+                        "필요시", "필요하면", "추후", "나중에", "등등",
+                        "여러 가지", "다양하게", "어느 정도", "가능하면"]
+# 측정 기준은 숫자+단위/비교를 요구한다. 단위 글자 단독(원활의 원,
+# 명확의 명)이나 비교 표현 단독은 부분 매칭이라 세지 않는다.
+MEASURABLE_RE = re.compile(
+    r"\d[\d,.]*\s*(?:%|퍼센트|ms\b|s\b|초|분|시간|일|주|개월|년|건|회|명|"
+    r"원|단계|개|점|배|이내|이하|이상|미만|초과)"
+    r"|\bp9[59]\b[^0-9]{0,12}\d")
+SECURITY_KEYWORDS = ["보안", "암호화", "인증", "인가", "권한", "개인정보",
+                     "security", "auth", "encrypt", "permission"]
+DATA_KEYWORDS = ["데이터", "data", "소유", "저장", "백업", "마이그레이션",
+                 "migration", "retention", "보존"]
+KPI_KEYWORDS = ["kpi", "지표", "성공 기준", "목표 수치", "success_metrics",
+                "success metrics", "측정 지표"]
+PERSPECTIVE_SIGNALS = {
+    "planning": ("기획", ["kpi", "지표", "success_metrics", "성공 기준",
+                           "사용자", "고객", "users"]),
+    "developer": ("개발자", ["계약", "api", "연동", "마이그레이션",
+                             "integration", "migration", "contract",
+                             "데이터 소유", "멱등"]),
+    "infrastructure": ("인프라", ["배포", "관측성", "백업", "롤백",
+                                  "헬스체크", "인프라", "infrastructure",
+                                  "observability", "backup", "rollback",
+                                  "deploy", "aks", "kubernetes"]),
+    "quality": ("품질", ["수용 기준", "acceptance", "테스트", "test",
+                         "회귀", "경계값"]),
+    "security": ("보안", SECURITY_KEYWORDS + ["감사 로그", "감사로그",
+                                              "audit"]),
+    "architect": ("설계자", ["경계", "계약 호환", "데이터 소유", "소유권",
+                             "adr", "마이그레이션", "아키텍처",
+                             "architecture", "일관성", "장애 격리",
+                             "결합도", "호환성"]),
+}
+VALID_PERSPECTIVES = {"기획", "개발자", "인프라", "품질", "보안", "설계자",
+                      "디자인", "감리", "데이터", "운영",
+                      "planning", "developer", "infrastructure",
+                      "quality", "security", "architect",
+                      "design", "audit", "data", "operations"}
+VALID_STATUS = {"todo", "in-progress", "in-review", "done", "blocked",
+                "pending"}
+VALID_PRIORITY = {"must", "should", "could", "wont", "won't"}
+# 종류 정규화 표는 _spec_schema가 단일 기준이다 (모듈별 표 금지).
+REQUIREMENT_KINDS = schema.REQUIREMENT_KINDS
+DUE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# "없음" 단독 값: 이유가 붙으면("해당 없음 — ...") 인정하고, 단독이면 P2.
+NONE_ONLY = {"없음", "해당 없음", "해당없음", "none", "n/a", "na", "-"}
+# 정책·권한 신호가 있는 기획 REQ는 policy_rules 기록을 요구한다 (P2).
+POLICY_SIGNALS = ["권한", "정책", "금액", "상태 전이", "환불", "과금"]
+# 성능·품질 저하가 문제 되는 신호. 있는데 수치 상한이 없으면
+# 허용 가능한 회귀 범위가 정해지지 않은 것으로 보고 P2 경고한다.
+PERFORMANCE_SIGNALS = ["성능", "응답", "지연", "처리량", "오류율",
+                       "커버리지", "빠르게", "p95", "p99", "latency",
+                       "throughput", "error rate", "coverage",
+                       "performance"]
+
+
+class KoreanArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        print(f"오류: 잘못된 인자입니다 ({message})", file=sys.stderr)
+        self.print_usage(sys.stderr)
+        sys.exit(2)
+
+
+SYNONYMS = {
+    "생성": "create", "등록": "create", "추가": "create", "신규": "create",
+    "조회": "read", "검색": "read", "읽기": "read", "목록": "read",
+    "삭제": "delete", "제거": "delete",
+    "수정": "update", "변경": "update", "갱신": "update", "편집": "update",
+    "로그인": "auth", "인증": "auth",
+    "사용자": "user", "고객": "user", "회원": "user",
+    "기능": "", "구현": "", "화면": "", "페이지": "",
+}
+_PARTICLES = ("으로", "에서", "에게", "을", "를", "이", "가", "은", "는",
+              "의", "에", "로", "와", "과", "도", "만")
+
+
+def _tokens(text):
+    return [t for t in re.split(r"[^0-9a-z가-힣]+", str(text).lower()) if t]
+
+
+def _norm_tokens(text):
+    """동의어·조사·불용어를 정규화한 토큰 집합 (유사도 비교용)."""
+    out = set()
+    for token in _tokens(text):
+        for particle in _PARTICLES:
+            if len(token) > len(particle) + 1 and token.endswith(particle):
+                token = token[:-len(particle)]
+                break
+        token = SYNONYMS.get(token, token)
+        if token:
+            out.add(token)
+    return out
+
+
+def _corpus(value):
+    """신호 코퍼스: 값만 모은다. 빈 acceptance: 키나 거절된 제안
+    (rejected_suggestions)만으로 관점이 통과하는 거짓 안심을 막는다."""
+    parts = []
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if k == "rejected_suggestions":
+                continue
+            if v not in (None, "", [], {}):
+                parts.append(str(k))
+            parts.append(_corpus(v))
+    elif isinstance(value, list):
+        parts.extend(_corpus(v) for v in value)
+    elif value is not None:
+        parts.append(str(value))
+    return " ".join(parts)
+
+
+def _valid_date(text):
+    try:
+        datetime.date.fromisoformat(text)
+        return True
+    except ValueError:
+        return False
+
+
+def _requirement_kind(req):
+    """요구사항 종류 정규화. 필드가 없으면 기존 파일 호환을 위해 개발로 본다."""
+    raw = req.get("requirement_kind", req.get("kind"))
+    if raw is None or str(raw).strip() == "":
+        return "development", None
+    return schema.normalize_requirement_kind(raw), raw
+
+
+def _source_requirement_refs(req, known_ids):
+    """source_requirements와 derived_from의 정확한 REQ ID 참조를 모은다.
+
+    반환: (참조 ID 목록, 형식 오류 여부). derived_from의 자유 텍스트는
+    실제 REQ ID와 정확히 일치하는 토큰만 연결로 인정한다.
+    """
+    refs = []
+    invalid = False
+    raw = req.get("source_requirements")
+    if raw is not None:
+        if isinstance(raw, str):
+            values = [raw]
+        elif isinstance(raw, list):
+            values = raw
+        else:
+            values = []
+            invalid = True
+        for value in values:
+            if isinstance(value, str) and value.strip():
+                refs.append(value.strip())
+            else:
+                invalid = True
+    derived = req.get("derived_from")
+    derived_values = []
+    if isinstance(derived, str):
+        derived_values = [derived]
+    elif isinstance(derived, list):
+        derived_values = [v for v in derived if isinstance(v, str)]
+    for text in derived_values:
+        for req_id in sorted(known_ids):
+            if re.search(r"(?<![A-Za-z0-9_-])" + re.escape(req_id) +
+                         r"(?![A-Za-z0-9_-])", text):
+                refs.append(req_id)
+    return list(dict.fromkeys(refs)), invalid
+
+
+def _field_text(req, names):
+    """별칭 필드 중 비어 있지 않은 첫 값을 텍스트로 돌려준다."""
+    for name in names:
+        value = req.get(name)
+        if value is None:
+            continue
+        if isinstance(value, list):
+            parts = []
+            for v in value:
+                if isinstance(v, dict):
+                    text = next((str(v[k]).strip() for k in
+                                 ("text", "rule", "metric", "description",
+                                  "title", "name") if v.get(k)), "")
+                else:
+                    text = str(v).strip()
+                if text:
+                    parts.append(text)
+            if parts:
+                return ", ".join(parts)
+        elif str(value).strip():
+            return str(value).strip()
+    return ""
+
+
+def _none_only(req, names):
+    """필드 값이 "없음/해당 없음" 단독인지 (이유 없는 빈 선언)."""
+    for name in names:
+        value = req.get(name)
+        if value is None:
+            continue
+        values = value if isinstance(value, list) else [value]
+        texts = []
+        for v in values:
+            if isinstance(v, dict):
+                text = next((str(v[k]).strip() for k in
+                             ("text", "rule", "metric", "description")
+                             if v.get(k)), "")
+            else:
+                text = str(v).strip()
+            if text:
+                texts.append(text)
+        if texts:
+            return all(t.lower() in NONE_ONLY for t in texts)
+    return False
+
+
+def _open_questions(value):
+    """열린 질문 목록을 텍스트 목록으로. 문자열 1건도 목록으로 본다."""
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    if isinstance(value, list):
+        return [str(v) for v in value if str(v).strip()]
+    return []
+
+
+def _acceptance_body(req):
+    """수용 기준 본문만 (AC ID·연결 ID 제외 — 측정/모호 검사 오염 방지)."""
+    parts = []
+    for ac in schema.normalize_acceptance(req.get("acceptance"),
+                                          req.get("id")):
+        if ac.get("format") == "scenario":
+            parts += [ac.get("given", ""), ac.get("when", ""),
+                      ac.get("then", "")]
+        parts += ac.get("checklist") or []
+    return " ".join(p for p in parts if p)
+
+
+def _finding(findings, severity, code, message, recommendation, req_id=None):
+    findings.append({"severity": severity, "code": code, "req_id": req_id,
+                     "message": message, "recommendation": recommendation})
+
+
+def _ac_bdd_findings(seed, req_by_id, kind_by_id):
+    """v0.10.0 구조화 AC·ID 연결·BDD 판정 검사.
+
+    - AC/POL/MET/EXC ID 중복·형식 오류 P1
+    - verifies(정책·지표·예외 ID)·verification(테스트 ID) 끊긴 참조 P1
+    - BDD 신호 있는 개발 REQ의 판정·근거 누락 P1 (간이 경로는 기본값)
+    - BDD required REQ의 범주(정상·예외·권한·경계·상태) 누락 P1,
+      대안 범주 누락은 P2
+    - 구형 문자열 acceptance는 호환을 유지하되 마이그레이션 안내 P2
+    """
+    findings = []
+    interview = seed.get("interview") if isinstance(seed, dict) else None
+    simple_path = isinstance(interview, dict) and str(
+        interview.get("planning_path") or "").strip().lower() in (
+            "simple", "간이", "light")
+    registries = {"AC": {}, "POL": {}, "MET": {}, "EXC": {}}
+    kind_names = {"AC": "acceptance", "POL": "policy",
+                  "MET": "metric", "EXC": "exception"}
+
+    def register(prefix, item, req_id):
+        item_id = item.get("id")
+        if not item.get("legacy") and not schema.valid_id(prefix, item_id):
+            _finding(
+                findings, "P1", f"{kind_names[prefix]}-format"
+                if prefix == "AC" else f"{kind_names[prefix]}-id-format",
+                f"{req_id or 'seed'} {prefix} 항목 ID가 없거나 형식이 "
+                f"올바르지 않습니다: {item_id!r}",
+                f"{prefix}-001처럼 {prefix}- 접두 ID를 부여하세요", req_id)
+            return
+        if item_id in registries[prefix]:
+            _finding(
+                findings, "P1", f"{kind_names[prefix]}-id-duplicate",
+                f"{prefix} ID 중복: {item_id}가 "
+                f"{registries[prefix][item_id] or 'seed'}와 "
+                f"{req_id or 'seed'}에 모두 있습니다",
+                "한쪽에 새 ID를 부여하고 verifies 연결을 함께 고치세요",
+                req_id)
+        else:
+            registries[prefix][item_id] = req_id
+
+    for item in schema.normalize_id_items(
+            seed.get("success_metrics"), "MET", "REQ-000"):
+        register("MET", item, None)
+    per_req = {}
+    for req_id in sorted(req_by_id):
+        req = req_by_id[req_id]
+        acs = schema.normalize_acceptance(req.get("acceptance"), req_id)
+        groups = {
+            "POL": schema.normalize_id_items(
+                req.get("policy_rules") or req.get("policy"),
+                "POL", req_id),
+            "MET": schema.normalize_id_items(
+                req.get("success_metrics") or req.get("success_metric")
+                or req.get("kpi"), "MET", req_id),
+            "EXC": schema.normalize_id_items(
+                req.get("exceptions") or req.get("exception")
+                or req.get("error_conditions"), "EXC", req_id),
+        }
+        per_req[req_id] = (acs, groups)
+        for ac in acs:
+            register("AC", ac, req_id)
+        for prefix, items in groups.items():
+            for item in items:
+                register(prefix, item, req_id)
+
+    linkable = set(registries["POL"]) | set(registries["MET"]) \
+        | set(registries["EXC"])
+    for req_id in sorted(req_by_id):
+        req = req_by_id[req_id]
+        acs, groups = per_req[req_id]
+        if any(ac.get("legacy") for ac in acs):
+            _finding(
+                findings, "P2", "acceptance-legacy-format",
+                f"{req_id} 수용 기준이 구형 문자열 형식입니다 "
+                "(읽을 때 구조화 AC로 정규화해 호환은 유지됩니다)",
+                "마이그레이션: acceptance를 [{id: AC-001, format: "
+                "scenario|checklist, scenario_type, given/when/then 또는 "
+                "checklist, verifies, verification}] 목록으로 바꾸고 "
+                "정책·지표·예외에도 POL-/MET-/EXC- ID를 부여하세요",
+                req_id)
+        test_ids = schema.declared_test_ids(req)
+        has_link_targets = any(groups[p] for p in ("POL", "MET", "EXC"))
+        for ac in acs:
+            label = ac.get("id") or "AC-?"
+            if not ac.get("legacy"):
+                if ac.get("format") not in ("scenario", "checklist"):
+                    _finding(
+                        findings, "P1", "acceptance-format",
+                        f"{req_id} {label} format이 올바르지 않습니다: "
+                        f"{ac.get('format')!r}",
+                        "format은 scenario 또는 checklist로 적으세요",
+                        req_id)
+                elif ac["format"] == "scenario":
+                    missing = [k for k in ("given", "when", "then")
+                               if not ac.get(k)]
+                    if missing or ac.get("scenario_type") is None:
+                        _finding(
+                            findings, "P1", "acceptance-format",
+                            f"{req_id} {label} 시나리오에 "
+                            f"{', '.join(missing + ([] if ac.get('scenario_type') else ['scenario_type']))}가 없습니다",
+                            "Given-When-Then과 scenario_type(normal|"
+                            "exception|permission|boundary|state|"
+                            "alternative)를 모두 적으세요", req_id)
+                elif not ac.get("checklist"):
+                    _finding(
+                        findings, "P1", "acceptance-format",
+                        f"{req_id} {label} 체크리스트가 비어 있습니다",
+                        "checklist에 판정 항목을 적으세요", req_id)
+                if ac.get("scenario_type_raw") is not None and \
+                        ac.get("scenario_type") is None:
+                    _finding(
+                        findings, "P1", "acceptance-format",
+                        f"{req_id} {label} scenario_type이 올바르지 "
+                        f"않습니다: {ac['scenario_type_raw']!r}",
+                        "normal|exception|permission|boundary|state|"
+                        "alternative 중 하나로 적으세요", req_id)
+            dangling = [v for v in ac.get("verifies") or []
+                        if v not in linkable]
+            if dangling:
+                _finding(
+                    findings, "P1", "acceptance-verifies-dangling",
+                    f"{req_id} {label} verifies가 존재하지 않는 "
+                    f"정책·지표·예외 ID를 참조합니다: {', '.join(dangling)}",
+                    "실제 POL-/MET-/EXC- ID로 고치거나 해당 항목을 "
+                    "먼저 등록하세요", req_id)
+            dangling_test = [v for v in ac.get("verification") or []
+                             if v not in test_ids]
+            if dangling_test:
+                _finding(
+                    findings, "P1", "acceptance-verification-dangling",
+                    f"{req_id} {label} verification이 선언되지 않은 "
+                    f"테스트를 참조합니다: {', '.join(dangling_test)}",
+                    "tests에 {id: TEST-001, path: ...}로 테스트를 "
+                    "선언하고 그 ID를 참조하세요", req_id)
+            if not ac.get("legacy") and has_link_targets \
+                    and not ac.get("verifies"):
+                _finding(
+                    findings, "P2", "acceptance-verifies-missing",
+                    f"{req_id} {label}에 verifies 연결이 없습니다",
+                    "이 수용 기준이 검증하는 정책·지표·예외 ID"
+                    "(POL-/MET-/EXC-)를 verifies에 적으세요", req_id)
+
+        if kind_by_id.get(req_id) != "development":
+            continue
+        decision = schema.bdd_decision(req)
+        req_simple = simple_path or str(
+            req.get("planning_path") or "").strip().lower() in (
+                "simple", "간이", "light")
+        signals = schema.bdd_signals(req)
+        if decision is None:
+            if signals and not req_simple:
+                _finding(
+                    findings, "P1", "bdd-decision-missing",
+                    f"{req_id} BDD 신호({', '.join(signals[:3])})가 있는데 "
+                    "BDD 판정(bdd)이 없습니다",
+                    "bdd: {decision: required|recommended|"
+                    "not_applicable, rationale: 한 줄 근거}를 기록하세요. "
+                    "신호 없는 REQ는 무기록이 기본값이고, 간이 기획 "
+                    "경로(interview.planning_path: simple)도 기본값 "
+                    "처리합니다", req_id)
+            continue
+        if decision["decision"] not in schema.BDD_DECISIONS:
+            _finding(
+                findings, "P1", "bdd-decision-invalid",
+                f"{req_id} bdd.decision 값이 올바르지 않습니다: "
+                f"{decision['decision']!r}",
+                "required|recommended|not_applicable 중 하나로 "
+                "적으세요", req_id)
+            continue
+        if not decision["rationale"]:
+            _finding(
+                findings, "P1", "bdd-rationale-missing",
+                f"{req_id} BDD 판정({decision['decision']}) 근거"
+                "(bdd.rationale)가 없습니다",
+                "틀리면 비싼 지점이 어디인지 한 줄 근거로 적으세요. "
+                "근거 없는 판정은 Grill Me 반박 대상입니다", req_id)
+        if decision["decision"] != "required":
+            continue
+        covered = {ac["scenario_type"] for ac in acs
+                   if ac.get("format") == "scenario"
+                   and ac.get("scenario_type")}
+        na = decision["not_applicable"]
+        missing = [c for c in schema.REQUIRED_CATEGORIES
+                   if c not in covered and not na.get(c)]
+        if missing:
+            labels = ", ".join(
+                f"{schema.SCENARIO_TYPE_LABELS[c]}({c})" for c in missing)
+            _finding(
+                findings, "P1", "bdd-category-missing",
+                f"{req_id} BDD required인데 시나리오 범주가 비어 "
+                f"있습니다: {labels}",
+                "범주마다 Given-When-Then 시나리오를 추가하거나, "
+                "bdd.not_applicable_categories에 {category, reason}으로 "
+                "해당 없음과 이유를 기록하세요", req_id)
+        if "alternative" not in covered and not na.get("alternative"):
+            _finding(
+                findings, "P2", "bdd-alternative-missing",
+                f"{req_id} BDD required인데 대안(alternative) 범주 "
+                "검토 기록이 없습니다",
+                "대안 흐름 시나리오를 추가하거나 해당 없음+이유를 "
+                "기록하세요 (권고 수준)", req_id)
+        for ac in acs:
+            if not ac.get("legacy") and not ac.get("verification"):
+                _finding(
+                    findings, "P1", "acceptance-verification-missing",
+                    f"{req_id} {ac.get('id') or 'AC-?'} BDD required "
+                    "수용 기준에 verification(테스트 ID) 연결이 없습니다",
+                    "실행 테스트를 tests에 {id: TEST-001, path: ...}로 "
+                    "선언하고 verification에 연결하세요. 연결 없는 "
+                    "required는 문서 형식 요구로 전락합니다", req_id)
+    return findings
+
+
+HIGH_RISK_LEVELS = {"high", "regulated", "sensitive-data"}
+
+
+def _project_risk(seed, harness_seed=None):
+    """project.risk (harness-seed 우선, spec-seed project 맵 폴백)."""
+    for source in (harness_seed, seed):
+        if isinstance(source, dict):
+            project = source.get("project")
+            if isinstance(project, dict) and project.get("risk"):
+                return str(project["risk"]).strip().lower()
+    return None
+
+
+def _done_evidence_missing(req):
+    """done인데 links.pr/pr_url·verify 기록이 모두 없는지."""
+    if str(req.get("status") or "").strip().lower() != "done":
+        return False
+    links = req.get("links") if isinstance(req.get("links"), dict) else {}
+    pr = links.get("pr") or req.get("pr_url")
+    verify = req.get("verify")
+    return not (str(pr).strip() if pr else "") and \
+        not (str(verify).strip() if verify else "")
+
+
+def _path_exists_inside(project_dir, rel_path):
+    """프로젝트 안 상대 경로 실재 여부. 탈출·절대 경로는 False."""
+    text = str(rel_path).strip().replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    if not text or text.startswith("/") or ".." in text.split("/") or \
+            re.match(r"^[A-Za-z]:", text):
+        return False
+    root = os.path.realpath(project_dir)
+    dest = os.path.realpath(os.path.join(root, text.rstrip("/")))
+    if dest != root and not dest.startswith(root + os.sep):
+        return False
+    return os.path.exists(dest)
+
+
+def _path_existence_findings(req_by_id, project_dir):
+    """AC verification이 가리키는 tests[].path와 code_paths 실재 (P2).
+
+    선언만 있고 파일이 없으면 품질 탭·영향 목록이 거짓 안심을 준다.
+    차단이 아닌 경고라 아직 만들지 않은 테스트를 먼저 선언하는
+    흐름(TDD)은 막지 않는다.
+    """
+    findings = []
+    for req_id in sorted(req_by_id):
+        req = req_by_id[req_id]
+        referenced = set()
+        for ac in schema.normalize_acceptance(
+                req.get("acceptance"), req_id):
+            referenced.update(ac.get("verification") or [])
+        for field in ("tests", "test_cases"):
+            value = req.get(field)
+            if isinstance(value, (str, dict)):
+                value = [value]
+            if not isinstance(value, (list, tuple)):
+                continue
+            for item in value:
+                if isinstance(item, dict):
+                    test_id = str(item.get("id") or "").strip()
+                    path = str(item.get("path") or "").strip()
+                    if not path or (test_id not in referenced
+                                    and path not in referenced):
+                        continue
+                elif str(item).strip() in referenced:
+                    test_id, path = "", str(item).strip()
+                else:
+                    continue
+                if not _path_exists_inside(project_dir, path):
+                    label = f"{test_id} " if test_id else ""
+                    _finding(
+                        findings, "P2", "test-path-missing",
+                        f"{req_id} AC verification이 가리키는 테스트 "
+                        f"{label}경로가 프로젝트에 없습니다: {path}",
+                        "테스트 파일을 만들거나 tests[].path를 실제 "
+                        "경로로 고치세요. 선언만으로는 연결된 것이 "
+                        "아닙니다 (경고라 차단은 아닙니다)", req_id)
+        for path in schema.normalize_code_paths(req.get("code_paths")):
+            if not _path_exists_inside(project_dir, path):
+                _finding(
+                    findings, "P2", "code-path-missing",
+                    f"{req_id} code_paths 경로가 프로젝트에 없습니다: "
+                    f"{path}",
+                    "실제 파일·디렉터리 경로로 고치거나, 아직 만들지 "
+                    "않은 경로면 구현 후 다시 확인하세요 (경고라 "
+                    "차단은 아닙니다)", req_id)
+    return findings
+
+
+def _perspective_decision_findings(seed, req_by_id, force_audit=False):
+    """다관점 기록 검사 (v0.10.0 안에서 반영).
+
+    - 조건부 관점(디자인/감리/데이터/운영) 신호가 있는데
+      perspective_reviews 기록이 없으면 P1. 핵심 여섯 관점은 기존
+      건너뛰기+이유 기록 방식을 유지하고 기록을 강제하지 않는다.
+    - perspective_reviews 최소형 형식·not_applicable 이유·reviewer
+      금지·중복·REQ 참조를 P1로 검사한다.
+    - decisions 결정 로그 형식·중복을 P1로 검사한다. 로그 자체는
+      강제하지 않는다 (충돌·고비용 결정만 남기는 규칙).
+    """
+    findings = []
+    reviews = schema.normalize_perspective_reviews(
+        seed.get("perspective_reviews"))
+    recorded = set()
+    for idx, item in enumerate(reviews):
+        if item["perspective"] is None or \
+                item["status"] not in schema.REVIEW_STATUSES:
+            _finding(
+                findings, "P1", "perspective-review-format",
+                f"perspective_reviews[{idx}] perspective/status가 "
+                f"올바르지 않습니다 (perspective="
+                f"{item.get('perspective_raw')!r}, "
+                f"status={item['status']!r})",
+                "perspective는 기획/개발자/설계자/인프라/품질/보안/"
+                "디자인/감리/데이터/운영, status는 "
+                "reviewed|not_applicable로 적으세요")
+            continue
+        label = schema.PERSPECTIVE_LABELS[item["perspective"]]
+        if item["extra_keys"]:
+            _finding(
+                findings, "P1", "perspective-review-format",
+                f"perspective_reviews[{idx}] {label} 관점에 허용되지 "
+                f"않는 필드가 있습니다: {', '.join(item['extra_keys'])}",
+                "최소형 {perspective, status, reason, requirements}만 "
+                "허용합니다. reviewer는 금지입니다 — AI 검토 기록이 "
+                "실제 승인으로 읽히면 안 되고, 실제 승인은 "
+                "approver/approval_evidence가 맡습니다")
+        if item["perspective"] in recorded:
+            _finding(
+                findings, "P1", "perspective-review-duplicate",
+                f"{label}({item['perspective']}) 관점 기록이 "
+                "중복됩니다",
+                "관점마다 기록은 하나로 합치세요")
+        recorded.add(item["perspective"])
+        if item["status"] == "not_applicable" and (
+                not item["reason"]
+                or item["reason"].lower() in schema._NONE_ONLY_REASONS):
+            _finding(
+                findings, "P1", "perspective-review-reason-missing",
+                f"{label} 관점이 not_applicable인데 이유(reason)가 "
+                "없거나 '해당 없음' 단독입니다",
+                "검토하지 않은 것과 해당 없는 것을 구분할 이유를 "
+                "적으세요 (예: '기존 디자인 시스템 재사용, 신규 흐름 "
+                "없음')")
+        dangling = [r for r in item["requirements"]
+                    if r not in req_by_id]
+        if dangling:
+            _finding(
+                findings, "P1",
+                "perspective-review-requirements-dangling",
+                f"{label} 관점 기록 requirements가 존재하지 않는 REQ를 "
+                f"참조합니다: {', '.join(dangling)}",
+                "이 관점에서 나온 실제 REQ ID로 고치거나 참조를 "
+                "제거하세요")
+    signal_map = dict(schema.conditional_perspective_signals(seed))
+    if force_audit and "audit" not in signal_map:
+        # 고위험 프로젝트는 감리 신호 키워드가 없어도 기록을 강제한다
+        # (risk 차등 게이트). not_applicable+이유 기록도 인정한다.
+        signal_map["audit"] = ["고위험 project.risk"]
+    for perspective, keywords in sorted(signal_map.items()):
+        if perspective not in recorded:
+            label = schema.PERSPECTIVE_LABELS[perspective]
+            _finding(
+                findings, "P1", "perspective-review-missing",
+                f"{label} 관점 신호({', '.join(keywords[:3])})가 있는데 "
+                "perspective_reviews 기록이 없습니다",
+                f"{label} 관점 대표 질문 1~2개를 선권고로 묻고 "
+                f"perspective_reviews에 {{perspective: {perspective}, "
+                "status: reviewed|not_applicable, reason, "
+                "requirements}로 기록하세요. 신호 없는 관점은 묻지 "
+                "않고, 핵심 여섯 관점은 기록을 강제하지 않습니다. "
+                "단 고위험(project.risk high/regulated/sensitive-data)"
+                "이면 감리 기록은 신호와 무관하게 필수입니다")
+    seen_decisions = set()
+    for idx, item in enumerate(
+            schema.normalize_decisions(seed.get("decisions"))):
+        if not item.get("id") or not re.match(
+                r"^DEC-[A-Za-z0-9][\w-]*$", item["id"]):
+            _finding(
+                findings, "P1", "decision-log-format",
+                f"decisions[{idx}] id가 DEC- 접두 형식이 아닙니다: "
+                f"{item.get('id')!r}",
+                "결정 로그 항목은 {id: DEC-001, topic, options, "
+                "decision, rationale, decided_by, dissent}로 적으세요")
+            continue
+        if item["id"] in seen_decisions:
+            _finding(
+                findings, "P1", "decision-log-duplicate",
+                f"결정 ID {item['id']}가 중복됩니다",
+                "한쪽에 새 DEC- ID를 부여하세요")
+        seen_decisions.add(item["id"])
+        missing = [f for f in ("topic", "decision", "rationale",
+                               "decided_by") if not item.get(f)]
+        if missing:
+            _finding(
+                findings, "P1", "decision-log-format",
+                f"{item['id']} 결정 로그에 {', '.join(missing)}가 "
+                "없습니다",
+                "충돌 결정은 선택지(options)·결정(decision)·"
+                "근거(rationale)·결정권자(decided_by)를 함께 남기고, "
+                "진 쪽 의견은 dissent에 기록하세요")
+        for d in item["dissent"]:
+            if (d["perspective_raw"] is not None
+                    and d["perspective"] is None) or not d["note"]:
+                _finding(
+                    findings, "P1", "decision-log-format",
+                    f"{item['id']} dissent 형식이 올바르지 않습니다: "
+                    f"{d!r}",
+                    "dissent는 [{perspective: 관점, note: 반대 의견}]"
+                    "으로 적으세요")
+    return findings
+
+
+def check(seed, pm_mode, project_dir=None, harness_seed=None):
+    findings = []
+    if not isinstance(seed, dict):
+        _finding(findings, "P0", "seed-format",
+                 "spec-seed 최상위가 매핑이 아닙니다",
+                 "spec-seed.yaml 형식을 확인하세요")
+        return findings
+
+    for field, label in (("problem", "문제(problem)"),
+                         ("users", "사용자(users)"),
+                         ("scope_in", "범위(scope_in)")):
+        if not seed.get(field):
+            _finding(findings, "P1", f"{field}-missing",
+                     f"{label}가 비어 있습니다",
+                     "Interview Me로 문제·사용자·범위를 먼저 확정하세요")
+
+    reqs = seed.get("requirements") or []
+    if not isinstance(reqs, list):
+        _finding(findings, "P0", "requirements-format",
+                 "requirements가 리스트가 아닙니다",
+                 "requirements를 REQ 목록으로 고치세요")
+        reqs = []
+
+    seen_ids = {}
+    titles = []
+    for idx, req in enumerate(reqs):
+        if not isinstance(req, dict) or not req.get("id") \
+                or not req.get("title"):
+            _finding(findings, "P0", "req-format",
+                     f"requirements[{idx}]에 id/title이 없습니다",
+                     "REQ마다 id와 title을 채우세요")
+            continue
+        rid = str(req["id"])
+        title = str(req["title"])
+        if rid in seen_ids:
+            _finding(findings, "P0", "duplicate-id",
+                     f"ID 중복: {rid}가 {seen_ids[rid] + 1}번째와 "
+                     f"{idx + 1}번째 항목에 모두 있습니다",
+                     "한쪽에 새 REQ ID를 부여하고 traceability/tasks를 "
+                     "함께 고치세요", rid)
+        else:
+            seen_ids[rid] = idx
+        titles.append((rid, title))
+
+        acs = schema.normalize_acceptance(req.get("acceptance"), rid)
+        if not acs or not _acceptance_body(req).strip():
+            _finding(findings, "P1", "acceptance-missing",
+                     f"{rid} 수용 기준 없음",
+                     "측정 가능한 수용 기준(수치·상태 코드·조건)을 "
+                     "Interview Me로 확정하세요", rid)
+        else:
+            text = _acceptance_body(req)
+            vague = [w for w in VAGUE_WORDS if w in text]
+            tokens = _tokens(text)
+            if tokens and all(t.isdigit() for t in tokens):
+                _finding(findings, "P2", "acceptance-numeric-only",
+                         f"{rid} 수용 기준이 숫자 토큰만으로 이뤄져 판정 "
+                         f"기준이 불명확합니다: {text}",
+                         "수치가 무엇을 뜻하는지(단위·비교·상태)를 함께 "
+                         "적으세요", rid)
+            # 단위·비교 없는 맨숫자는 측정 기준으로 세지 않는다
+            strong_measurable = re.search(
+                r"%|이내|이하|이상|미만|초과|p95|p99|ms\b|초|분|시간|건|회|"
+                r"명|원|단계|개|반환|응답|상태", text)
+            if vague and not strong_measurable:
+                _finding(findings, "P2", "acceptance-vague",
+                         f"{rid} 수용 기준에 측정 불가 표현"
+                         f"({', '.join(vague)})만 있습니다: {text}",
+                         "수치·기한·상태처럼 판정 가능한 기준으로 "
+                         "바꾸세요", rid)
+
+        priority = str(req.get("priority", "")).lower()
+        if not priority:
+            _finding(findings, "P2", "priority-missing",
+                     f"{rid} priority가 없습니다",
+                     "must/should/could 중 하나로 우선순위를 정하고, "
+                     "근거는 priority_rationale에 남기세요", rid)
+        if priority and priority not in VALID_PRIORITY:
+            _finding(findings, "P2", "priority-invalid",
+                     f"{rid} priority 값이 올바르지 않습니다: {priority}",
+                     "must/should/could 중 하나로 고치세요", rid)
+        status = str(req.get("status", "")).lower()
+        if status and status not in VALID_STATUS:
+            _finding(findings, "P1", "status-invalid",
+                     f"{rid} status 값이 올바르지 않습니다: {status}",
+                     "todo/in-progress/in-review/done/blocked 중 하나로 "
+                     "고치세요", rid)
+        due = req.get("due")
+        if due and (not DUE_RE.match(str(due))
+                    or not _valid_date(str(due))):
+            _finding(findings, "P1", "due-format",
+                     f"{rid} due 형식이 YYYY-MM-DD가 아닙니다: {due}",
+                     "기한을 YYYY-MM-DD로 고치세요", rid)
+
+        derived = req.get("derived_from")
+        if derived is not None:
+            ok = (isinstance(derived, str) and derived.strip()) or (
+                isinstance(derived, list) and derived and all(
+                    isinstance(x, str) and x.strip() for x in derived))
+            if not ok:
+                _finding(findings, "P1", "derived-from-format",
+                         f"{rid} derived_from 형식이 올바르지 않습니다: "
+                         f"{derived!r}",
+                         "derived_from은 비어 있지 않은 문자열 또는 "
+                         "문자열 목록으로 출처를 적으세요", rid)
+
+        if pm_mode in ("basic", "full") and priority == "must":
+            missing = [f for f in ("owner", "due", "milestone")
+                       if not req.get(f)]
+            if missing:
+                _finding(findings, "P1", "pm-field-missing",
+                         f"{rid} must REQ에 PM 필드 누락: "
+                         f"{', '.join(missing)} "
+                         "(owner/due/milestone 중 빠진 항목)",
+                         "담당·기한·마일스톤을 확정해 기록하세요", rid)
+
+    # 기획/개발 구분과 연결 누락 검사. 구분 필드가 없는 기존 REQ는
+    # 개발 요구사항으로 취급하며, 기획 REQ가 하나도 없으면 연결 경고를
+    # 만들지 않아 기존 파일에 소음을 추가하지 않는다.
+    valid_reqs = [r for r in reqs if isinstance(r, dict)
+                  and r.get("id") and r.get("title")]
+    req_by_id = {}
+    kind_by_id = {}
+    for req in valid_reqs:
+        req_id = str(req["id"])
+        if req_id not in req_by_id:
+            req_by_id[req_id] = req
+            kind, raw_kind = _requirement_kind(req)
+            kind_by_id[req_id] = kind
+            if kind is None:
+                _finding(
+                    findings, "P1", "requirement-kind-invalid",
+                    f"{req_id} requirement_kind 값이 올바르지 않습니다: "
+                    f"{raw_kind!r}",
+                    "기획 요구사항은 planning, 개발 요구사항은 development로 "
+                    "적으세요. 필드가 없으면 development로 취급합니다",
+                    req_id)
+    planning_ids = {rid for rid, kind in kind_by_id.items()
+                    if kind == "planning"}
+    development_ids = {rid for rid, kind in kind_by_id.items()
+                       if kind == "development"}
+    linked_planning_ids = set()
+    for req_id in sorted(development_ids):
+        req = req_by_id[req_id]
+        refs, invalid_format = _source_requirement_refs(
+            req, set(req_by_id))
+        invalid_refs = [ref for ref in refs
+                        if ref == req_id or ref not in planning_ids]
+        valid_refs = [ref for ref in refs if ref in planning_ids
+                      and ref != req_id]
+        linked_planning_ids.update(valid_refs)
+        if invalid_format or invalid_refs:
+            detail = ", ".join(invalid_refs) if invalid_refs else "형식 오류"
+            _finding(
+                findings, "P1", "source-requirements-invalid",
+                f"{req_id} source_requirements 연결이 올바르지 않습니다: "
+                f"{detail}",
+                "source_requirements에는 근거가 되는 기획 REQ ID만 "
+                "문자열 목록으로 적으세요", req_id)
+        if planning_ids and not valid_refs:
+            _finding(
+                findings, "P2", "development-without-planning-basis",
+                f"{req_id} 개발 REQ에 연결된 기획 REQ 근거가 없습니다",
+                "기획 인터뷰 결과에서 도출했다면 source_requirements에 "
+                "기획 REQ ID를 기록하고, 기술 제약만으로 필요한 항목이면 "
+                "그 근거를 Grill Me에서 확인하세요", req_id)
+    for req_id in sorted(development_ids):
+        req = req_by_id[req_id]
+        if not _field_text(req, ("scope_out", "exclusions",
+                                 "out_of_scope")):
+            _finding(
+                findings, "P2", "development-scope-out-missing",
+                f"{req_id} 개발 REQ에 제외 범위(scope_out)가 없습니다",
+                "기획 제외 범위와 예외/오류 조건을 확인해 이 REQ에서 "
+                "하지 않는 것을 scope_out에 기록하세요", req_id)
+        # 필수 2: 예외/오류 조건은 필드로 남긴다. 없으면 게이트 P1,
+        # "해당 없음 + 이유"는 값으로 인정하고 단독 "없음"은 P2.
+        if not _field_text(req, ("exceptions", "exception",
+                                 "error_conditions")):
+            _finding(
+                findings, "P1", "development-exceptions-missing",
+                f"{req_id} 개발 REQ에 예외/오류 조건(exceptions)이 없습니다",
+                "실패·중복·권한 없음·동시 수정 등 예외 조건을 exceptions "
+                "목록으로 기록하세요. 정말 없으면 '해당 없음 + 이유'로 "
+                "적으세요", req_id)
+        elif _none_only(req, ("exceptions", "exception",
+                              "error_conditions")):
+            _finding(
+                findings, "P2", "exceptions-none-without-reason",
+                f"{req_id} exceptions가 '없음' 단독입니다",
+                "예외가 정말 없는 이유를 '해당 없음 — 이유' 형식으로 "
+                "적으세요", req_id)
+    # 필수 3: 제외 범위 "없음" 단독은 이유를 요구한다 (P2).
+    for req_id in sorted(req_by_id):
+        if _none_only(req_by_id[req_id],
+                      ("scope_out", "exclusions", "out_of_scope")):
+            _finding(
+                findings, "P2", "scope-out-none-without-reason",
+                f"{req_id} 제외 범위(scope_out)가 '없음' 단독입니다",
+                "제외할 것이 정말 없는 이유를 적거나, 명시적으로 하지 "
+                "않는 것을 scope_out에 기록하세요", req_id)
+    # 모호 표현 탐지(P2): 목적·성공 지표·제외 범위·수용 기준 대상.
+    for req_id in sorted(req_by_id):
+        req = req_by_id[req_id]
+        for label, names in (
+                ("목적", ("purpose", "why", "rationale")),
+                ("성공 지표", ("success_metrics", "success_metric", "kpi")),
+                ("제외 범위", ("scope_out", "exclusions", "out_of_scope")),
+                ("수용 기준", ("acceptance",))):
+            text = _acceptance_body(req) if names == ("acceptance",) \
+                else _field_text(req, names)
+            vague = [w for w in PLANNING_VAGUE_WORDS if w in text]
+            if vague:
+                _finding(
+                    findings, "P2", "vague-expression",
+                    f"{req_id} {label}에 모호 표현"
+                    f"({', '.join(vague)})이 남아 있습니다: {text}",
+                    "구체 문장(대상·숫자·판정 기준)으로 바꾸거나 대표 "
+                    "질문으로 되물어 확정하세요. 가정으로 넘기지 마세요",
+                    req_id)
+    for req_id in sorted(planning_ids):
+        req = req_by_id[req_id]
+        refs, invalid_format = _source_requirement_refs(
+            req, set(req_by_id))
+        if invalid_format or refs:
+            _finding(
+                findings, "P1", "source-requirements-invalid",
+                f"{req_id} 기획 REQ에는 source_requirements를 적지 않습니다",
+                "연결은 개발 REQ의 source_requirements에 기획 REQ ID를 "
+                "적어 기록하세요", req_id)
+        # 기획 명확성 게이트(v0.9.8): 목적·성공 지표·제외 범위가
+        # 필수 필드다. 없으면 기획 REQ로 확정하지 않는다.
+        if not _field_text(req, ("purpose", "why", "rationale")):
+            _finding(
+                findings, "P1", "planning-purpose-missing",
+                f"{req_id} 기획 REQ에 목적(purpose, 왜 만드는지)이 없습니다",
+                "목적을 한 문장으로 확정해 purpose에 기록하세요. "
+                "답이 없으면 가정으로 넘기지 말고 대표 질문으로 되물으세요",
+                req_id)
+        if not _field_text(req, ("success_metrics", "success_metric",
+                                 "kpi")):
+            _finding(
+                findings, "P1", "planning-success-metrics-missing",
+                f"{req_id} 기획 REQ에 성공 지표(success_metrics)가 없습니다",
+                "숫자 또는 판정 기준으로 측정 가능한 성공 지표를 "
+                "success_metrics에 기록하세요", req_id)
+        metrics_text = _field_text(
+            req, ("success_metrics", "success_metric", "kpi"))
+        if metrics_text and not MEASURABLE_RE.search(metrics_text):
+            _finding(
+                findings, "P1", "planning-success-metrics-unmeasurable",
+                f"{req_id} 기획 REQ 성공 지표에 측정 기준이 없습니다: "
+                f"{metrics_text}",
+                "숫자·비율·기한·판정 조건처럼 측정 가능한 지표로 "
+                "바꾸세요 (예: '문의율 월 10% 이하'). '만족도 향상' "
+                "같은 방향 표현만으로는 확정하지 않습니다", req_id)
+        # 목표 관찰 가능성: 기준선·측정 계획이 없으면 개선 폭과
+        # 달성 여부를 판정할 수 없다. 선택 필드라 P2 경고만 한다.
+        metric_items = schema.normalize_id_items(
+            req.get("success_metrics") or req.get("success_metric")
+            or req.get("kpi"), "MET", req_id)
+        if metric_items:
+            if any(not i.get("baseline") for i in metric_items):
+                _finding(
+                    findings, "P2", "planning-metric-baseline-missing",
+                    f"{req_id} 기획 REQ 성공 지표에 기준선(baseline, "
+                    "현재 값)이 없습니다",
+                    "지표 항목에 baseline으로 현재 값을 기록하세요 "
+                    "(예: {id: MET-101, text: '문의율 월 10% 이하', "
+                    "baseline: '현재 월 18%'}). 출발점이 없으면 개선 "
+                    "폭을 판정할 수 없습니다", req_id)
+            if any(not all((i.get("measure") or {}).get(k)
+                           for k in ("owner", "when", "source"))
+                   for i in metric_items):
+                _finding(
+                    findings, "P2", "planning-metric-measure-missing",
+                    f"{req_id} 기획 REQ 성공 지표에 측정 계획"
+                    "(measure 담당·시점·관찰 방법)이 없습니다",
+                    "지표 항목에 measure: {owner, when, source}로 "
+                    "누가 언제 어떤 데이터로 재는지 기록하세요",
+                    req_id)
+        if not _field_text(req, ("approver",)):
+            _finding(
+                findings, "P2", "planning-approver-missing",
+                f"{req_id} 기획 REQ에 승인자(approver)가 없습니다",
+                "최종 승인자를 approver에 기록하세요. PM full 모드의 "
+                "승인 기록·외부 증거 강제는 그대로 유지됩니다", req_id)
+        policy_corpus = " ".join(
+            [_field_text(req, (f,)) for f in ("title", "purpose")]
+            + [_acceptance_body(req)])
+        if any(sig in policy_corpus for sig in POLICY_SIGNALS) and \
+                not _field_text(req, ("policy_rules", "policy")):
+            _finding(
+                findings, "P2", "planning-policy-rules-missing",
+                f"{req_id} 기획 REQ에 정책·권한 신호가 있는데 "
+                "policy_rules가 없습니다",
+                "권한·상태 전이·금액/기간 규칙을 policy_rules에 "
+                "기록하세요", req_id)
+        if not _field_text(req, ("scope_out", "exclusions",
+                                 "out_of_scope")):
+            _finding(
+                findings, "P1", "planning-scope-out-missing",
+                f"{req_id} 기획 REQ에 제외 범위(scope_out)가 없습니다",
+                "이번에 명시적으로 하지 않는 것을 scope_out에 "
+                "기록하세요", req_id)
+        if req_id not in linked_planning_ids:
+            _finding(
+                findings, "P1", "planning-without-development",
+                f"{req_id} 기획 REQ에 대응하는 개발 REQ가 없습니다",
+                "기획 항목마다 개발 REQ 후보를 제안해 승인받아 등록하고, "
+                "개발 REQ의 source_requirements에 이 ID를 연결하세요",
+                req_id)
+
+    findings += _ac_bdd_findings(seed, req_by_id, kind_by_id)
+    findings += _perspective_decision_findings(
+        seed, req_by_id,
+        force_audit=_project_risk(seed, harness_seed)
+        in HIGH_RISK_LEVELS)
+
+    # 필수 5: 열린 질문이 남아 있으면 스펙 확정 게이트를 통과하지 못한다.
+    top_open = _open_questions(seed.get("open_questions"))
+    if top_open:
+        _finding(
+            findings, "P1", "open-questions-remaining",
+            f"open_questions에 미결 질문 {len(top_open)}건이 남아 "
+            f"있습니다: {'; '.join(top_open[:3])}",
+            "질문을 확정해 해당 REQ 필드에 반영하거나, 범위 밖으로 "
+            "결정해 scope_out·결정 기록으로 옮기세요. 미결인 채 "
+            "구현을 시작하지 않습니다")
+    for req_id in sorted(req_by_id):
+        req_open = _open_questions(req_by_id[req_id].get("open_questions"))
+        if req_open:
+            _finding(
+                findings, "P1", "open-questions-remaining",
+                f"{req_id} open_questions에 미결 질문 "
+                f"{len(req_open)}건이 남아 있습니다: "
+                f"{'; '.join(req_open[:3])}",
+                "질문을 확정해 REQ 필드에 반영하거나 범위 밖 결정으로 "
+                "옮기세요", req_id)
+
+    # done 증거 게이트(P2): 완료 선언만으로 완료율이 부풀지 않게,
+    # links.pr·verify 기록이 모두 없으면 증거 없음으로 알린다.
+    for req_id in sorted(req_by_id):
+        if _done_evidence_missing(req_by_id[req_id]):
+            _finding(
+                findings, "P2", "done-evidence-missing",
+                f"{req_id} status가 done인데 완료 증거가 없습니다 "
+                "(links.pr·verify 기록 모두 없음)",
+                "PR 링크(links.pr)나 verify 실행 기록(verify)을 "
+                "남기세요. 증거 없는 done은 대시보드 품질 탭에도 "
+                "'증거 없음'으로 표시됩니다", req_id)
+
+    # 경로 실재(P2): 프로젝트 폴더를 알 때만 검사한다. 모르면
+    # 선언 ID 대조까지만 하고 거짓 경고를 만들지 않는다.
+    if project_dir:
+        findings += _path_existence_findings(req_by_id, project_dir)
+
+    # code_paths: 영향 추적용 선택 필드라 경로 형식만 P2로 본다.
+    # 비어 있는 것 자체는 발견 항목이 아니다 (impact_check 한계로 고지).
+    for req_id in sorted(req_by_id):
+        for problem in schema.code_path_problems(
+                req_by_id[req_id].get("code_paths")):
+            _finding(
+                findings, "P2", "code-paths-invalid",
+                f"{req_id} {problem}",
+                "code_paths는 프로젝트 상대 경로 목록으로 적으세요 "
+                "(디렉터리 접두사는 끝 슬래시, 예: src/order/)", req_id)
+
+    # 권고 8: depends_on 참조 무결성·순환 검사.
+    dep_graph = {}
+    for req_id in sorted(req_by_id):
+        raw = req_by_id[req_id].get("depends_on")
+        if raw is None:
+            raw = req_by_id[req_id].get("dependencies")
+        if raw is None:
+            continue
+        values = [raw] if isinstance(raw, str) else raw
+        if not isinstance(values, list) or not all(
+                isinstance(v, str) and v.strip() for v in values):
+            _finding(
+                findings, "P1", "depends-on-invalid",
+                f"{req_id} depends_on 형식이 올바르지 않습니다: {raw!r}",
+                "depends_on은 REQ ID 문자열 목록으로 적으세요", req_id)
+            continue
+        refs = [v.strip() for v in values]
+        bad = [r for r in refs if r == req_id or r not in req_by_id]
+        if bad:
+            _finding(
+                findings, "P1", "depends-on-invalid",
+                f"{req_id} depends_on이 존재하지 않는 REQ를 참조합니다: "
+                f"{', '.join(bad)}",
+                "실제 REQ ID로 고치거나 참조를 제거하세요", req_id)
+        dep_graph[req_id] = [r for r in refs
+                             if r in req_by_id and r != req_id]
+    visiting, visited = set(), set()
+
+    def _has_cycle(node, path):
+        if node in visiting:
+            return path[path.index(node):] + [node]
+        if node in visited:
+            return None
+        visiting.add(node)
+        for nxt in dep_graph.get(node, []):
+            cycle = _has_cycle(nxt, path + [node])
+            if cycle:
+                return cycle
+        visiting.discard(node)
+        visited.add(node)
+        return None
+
+    for req_id in sorted(dep_graph):
+        cycle = _has_cycle(req_id, [])
+        if cycle:
+            _finding(
+                findings, "P1", "depends-on-cycle",
+                f"depends_on 순환 의존: {' → '.join(cycle)}",
+                "순환을 끊어 구현 순서를 정할 수 있게 고치세요", req_id)
+            break
+
+    for i in range(len(titles)):
+        for j in range(i + 1, len(titles)):
+            a_id, a_title = titles[i]
+            b_id, b_title = titles[j]
+            a_tok, b_tok = _norm_tokens(a_title), _norm_tokens(b_title)
+            if not a_tok or not b_tok:
+                continue
+            jaccard = len(a_tok & b_tok) / len(a_tok | b_tok)
+            containment = len(a_tok & b_tok) / min(len(a_tok), len(b_tok))
+            # 높은 유사도만 P1, 부분 겹침은 오탐을 줄여 P2로 알린다
+            if jaccard >= 0.85:
+                severity = "P1"
+            elif jaccard >= 0.6 or (containment >= 1.0
+                                    and len(a_tok & b_tok) >= 2):
+                severity = "P2"
+            else:
+                continue
+            _finding(findings, severity, "similar-title",
+                     f"제목 유사 중복 의심: {a_id} '{a_title}' vs "
+                     f"{b_id} '{b_title}' (유사도 {jaccard:.2f})",
+                     "같은 요구사항이면 하나로 합치고, 다르면 차이를 "
+                     "제목과 수용 기준에 명시하세요", b_id)
+
+    scope_out = seed.get("scope_out") or []
+    if isinstance(scope_out, (str, dict)):
+        scope_out = [scope_out]
+    for item in scope_out:
+        item_tokens = _norm_tokens(item)
+        if len(item_tokens) < 2:
+            continue
+        for rid, title in titles:
+            title_tokens = _norm_tokens(title)
+            shared = item_tokens & title_tokens
+            if len(shared) < 2:
+                continue
+            # scope_out 항목이 제목에 완전히 포함되면 P1, 부분 겹침은 P2
+            if item_tokens <= title_tokens:
+                severity = "P1"
+            elif len(shared) / min(len(item_tokens),
+                                   len(title_tokens) or 1) >= 0.5:
+                severity = "P2"
+            else:
+                continue
+            _finding(findings, severity, "scope-out-overlap",
+                     f"{rid} '{title}'가 scope_out '{item}'와 겹칩니다",
+                     "범위 밖 결정이 바뀌었으면 scope_in으로 옮기고 "
+                     "결정 기록을 남기거나, REQ를 제거하세요", rid)
+
+    # 제품 방향: 기획 인터뷰 앞단 결정. 비어 있어도 차단하지 않고
+    # 경고만 한다 — 이미 정해진 프로젝트는 기록만 하면 된다.
+    direction = schema.normalize_product_direction(
+        seed.get("product_direction"))
+    if not direction["form"] or not direction["architecture"]:
+        _finding(findings, "P2", "product-direction-missing",
+                 "제품 방향(product_direction 형태·구조)이 비어 있습니다",
+                 "기획 인터뷰 앞단에서 형태(웹/앱/API/배치 등)와 구조"
+                 "(모놀리식/모듈러 모놀리식/MSA)를 신호 기반으로 "
+                 "선권고해 정하고 product_direction과 decisions 로그에 "
+                 "기록하세요. 이미 정해진 프로젝트면 그 값을 기록만 "
+                 "하면 됩니다")
+    elif direction["form"] not in schema.PRODUCT_FORMS or \
+            direction["architecture"] not in schema.PRODUCT_ARCHITECTURES or \
+            (direction["deployment"]["environment"] is not None and
+             direction["deployment"]["environment"]
+             not in schema.DEPLOYMENT_ENVIRONMENTS) or \
+            (direction["deployment"]["runtime"] is not None and
+             direction["deployment"]["runtime"]
+             not in schema.DEPLOYMENT_RUNTIMES):
+        _finding(findings, "P2", "product-direction-invalid",
+                 f"제품 방향 값이 열거값이 아닙니다: "
+                 f"form={direction['form_raw']!r}, "
+                 f"architecture={direction['architecture_raw']!r}",
+                 "form은 web|mobile-app|api|batch|cli|library|desktop|"
+                 "embedded|other, architecture는 monolith|"
+                 "modular-monolith|msa|serverless|other, "
+                 "deployment.environment는 on-premise|cloud|hybrid|other, "
+                 "deployment.runtime은 vm|container|serverless|managed|"
+                 "other 중 하나로 적으세요 (한국어 값도 읽을 때 "
+                 "정규화됩니다)")
+    else:
+        deployment = direction["deployment"]
+        if not deployment["environment"] or not deployment["runtime"]:
+            _finding(findings, "P2",
+                     "product-direction-deployment-missing",
+                     "제품 방향에 배포 환경(deployment)이 비어 있습니다",
+                     "온프레미스/클라우드, VM/컨테이너/서버리스/기존 "
+                     "관리형 서비스 활용 여부, 기존 시스템 연동 여부를 "
+                     "대표 질문으로 묶어 묻고 product_direction."
+                     "deployment {environment, runtime, "
+                     "managed_services, existing_integration}와 "
+                     "decisions 로그에 기록하세요. 이미 정해진 "
+                     "프로젝트면 기록만 하면 됩니다")
+        decisions = schema.normalize_decisions(seed.get("decisions"))
+        if not any("제품 방향" in (d.get("topic") or "")
+                   or "product_direction" in (d.get("topic") or "")
+                   for d in decisions):
+            _finding(findings, "P2", "product-direction-decision-missing",
+                     "제품 방향 결정이 decisions 로그에 없습니다",
+                     "형태·구조 선택지, 결정, 근거, 결정권자를 decisions "
+                     "로그에 남기세요 (topic에 '제품 방향' 포함)")
+
+        # 제품 방향 구조와 harness-seed 토폴로지 대조 (P2 경고만 —
+        # 단일 레포 MSA처럼 항상 오류는 아니다)
+        topology = (harness_seed or {}).get("topology") \
+            if isinstance(harness_seed, dict) else None
+        topo_kind = topology.get("kind") \
+            if isinstance(topology, dict) else None
+        arch = direction["architecture"]
+        if topo_kind and ((arch == "msa" and topo_kind != "multi-repo-msa")
+                          or (arch in ("monolith", "modular-monolith")
+                              and topo_kind == "multi-repo-msa")):
+            _finding(findings, "P2",
+                     "product-direction-topology-mismatch",
+                     f"제품 방향 구조({arch})와 harness-seed "
+                     f"topology.kind({topo_kind})가 어긋납니다",
+                     "단일 레포 MSA처럼 의도된 구성이면 결정 로그에 "
+                     "이유를 남기고, 아니면 제품 방향이나 토폴로지 "
+                     "중 하나를 실제 구성에 맞게 고치세요")
+
+    corpus = _corpus(seed).lower()
+    if not seed.get("nonfunctional"):
+        _finding(findings, "P2", "nonfunctional-missing",
+                 "비기능 요구사항(nonfunctional)이 비어 있습니다",
+                 "성능·보안·가용성·규제 중 해당 항목을 확정하세요")
+    else:
+        nf_items = schema.normalize_nonfunctional(seed.get("nonfunctional"))
+        nf_text = " ".join(schema.nonfunctional_texts(
+            seed.get("nonfunctional"))).lower()
+        has_budget = any(
+            re.search(r"\d", i.get("budget", "") + i.get("tolerance", ""))
+            or (i.get("legacy") and MEASURABLE_RE.search(i["text"]))
+            for i in nf_items)
+        if any(sig in nf_text for sig in PERFORMANCE_SIGNALS) \
+                and not has_budget:
+            _finding(
+                findings, "P2", "nonfunctional-regression-budget-missing",
+                "성능 신호가 있는데 비기능에 수치 상한"
+                "(허용 가능한 회귀 범위)이 없습니다",
+                "nonfunctional 항목을 {metric, budget, tolerance}로 "
+                "기록하세요 (예: {metric: '응답 시간 p95', budget: "
+                "'300ms 이하', tolerance: '이전 측정 대비 +10%까지'}). "
+                "상한을 넘는 저하는 verify·reviewer 판정에서 "
+                "차단하거나 사람 승인을 받아야 합니다")
+    if not any(k in corpus for k in SECURITY_KEYWORDS):
+        _finding(findings, "P2", "security-signal-missing",
+                 "보안 관련 신호(인증·권한·암호화·개인정보 등)가 없습니다",
+                 "보안 요구가 정말 없는지 Grill Me로 확인하고, 있으면 "
+                 "REQ나 비기능 항목으로 추가하세요")
+    if not any(k in corpus for k in DATA_KEYWORDS):
+        _finding(findings, "P2", "data-signal-missing",
+                 "데이터 관련 신호(소유·저장·보존·마이그레이션 등)가 "
+                 "없습니다",
+                 "데이터 소유·보존·삭제·마이그레이션 요구를 확인하세요")
+    if pm_mode in ("basic", "full") and not any(
+            k in corpus for k in KPI_KEYWORDS):
+        _finding(findings, "P2", "kpi-signal-missing",
+                 "성공 지표(KPI/success_metrics) 신호가 없습니다",
+                 "이 요구사항이 성공했는지 어떤 수치로 판정할지 "
+                 "Interview Me로 확정하세요")
+
+    # 여섯 관점 커버리지: 신호 부재는 경고(P2) 수준으로만 알린다.
+    # 신호가 있다고 요구가 충분한 것은 아니다 (휴리스틱 한계).
+    for key, (label, keywords) in PERSPECTIVE_SIGNALS.items():
+        if key == "quality":
+            has_acceptance = any(
+                isinstance(r, dict)
+                and schema.normalize_acceptance(r.get("acceptance"),
+                                                r.get("id"))
+                for r in reqs)
+            if has_acceptance or any(k in corpus for k in keywords):
+                continue
+        elif any(k in corpus for k in keywords):
+            continue
+        _finding(findings, "P2", f"perspective-{key}-missing",
+                 f"{label} 관점 신호가 없습니다 "
+                 f"({', '.join(keywords[:4])} 등)",
+                 f"{label} 관점 대표 질문으로 확인하고, 필요하면 확장 "
+                 "제안으로 파생 요구사항을 승인받아 추가하세요 "
+                 "(references/perspective-expansion.md)")
+
+    rejected = seed.get("rejected_suggestions")
+    if rejected is not None:
+        if not isinstance(rejected, list):
+            _finding(findings, "P1", "rejected-suggestions-format",
+                     "rejected_suggestions가 리스트가 아닙니다",
+                     "거절한 제안을 {title, perspective, reason} 목록으로 "
+                     "적으세요")
+        else:
+            for idx, item in enumerate(rejected):
+                ok = isinstance(item, dict) \
+                    and isinstance(item.get("title"), str) \
+                    and item["title"].strip() \
+                    and isinstance(item.get("reason"), str) \
+                    and item["reason"].strip() \
+                    and (item.get("perspective") is None
+                         or str(item["perspective"]) in VALID_PERSPECTIVES)
+                if not ok:
+                    _finding(findings, "P1", "rejected-suggestions-format",
+                             f"rejected_suggestions[{idx}] 형식이 올바르지 "
+                             f"않습니다: {item!r}",
+                             "{title, perspective(기획/개발자/설계자/인프라/품질/"
+                             "보안/디자인/감리/데이터/운영), reason}으로 적으세요")
+    return findings
+
+
+def _load_yaml(path):
+    # _yaml_guard 상한(크기 1MiB/깊이 64/항목 100,000/문자열 100,000자,
+    # 앵커 폭주 포함) 적용 — 초과 시 한국어 오류로 exit 2가 된다.
+    return load_yaml_file(path)
+
+
+def _load_harness_seed(harness_seed_path, spec_path, project_dir=None):
+    """harness-seed 탐색·로드. 없거나 깨졌으면 None (경고는 doctor 몫)."""
+    candidates = []
+    if harness_seed_path:
+        candidates.append(harness_seed_path)
+    if project_dir:
+        candidates.append(os.path.join(project_dir, "harness-seed.yaml"))
+    candidates.append(os.path.join(
+        os.path.dirname(os.path.abspath(spec_path)), "harness-seed.yaml"))
+    for path in candidates:
+        if os.path.isfile(path):
+            try:
+                harness = _load_yaml(path)
+            except Exception:
+                continue
+            if isinstance(harness, dict):
+                return harness
+    return None
+
+
+def _pm_mode(seed, override, harness_seed_path, spec_path):
+    if override:
+        return override
+    pm = seed.get("pm") if isinstance(seed, dict) else None
+    if isinstance(pm, dict) and pm.get("mode"):
+        return str(pm["mode"])
+    candidates = []
+    if harness_seed_path:
+        candidates.append(harness_seed_path)
+    candidates.append(os.path.join(
+        os.path.dirname(os.path.abspath(spec_path)), "harness-seed.yaml"))
+    for path in candidates:
+        if os.path.isfile(path):
+            try:
+                harness = _load_yaml(path)
+            except Exception:
+                continue
+            pm = harness.get("pm") if isinstance(harness, dict) else None
+            if isinstance(pm, dict) and pm.get("mode"):
+                return str(pm["mode"])
+    return "none"
+
+
+def traceability_findings(seed, spec_path):
+    """같은 폴더 traceability.yaml이 있으면 REQ 행 불일치를 P2로 알린다.
+
+    원장은 사람이 행을 채우는 구조라 render가 새 REQ 행을 자동 등록하지
+    않는다. 파일이 없으면(traceability 꺼짐 등) 검사하지 않는다.
+    """
+    findings = []
+    ledger_path = os.path.join(
+        os.path.dirname(os.path.abspath(spec_path)), "traceability.yaml")
+    if not os.path.isfile(ledger_path):
+        return findings
+    try:
+        ledger = _load_yaml(ledger_path) or {}
+    except Exception:
+        return findings  # 파싱 실패는 doctor가 FAIL로 보고한다
+    spec_ids = [str(r["id"]) for r in seed.get("requirements") or []
+                if isinstance(r, dict) and r.get("id")] \
+        if isinstance(seed, dict) else []
+    ledger_ids = [str(r["id"]) for r in ledger.get("requirements") or []
+                  if isinstance(r, dict) and r.get("id")] \
+        if isinstance(ledger, dict) else []
+    for req_id in spec_ids:
+        if req_id not in ledger_ids:
+            _finding(findings, "P2", "traceability-missing-row",
+                     f"{req_id} 행이 traceability.yaml 원장에 없습니다",
+                     "원장은 사람이 행을 채우는 구조라 자동 등록되지 "
+                     "않습니다. design/code/tests 연결 행을 직접 추가하세요",
+                     req_id)
+    for req_id in ledger_ids:
+        if req_id not in spec_ids:
+            _finding(findings, "P2", "traceability-stale-row",
+                     f"traceability.yaml의 {req_id} 행이 spec-seed에 없습니다",
+                     "삭제된 REQ의 잔존 행이면 원장에서 정리하세요", req_id)
+    return findings
+
+def main(argv=None):
+    parser = KoreanArgumentParser(
+        prog="req_check.py",
+        description="spec-seed 요구사항 적합성 휴리스틱 점검 "
+                    "(Grill Me 보조). " + HEURISTIC_LIMIT)
+    parser.add_argument("spec_seed", nargs="?", default="spec-seed.yaml",
+                        help="spec-seed.yaml 경로 (기본 spec-seed.yaml)")
+    parser.add_argument("--json", action="store_true", help="JSON으로 출력")
+    parser.add_argument("--pm-mode", choices=["none", "basic", "full"],
+                        help="PM 모드 강제 지정 (기본: spec-seed pm.mode > "
+                             "harness-seed pm.mode > none)")
+    parser.add_argument("--harness-seed", help="harness-seed.yaml 경로")
+    parser.add_argument(
+        "--project-dir",
+        help="프로젝트 폴더. 주면 AC verification이 가리키는 "
+             "tests[].path와 code_paths의 파일 실재를 P2로 검사하고, "
+             "그 폴더의 harness-seed.yaml에서 project.risk를 읽어 "
+             "고위험이면 감리 기록을 강제한다")
+    args = parser.parse_args(argv)
+
+    if not os.path.isfile(args.spec_seed):
+        print(f"오류: spec-seed 파일이 없습니다: {args.spec_seed}",
+              file=sys.stderr)
+        return 2
+    try:
+        seed = _load_yaml(args.spec_seed)
+    except Exception as e:
+        print(f"오류: spec-seed를 읽을 수 없습니다: {args.spec_seed} ({e})",
+              file=sys.stderr)
+        return 2
+    if seed is None:
+        seed = {}
+    pm_mode = _pm_mode(seed, args.pm_mode, args.harness_seed, args.spec_seed)
+    if pm_mode not in ("none", "basic", "full"):
+        print(f"오류: pm.mode 값이 올바르지 않습니다: {pm_mode}",
+              file=sys.stderr)
+        return 2
+
+    if args.project_dir and not os.path.isdir(args.project_dir):
+        print(f"오류: 프로젝트 폴더가 없습니다: {args.project_dir}",
+              file=sys.stderr)
+        return 2
+    harness_seed = _load_harness_seed(
+        args.harness_seed, args.spec_seed, args.project_dir)
+    findings = check(seed, pm_mode, project_dir=args.project_dir,
+                     harness_seed=harness_seed) + \
+        traceability_findings(seed, args.spec_seed)
+    reqs = seed.get("requirements") if isinstance(seed, dict) else []
+    summary = {"req_count": len(reqs) if isinstance(reqs, list) else 0,
+               "pm_mode": pm_mode,
+               "by_severity": dict(Counter(f["severity"]
+                                           for f in findings))}
+    if args.json:
+        print(json.dumps({"findings": findings, "summary": summary,
+                          "heuristic_limit": HEURISTIC_LIMIT},
+                         ensure_ascii=False, indent=2))
+    else:
+        print(f"# 요구사항 적합성 점검 (REQ {summary['req_count']}건, "
+              f"pm.mode={pm_mode})")
+        print(f"\n{HEURISTIC_LIMIT}\n")
+        if not findings:
+            print("발견 항목 없음 — 휴리스틱 검사에서는 걸린 것이 없습니다. "
+                  "적합성 자체는 Grill Me로 확인하세요.")
+        else:
+            for severity in ("P0", "P1", "P2"):
+                group = [f for f in findings if f["severity"] == severity]
+                if not group:
+                    continue
+                print(f"## {severity} ({len(group)}건)")
+                for f in group:
+                    print(f"- [{f['code']}] {f['message']}")
+                    print(f"  권고: {f['recommendation']}")
+                print()
+            print("추가 항목 목록은 위 권고를 Grill Me에서 확정해 "
+                  "Interview Me 절차로 반영하세요. 점검만으로 문서를 "
+                  "고치지 않습니다.")
+    return 1 if findings else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

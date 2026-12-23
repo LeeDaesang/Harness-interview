@@ -1,3 +1,7 @@
+# harness-seed 예시 — 다중 레포 MSA(multi-repo-msa) 시나리오다.
+# 주의: spec-seed.example.yaml(모듈러 모놀리식 단일 팀)과는 별도 시나리오다.
+# 두 예제의 topology/architecture가 다른 것은 의도된 것으로, 같은 프로젝트의
+# 한 쌍으로 합쳐 쓰지 않는다. 자기 프로젝트 구조에 맞는 쪽을 골라 고쳐 쓴다.
 version: 1
 targets: [claude-code, codex]   # 대상 호스트: claude-code|codex|both(=[claude-code, codex], 선권고)
 presets: [spring, private-aks]   # 앱 스택 + 배포 환경 복수 선택
@@ -40,6 +44,8 @@ implementation:
   mode: interactive   # 기본값(선권고, 미확정) — 스펙 확정 게이트에서 TDD와 함께 interactive|ralph 중 선택. 랄프는 토큰 소모가 훨씬 크다
   mode_confirmed: false  # 선택 확정 시 true
   ralph_report_interval: 0  # 랄프 보고 주기 (--report-every 값: 0=종료·중단 시에만, 1=매 반복, N=N회마다)
+  # ralph_max_iterations: 5  # 비용 상한(반복 횟수). 초보자 프리셋은 5 이하 필수
+  # ralph_max_attempts: 2  # 비용 상한(항목당 시도). 초보자 프리셋은 2 이하 필수
   cross_review: codex  # 교차 리뷰 (codex|off, 선권고: codex 있으면 사용)
   cross_review_confirmed: false  # 게이트에서 선택 확정 시 true
   orchestration: sequential  # 오케스트레이션 (sequential|external|off, 선권고: 순차 랄프)
@@ -54,8 +60,10 @@ team:
   sharing: project
   managed_settings: false
 cost:
-  model_policy: tiered
+  model_policy: inherit   # 현재 사용자가 쓰는 모델 상속(선권고). tiered는 상위 모델 승인 기록 필요
+  verification_model_tier: inherit   # reviewer 등 검증 역할만 standard/deep 상향 시 선택, 명시 승인 필요
   max_turns: 50
+  # require_cost_confirmation: true  # 랄프 실행 전 --confirm-cost 확인 강제. 초보자 프리셋은 true 필수
   context_policy: compact-at-milestone
 mcp:
   allowlist: [context7]
@@ -78,10 +86,12 @@ pm:
   # 대시보드는 세션 시작 자동실행 없음 (--html 정적 파일 / --serve 로컬 서버 수동)
   nag_on_start: summary  # off|summary(선권고)|detail — 세션 시작 잔소리(기한 초과·장기 차단·담당 미정·기한 임박). 구버전 seed 기본 summary, 항목 없으면 무출력
 agents:
-  - {name: contract-reviewer, role: "서비스 간 계약 변경의 영향 범위 검토", model_tier: standard}
+  - {name: contract-reviewer, role: "서비스 간 계약 변경의 영향 범위 검토", model_tier: standard, verification: true}
 skills:
   - {name: traceability-check, purpose: "REQ-코드-테스트 연결 누락 검사"}
 interview:
+  mode: easy   # easy(쉬운 모드, 기본 권고)|expert(전문가 모드). 질문 언어·묶음 방식만 바꾸고 판정 기준은 동일
+  preset: none   # none|beginner(초보자 프리셋: 안전 기본값+질문 축소+비용 상한). beginner면 안전값 위반 시 렌더 거부
   interviewer: "하네스 담당자"
   approver: "팀장"
   approval_evidence: {type: pr, ref: "https://github.com/example-org/example-repo/pull/7"}   # 승인 외부 증거(git-commit|pr|codeowners). auto-merge/pm full/고위험(risk high 이상)이면 필수, 그 외 없으면 WARN

@@ -7,7 +7,8 @@
 manifest에 없는 .new·추가 실행 파일 탐지, 보호 훅·verify.sh·create_pr.py·
 nag_on_start.py 본문의 정책/템플릿 기대값 의미 대조(manifest 해시를
 함께 고쳐도 본문이 다르면 FAIL; 의도적 수정은 .new 거부 기록으로 해소),
-seed_sha256 대조,
+seed_sha256 대조(해시 비교는 CRLF/LF 줄바꿈 차이만 정규화해
+Windows CRLF 체크아웃 거짓 FAIL을 막고, 실제 내용 변경은 FAIL 유지),
 policy.json↔seed↔생성물 불일치(network/sandbox/verify/ci/managed/reviewer/PR 자동화/
 요구사항 PM 모드·생성 스크립트·승인 기록/에이전트 모델 등), 훅 배선,
 verify.sh 실행 권한, 메타데이터 예산, 컨텍스트 린트(지침 파일
@@ -23,7 +24,8 @@ verify_script=false인 프로젝트는 verify.sh/Stop 훅이 없어도 정상으
 선택했는데 다른 쪽 잔존 파일이 있으면 WARN이다 (자동 삭제 대상 아님).
 codex만인 프로젝트에 CLAUDE.md가 없어도, claude만인 프로젝트에 AGENTS.md가
 없어도 FAIL이 아니다. 구버전 seed/policy에 targets가 없으면 claude-code만으로
-간주한다.
+간주한다. Codex 훅 git 루트 검사는 프로젝트 자체가 git 루트(.git 디렉터리/
+worktree·submodule .git 파일)면 상위 레포가 있어도 FAIL로 보지 않는다.
 
 변조 탐지 한계: seed+policy+manifest를 함께 일관되게 변조하면 doctor는
 탐지할 수 없다 (기준 자체가 바뀌기 때문). 무결성이 중요하면 seed/policy를
@@ -51,6 +53,7 @@ import sys
 import os as _os
 sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from _pyversion import MIN_PYTHON, ensure_utf8_output, python_version_problem  # noqa: E402
+from pathlib import Path
 ensure_utf8_output()  # cp949 콘솔에서 em dash 등 출력 크래시 방지
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -77,11 +80,13 @@ except Exception:  # 렌더러 없이 doctor만 복사된 경우
     KNOWN_MCP = {}
 
 try:
-    from _gate import (HARNESS_DIM_MIN, HARNESS_WEIGHTS, apply_mcp_registry,
-                       evaluate, mcp_registry_of, normalize_pm,
+    from _gate import (HARNESS_DIM_MIN, HARNESS_WEIGHTS, agent_model_for,
+                       apply_mcp_registry, evaluate, mcp_registry_of,
+                       normalize_model_policy, normalize_pm,
                        normalize_status, normalize_targets, parse_due_date,
-                       risk_accepted, validate_approval,
-                       validate_approval_evidence, validate_seed_structure)
+                       approval_evidence_offline, risk_accepted,
+                       validate_approval, validate_approval_evidence,
+                       validate_seed_structure)
 except Exception:  # _gate 없이 doctor만 복사된 경우 최소 폴백
     def normalize_targets(seed):
         targets = seed.get("targets") if isinstance(seed, dict) else None
@@ -99,6 +104,21 @@ except Exception:  # _gate 없이 doctor만 복사된 경우 최소 폴백
                 "nag_on_start": pm.get("nag_on_start")
                 if pm.get("nag_on_start") in ("off", "summary", "detail")
                 else "summary"}
+
+    def normalize_model_policy(seed_or_cost):
+        cost = seed_or_cost.get("cost") if isinstance(seed_or_cost, dict) else None
+        cost = cost if isinstance(cost, dict) else {}
+        return {"model_policy": cost.get("model_policy") or "inherit",
+                "effective_model_policy": "inherit",
+                "verification_model_tier": cost.get("verification_model_tier") or "inherit",
+                "effective_verification_model_tier": "inherit",
+                "model_upgrade_approval": cost.get("model_upgrade_approval"),
+                "model_upgrade_approval_problems": [],
+                "tiered_approved": False,
+                "verification_upgrade_approved": False}
+
+    def agent_model_for(agent, seed, warnings=None):
+        return "inherit"
 
     def normalize_status(value):
         return "todo" if value in (None, "", "pending") else str(value)
@@ -131,6 +151,9 @@ except Exception:  # _gate 없이 doctor만 복사된 경우 최소 폴백
         return [] if isinstance(evidence, dict) and evidence.get("ref") \
             else [f"{label} 없음"]
 
+    def approval_evidence_offline(evidence, project_dir="."):
+        return [], ["approval_evidence 오프라인 확인 불가 (_gate 없음)"]
+
     def risk_accepted(interview, *targets):
         acceptance = (interview or {}).get("risk_acceptance")
         return isinstance(acceptance, list) and any(
@@ -138,6 +161,26 @@ except Exception:  # _gate 없이 doctor만 복사된 경우 최소 폴백
             and a.get("accepted") is True for a in acceptance)
 
 NETWORK_TOOLS = ("WebFetch", "WebSearch")
+
+
+
+def _config_hash(value):
+    return hashlib.sha256(json.dumps(
+        value, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+_BROAD_ALLOW_RE = re.compile(
+    r"^(\*|mcp__\*.*|[A-Za-z][\w-]*\(\*{1,2}\)"
+    r"|Bash\([^)]*:\*\)|WebFetch\(domain:\*\)"
+    r"|(?:Edit|Write|Read)\(\*\*.*\)"
+    r"|Bash|Edit|Write|WebFetch|WebSearch)$")
+
+
+def broad_allow_entries(entries):
+    """광역 allow 항목 (보존 기록이 있어도 상시 WARN 대상)."""
+    return [e for e in entries or []
+            if isinstance(e, str) and _BROAD_ALLOW_RE.match(e.strip())]
 
 
 def _as_dict(value):
@@ -196,14 +239,51 @@ def find_root(start):
 
 
 def sha256_file(path):
-    return hashlib.sha256(open(path, "rb").read()).hexdigest()
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _sha256_line_ending_variants(data):
+    """원본·LF 정규화·CRLF 정규화 해시 집합.
+
+    Windows CRLF 체크아웃(autocrlf 등)으로 줄바꿈만 바뀐 텍스트가
+    seed/policy/manifest 해시와 어긋나 거짓 FAIL이 되지 않게 한다.
+    저장 해시가 LF 기준이든 CRLF 기준이든(렌더 시점 seed가 CRLF인
+    경우) 양방향으로 맞춘다. 내용이 실제로 다르면 세 변형 모두
+    어긋나므로 여전히 FAIL이다. 바이너리(NUL 포함·UTF-8 아님)는
+    정규화하지 않고 원본 해시만 본다.
+    """
+    variants = {hashlib.sha256(data).hexdigest()}
+    if b"\x00" in data:
+        return variants
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return variants
+    lf = data.replace(b"\r\n", b"\n")
+    variants.add(hashlib.sha256(lf).hexdigest())
+    variants.add(hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest())
+    return variants
+
+
+def sha256_file_matches(path, digest):
+    """파일 해시가 digest와 줄바꿈(CRLF/LF) 차이 범위에서 일치하는지."""
+    if not digest:
+        return False
+    return digest in _sha256_line_ending_variants(Path(path).read_bytes())
+
+
+def sha256_text_matches(text, digest):
+    """기대 본문 해시가 digest와 줄바꿈(CRLF/LF) 차이 범위에서 일치하는지."""
+    if not digest:
+        return False
+    return digest in _sha256_line_ending_variants(text.encode("utf-8"))
 
 
 def parse_manifest(path):
     info = {"skill_version": None, "seed_sha256": None, "files": {}, "pending": []}
     current = None
     in_pending = False
-    for raw in open(path, encoding="utf-8"):
+    for raw in Path(path).read_text(encoding="utf-8").splitlines(True):
         line = raw.strip()
         if line.startswith("skill_version:"):
             info["skill_version"] = line.split(":", 1)[1].strip()
@@ -510,6 +590,49 @@ def context_lint_problems(project_dir):
     return problems
 
 
+def codex_hook_git_mismatch(project_dir, which=None, runner=None):
+    """Codex 훅의 git 최상위 기준 경로가 프로젝트와 어긋나면 그 루트 반환.
+
+    훅 명령은 `git rev-parse --show-toplevel` 기준으로 경로를 잡는다.
+    프로젝트 자체가 git 루트(.git 디렉터리, 또는 worktree/submodule의
+    .git 파일)면 상위에 다른 레포가 있어도 최상위는 프로젝트 자신이므로
+    어긋남이 아니다 (중첩 레포 거짓 FAIL 방지). 프로젝트가 루트가
+    아닌데 상위 레포 안에 있으면 그 상위 루트를 반환한다.
+    git이 있으면 rev-parse 결과를 우선하고, 없거나 실패하면(빈 .git 등)
+    .git 존재를 상향 탐색하는 파일시스템 폴백으로 판정한다.
+    """
+    project_dir = os.path.abspath(project_dir)
+    if os.path.exists(os.path.join(project_dir, ".git")):
+        return None  # 자체가 루트 — 상위 .git은 무관하다
+    which = which or shutil.which
+    runner = runner or subprocess.run
+    git = which("git")
+    if git:
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("GIT_DIR", "GIT_WORK_TREE")}
+        try:
+            result = runner(
+                [git, "rev-parse", "--show-toplevel"], cwd=project_dir,
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=5, env=env)
+        except Exception:
+            result = None
+        if result is not None and getattr(result, "returncode", 1) == 0:
+            toplevel = (getattr(result, "stdout", "") or "").strip()
+            if toplevel:
+                same = os.path.normcase(os.path.realpath(toplevel)) == \
+                    os.path.normcase(os.path.realpath(project_dir))
+                return None if same else toplevel
+    ancestor = os.path.dirname(project_dir)
+    while True:
+        if os.path.exists(os.path.join(ancestor, ".git")):
+            return ancestor
+        parent = os.path.dirname(ancestor)
+        if parent == ancestor:
+            return None
+        ancestor = parent
+
+
 def code_map_problems(project_dir):
     """코드 지도(.harness/code-map.json)가 있을 때만 낡음·손상을 WARN.
 
@@ -604,8 +727,7 @@ def main(project_dir=".", today=None):
 
     if manifest is not None:
         if os.path.exists(seed_path):
-            actual = sha256_file(seed_path)
-            check(manifest["seed_sha256"] == actual,
+            check(sha256_file_matches(seed_path, manifest["seed_sha256"]),
                   "seed_sha256 일치 (manifest ↔ harness-seed.yaml)",
                   "seed_sha256 불일치: seed가 렌더 이후 바뀌었습니다 — 재렌더하세요")
         drift = []
@@ -613,7 +735,7 @@ def main(project_dir=".", today=None):
             dest = os.path.join(project_dir, rel)
             if not os.path.exists(dest):
                 drift.append(f"{rel} (삭제됨)")
-            elif sha256_file(dest) != digest:
+            elif not sha256_file_matches(dest, digest):
                 drift.append(f"{rel} (수정됨)")
         check(not drift, f"manifest 드리프트 없음 ({len(manifest['files'])}개 파일 일치)",
               "manifest 드리프트: " + "; ".join(drift))
@@ -623,7 +745,7 @@ def main(project_dir=".", today=None):
             rel = item[:-4] if item.endswith(".new") else item
             new_path = os.path.join(project_dir, item)
             if rejected.get(rel) and os.path.exists(new_path) \
-                    and sha256_file(new_path) == rejected[rel]:
+                    and sha256_file_matches(new_path, rejected[rel]):
                 continue  # 거부된 제안은 FAIL이 아니다
             pending.append(item)
         check(not pending, "미적용 .new 제안 없음 (거부 기록 제외)",
@@ -638,9 +760,8 @@ def main(project_dir=".", today=None):
             for rel in sorted(expected_files - set(manifest["files"])):
                 if rel in pending_rels:
                     continue  # 미적용 .new로 이미 FAIL
-                if rejected_map.get(rel) == hashlib.sha256(
-                        expected_plan[rel].encode()).hexdigest() \
-                        if rel in expected_plan else False:
+                if rel in expected_plan and sha256_text_matches(
+                        expected_plan[rel], rejected_map.get(rel)):
                     # 거부 기록이 있는 파일은 manifest에 해시를 기록하지 않는다
                     # (사용자 파일 해시를 기록하면 다음 렌더가 직접 덮어쓴다).
                     # 단, 거부 해시가 현재 기대 본문과 일치할 때만 면제한다.
@@ -664,7 +785,7 @@ def main(project_dir=".", today=None):
                 if not os.path.exists(dest):
                     semantic.append(f"{rel} (없음)")
                     continue
-                actual = open(dest, encoding="utf-8", errors="ignore").read()
+                actual = Path(dest).read_text(encoding="utf-8", errors="ignore")
                 expected_text = expected_plan[rel]
                 if rel == "scripts/nag_on_start.py":
                     # PM_CONFIG는 spec-seed pm 오버라이드로 달라질 수 있어
@@ -676,8 +797,8 @@ def main(project_dir=".", today=None):
                 else:
                     same = actual == expected_text
                 if not same:
-                    if rejected_map.get(rel) == hashlib.sha256(
-                            expected_text.encode()).hexdigest():
+                    if sha256_text_matches(expected_text,
+                                           rejected_map.get(rel)):
                         continue  # .new 거부로 해소된 의도적 수정
                     semantic.append(rel)
             check(not semantic,
@@ -836,7 +957,8 @@ def main(project_dir=".", today=None):
               "policy.json ↔ seed 결정 일치",
               "policy.json과 seed 불일치: " + ", ".join(differing) + " — 재렌더하세요")
         if os.path.exists(seed_path):
-            check(policy.get("seed_sha256") == sha256_file(seed_path),
+            check(sha256_file_matches(seed_path,
+                                      policy.get("seed_sha256")),
                   "policy seed_sha256 일치",
                   "policy seed_sha256 불일치: seed가 렌더 이후 바뀌었습니다 — 재렌더하세요")
 
@@ -911,8 +1033,43 @@ def main(project_dir=".", today=None):
             check(not extra_allow,
                   "정책에 없는 추가 allow 없음",
                   "정책에 없는 추가 allow: " + ", ".join(map(str, extra_allow))
-                  + " — 렌더 이후 추가된 권한입니다. 의도한 것이면 재렌더해 "
-                  "보존 기록을 남기거나, 제거하세요")
+                  + " — 렌더 이후 추가된 권한입니다. 의도한 것이면 사용자 "
+                  "승인 후 --accept-preserved로 재렌더해 보존 기록을 "
+                  "남기거나, 제거하세요")
+            broad = broad_allow_entries(permissions.get("allow") or [])
+            if broad:
+                warns.append(
+                    "광역 allow 권한이 있습니다: " + ", ".join(broad)
+                    + " — 보존 기록이 있어도 위험하므로 범위를 좁히거나 "
+                    "제거하세요 (상시 경고)")
+            # settings.local.json도 같은 기준으로 검사한다. 로컬 파일이라
+            # 커밋되지 않아도 실제 권한은 여기서 열린다.
+            local_path = os.path.join(
+                project_dir, ".claude", "settings.local.json")
+            if os.path.exists(local_path):
+                local = _load_json_object(
+                    local_path, "settings.local.json", problems, oks)
+                if local is not None:
+                    local_allow = (_as_dict(local.get("permissions"))
+                                   .get("allow") or [])
+                    preserved_local = set(
+                        (_as_dict(policy.get("preserved")).get(
+                            "settings_local_allow") or []))
+                    extra_local = [e for e in local_allow
+                                   if e not in preserved_local]
+                    check(not extra_local,
+                          "settings.local.json 추가 allow 없음",
+                          "settings.local.json에 보존 기록 없는 allow: "
+                          + ", ".join(map(str, extra_local))
+                          + " — 의도한 것이면 사용자 승인 후 "
+                          "--accept-preserved로 재렌더하거나 제거하세요")
+                    broad_local = broad_allow_entries(local_allow)
+                    if broad_local:
+                        warns.append(
+                            "settings.local.json 광역 allow 권한이 "
+                            "있습니다: " + ", ".join(broad_local)
+                            + " — 보존 기록이 있어도 위험하므로 범위를 "
+                            "좁히거나 제거하세요 (상시 경고)")
             sandbox = _as_dict(settings.get("sandbox"))
             check(sandbox.get("enabled") == perm_policy.get("sandbox", True),
                   f"sandbox 설정 반영 (enabled={sandbox.get('enabled')}; "
@@ -921,6 +1078,20 @@ def main(project_dir=".", today=None):
             _sandbox_note = sandbox_platform_note()
             if _sandbox_note and sandbox.get("enabled"):
                 warns.append(_sandbox_note)
+            # 최종 방어 설정 반영 검증: sandbox filesystem denyRead에
+            # policy deny_paths가 들어 있어야 한다. 설정이 있어도
+            # 실제 강제(active)는 플랫폼/세션이 결정한다.
+            if sandbox.get("enabled") and perm_policy.get("deny_paths"):
+                fs = _as_dict(sandbox.get("filesystem"))
+                deny_read = fs.get("denyRead") or []
+                missing_read = [p for p in perm_policy["deny_paths"]
+                                if p not in deny_read]
+                check(not missing_read,
+                      "sandbox filesystem denyRead에 deny_paths 반영됨 "
+                      "(설정 반영까지 확인, 실제 강제는 세션에서 확인)",
+                      "sandbox filesystem denyRead에 없는 deny_paths: "
+                      + ", ".join(map(str, missing_read))
+                      + " — 최종 방어 설정이 비어 있습니다. 재렌더하세요")
             level = _as_dict(policy.get("autonomy")).get("level")
             expected_mode = "default" if level == "ask" else "acceptEdits"
             check(permissions.get("defaultMode") == expected_mode,
@@ -969,7 +1140,7 @@ def main(project_dir=".", today=None):
     if codex_target:
         agents_path = os.path.join(project_dir, "AGENTS.md")
         if os.path.exists(agents_path):
-            agents_body = open(agents_path, encoding="utf-8", errors="ignore").read()
+            agents_body = Path(agents_path).read_text(encoding="utf-8", errors="ignore")
             oks.append("AGENTS.md 있음")
             if policy is not None:
                 missing = []
@@ -985,8 +1156,7 @@ def main(project_dir=".", today=None):
             if claude_target:
                 claude_md_path = os.path.join(project_dir, "CLAUDE.md")
                 if os.path.exists(claude_md_path):
-                    claude_body = open(claude_md_path, encoding="utf-8",
-                                       errors="ignore").read()
+                    claude_body = Path(claude_md_path).read_text(encoding="utf-8", errors="ignore")
                     agents_common = common_body(agents_body)
                     claude_common = common_body(claude_body)
                     check(agents_common is not None
@@ -1092,16 +1262,12 @@ def main(project_dir=".", today=None):
             oks.append("안내: Codex 훅은 프로젝트 신뢰와 /hooks 훅 신뢰 승인이 있어야 동작합니다 "
                          "(승인 여부는 doctor가 확인할 수 없습니다).")
             # 하네스가 레포 하위 폴더에 있으면 훅 명령의 git toplevel
-            # 기준 경로가 어긋나 훅이 조용히 동작하지 않는다.
+            # 기준 경로가 어긋나 훅이 조용히 동작하지 않는다. 단
+            # 프로젝트 자체가 git 루트(중첩 레포/worktree/submodule)면
+            # 상위 .git이 있어도 어긋남이 아니다.
             hooks_text = json.dumps(codex_hooks)
             if "rev-parse --show-toplevel" in hooks_text:
-                ancestor = os.path.dirname(os.path.abspath(project_dir))
-                git_root = None
-                while ancestor != os.path.dirname(ancestor):
-                    if os.path.exists(os.path.join(ancestor, ".git")):
-                        git_root = ancestor
-                        break
-                    ancestor = os.path.dirname(ancestor)
+                git_root = codex_hook_git_mismatch(project_dir)
                 if git_root:
                     problems.append(
                         "Codex 훅 경로 어긋남: 하네스가 레포 하위 폴더"
@@ -1138,8 +1304,7 @@ def main(project_dir=".", today=None):
             check(os.path.exists(ci_path),
                   "ci_gate=true — .github/workflows/harness-verify.yml 있음",
                   "ci_gate=true인데 CI 워크플로가 없습니다 — 재렌더하세요")
-        elif os.path.exists(ci_path) and "harness-interview" in open(
-                ci_path, encoding="utf-8", errors="ignore").read():
+        elif os.path.exists(ci_path) and "harness-interview" in Path(ci_path).read_text(encoding="utf-8", errors="ignore"):
             problems.append("ci_gate=false인데 생성된 CI 워크플로가 남아 있습니다 — "
                             "삭제하거나 seed를 되돌리세요")
         else:
@@ -1163,7 +1328,7 @@ def main(project_dir=".", today=None):
             reviewer_path = os.path.join(project_dir, ".claude", "agents", "reviewer.md")
             if ver_policy.get("reviewer", True):
                 if os.path.exists(reviewer_path):
-                    body = open(reviewer_path, encoding="utf-8", errors="ignore").read()
+                    body = Path(reviewer_path).read_text(encoding="utf-8", errors="ignore")
                     missing_lenses = [lens for lens in ver_policy.get("review_lenses") or []
                                       if lens not in body]
                     check(not missing_lenses,
@@ -1171,36 +1336,62 @@ def main(project_dir=".", today=None):
                           "reviewer 본문에 없는 리뷰 렌즈: " + ", ".join(missing_lenses))
                 else:
                     problems.append("reviewer=true인데 .claude/agents/reviewer.md 없음 — 재렌더하세요")
-            elif os.path.exists(reviewer_path) and "검증 리뷰어 (구현자와 분리" in open(
-                    reviewer_path, encoding="utf-8", errors="ignore").read():
+            elif os.path.exists(reviewer_path) and "검증 리뷰어 (구현자와 분리" in \
+                    Path(reviewer_path).read_text(encoding="utf-8", errors="ignore"):
                 problems.append("reviewer=false인데 생성된 reviewer 에이전트가 남아 있습니다 — "
                                 "삭제하거나 seed를 되돌리세요")
             else:
                 oks.append("reviewer=false — reviewer 에이전트 없음 (정상)")
 
-            # 에이전트 모델 frontmatter ↔ policy
+            # 에이전트 모델 frontmatter ↔ policy. inherit는 현재 모델
+            # 상속으로 정상이며, reviewer도 같은 기준으로 검사한다.
             model_problems = []
-            for agent in policy.get("agents") or []:
+            cost_policy = _as_dict(policy.get("cost"))
+            model_agents = list(policy.get("agents") or [])
+            if ver_policy.get("reviewer", True):
+                expected_reviewer = cost_policy.get("reviewer_model")
+                if expected_reviewer is None and seed is not None:
+                    expected_reviewer = agent_model_for(
+                        {"name": "reviewer", "verification": True}, seed)
+                model_agents.append(
+                    {"name": "reviewer", "model": expected_reviewer})
+            for agent in model_agents:
                 path = os.path.join(project_dir, ".claude", "agents", f"{agent['name']}.md")
                 if not os.path.exists(path):
                     model_problems.append(f"{agent['name']} 파일 없음")
                     continue
                 model_line = None
-                for line in open(path, encoding="utf-8", errors="ignore"):
+                for line in Path(path).read_text(encoding="utf-8", errors="ignore").splitlines(True):
                     if line.startswith("model:"):
                         model_line = line.split(":", 1)[1].strip()
                         break
                 if model_line != agent.get("model"):
                     model_problems.append(
                         f"{agent['name']} model={model_line!r} (policy: {agent.get('model')!r})")
-            if policy.get("agents"):
+            if model_agents:
                 check(not model_problems, "에이전트 model frontmatter ↔ policy 일치",
                       "에이전트 모델 불일치: " + "; ".join(model_problems))
+            if seed is not None:
+                model_policy = normalize_model_policy(seed)
+                if (model_policy["model_policy"] == "tiered"
+                        and not model_policy["tiered_approved"]):
+                    warns.append(
+                        "모델 티어 구분(tiered) 요청에 명시 승인 기록이 "
+                        "없어 현재 모델 상속(inherit)으로 적용됩니다. "
+                        "상위 모델을 쓰려면 인터뷰에서 승인받고 "
+                        "cost.model_upgrade_approval에 기록하세요.")
+                if (model_policy["verification_model_tier"] != "inherit"
+                        and not model_policy["verification_upgrade_approved"]):
+                    warns.append(
+                        "검증 역할 모델 상향 요청에 명시 승인 기록이 "
+                        "없어 reviewer도 현재 모델을 상속합니다. 현재 "
+                        "모델이 낮은 모델이면 검증 품질이 떨어질 수 "
+                        "있으니 상향하려면 승인 기록을 남기세요.")
 
             # CLAUDE.md 정책 반영 (리스크/네트워크/스택/비용/메모리)
             claude_path = os.path.join(project_dir, "CLAUDE.md")
             if os.path.exists(claude_path):
-                body = open(claude_path, encoding="utf-8", errors="ignore").read()
+                body = Path(claude_path).read_text(encoding="utf-8", errors="ignore")
                 missing = []
                 if policy.get("risk") and str(policy["risk"]) not in body:
                     missing.append(f"리스크({policy['risk']})")
@@ -1227,7 +1418,7 @@ def main(project_dir=".", today=None):
         pr_script = os.path.join(project_dir, "scripts", "create_pr.py")
         pr_body = ""
         if os.path.exists(pr_script):
-            pr_body = open(pr_script, encoding="utf-8", errors="ignore").read()
+            pr_body = Path(pr_script).read_text(encoding="utf-8", errors="ignore")
         generated_pr = "harness-interview가 프로젝트 scripts/create_pr.py로 생성" in pr_body
         if automation == "none":
             if generated_pr:
@@ -1300,7 +1491,7 @@ def main(project_dir=".", today=None):
         script_path = os.path.join(project_dir, rel)
         body = ""
         if os.path.exists(script_path):
-            body = open(script_path, encoding="utf-8", errors="ignore").read()
+            body = Path(script_path).read_text(encoding="utf-8", errors="ignore")
         generated = (f"harness-interview가 프로젝트 {rel}로 생성" in body
                      or f"harness-interview가 {rel}로 생성" in body)
         if rel == "scripts/dashboard_on_start.py":
@@ -1418,6 +1609,17 @@ def main(project_dir=".", today=None):
                   "pm.mode=full인데 spec-seed 승인 기록이 없습니다: "
                   + "; ".join(approval_problems)
                   + " — 승인 후 approval을 기록하고 render_specs를 다시 실행하세요")
+    # 승인 증거 오프라인 실존 확인 (git 커밋/CODEOWNERS 파일).
+    _evidence = ((seed or {}).get("interview") or {}).get(
+        "approval_evidence") if isinstance(
+        (seed or {}).get("interview"), dict) else None
+    if _evidence is not None and not validate_approval_evidence(_evidence):
+        _ev_problems, _ev_warns = approval_evidence_offline(
+            _evidence, project_dir)
+        problems.extend(_ev_problems)
+        warns.extend(_ev_warns)
+        if not _ev_problems and not _ev_warns:
+            oks.append("approval_evidence 오프라인 실존 확인 OK")
     if pm_mode != "none":
         today_date = today or datetime.date.today()
         pm_items = []
@@ -1493,6 +1695,22 @@ def main(project_dir=".", today=None):
                   + ", ".join(sorted(extra_mcp))
                   + " — seed mcp.allowlist에 적거나 제거하세요 "
                   "(렌더 시점 보존 기록이 있으면 통과합니다)")
+            preserved_hashes = _as_dict(
+                _as_dict((policy or {}).get("preserved")).get(
+                    "mcp_server_hashes"))
+            for name in sorted(preserved_mcp):
+                if name not in servers:
+                    continue
+                recorded = preserved_hashes.get(name)
+                if not recorded:
+                    warns.append(
+                        f"보존 MCP 서버 {name}의 설정 해시 기록이 없습니다 "
+                        "— 재렌더해 해시를 기록하세요 (변경 탐지 불가)")
+                elif recorded != _config_hash(servers[name]):
+                    problems.append(
+                        f"보존 MCP 서버 {name} 설정이 렌더 시점 해시와 "
+                        "다릅니다 — command/url이 바뀌었으면 seed "
+                        "allowlist에 적거나 재렌더해 기록을 갱신하세요")
         except Exception as e:
             problems.append(f".mcp.json 파싱 실패: {e}")
 
@@ -1548,7 +1766,7 @@ def main(project_dir=".", today=None):
     total_desc = 0
     for pat in (".claude/agents/*.md", ".claude/skills/*/SKILL.md"):
         for f in _glob.glob(os.path.join(project_dir, pat)):
-            for line in open(f, encoding="utf-8", errors="ignore"):
+            for line in Path(f).read_text(encoding="utf-8", errors="ignore").splitlines(True):
                 if line.startswith("description:"):
                     total_desc += len(line.split(":", 1)[1].strip())
                     break

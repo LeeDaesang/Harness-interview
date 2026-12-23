@@ -13,7 +13,7 @@ usage:
   ralph_loop.py [--project-dir .] [--max-iterations 20] [--max-attempts 3]
                 [--agent claude|codex] [--agent-cmd "claude -p"]
                 [--prompt-mode stdin|argv|file]
-                [--commit] [--dry-run]
+                [--commit] [--dry-run] [--force-gate]
 
 --agent: claude는 `claude -p`, codex는 `codex exec -`로 실행하고 프롬프트는
 기본적으로 stdin으로 전달한다(--prompt-mode stdin). 여러 줄 프롬프트를 argv로
@@ -28,10 +28,28 @@ codex→codex)이고, seed/targets가 없으면 claude다. --agent-cmd를 직접
 그 명령이 --agent보다 우선한다 (목(mock) 테스트·커스텀 래퍼용).
 커스텀 명령도 기본은 stdin으로 프롬프트를 받는다.
 
+preflight: 실행 시작 시 에이전트 CLI 실행 가능 여부(--agent-cmd면 첫
+토큰)를 확인해 없으면 시도 횟수를 소모하지 않고 시작 전에 중단한다
+(--dry-run은 경고만). seed 미확정 플래그(구현 방식/TDD/교차 리뷰/
+오케스트레이션)는 경고만 하고(경고 정책 — 하드 차단 아님) 미확정
+착수 사실을 실행 이벤트 원장에 기록한다. spec-seed.yaml이 있으면
+req_check를 돌려 P0/P1이 있을 때 기본 차단한다(P2는 차단 아님).
+우회는 --force-gate 명시로만 가능하며, 사용자 승인 없이 모델이
+임의로 --force-gate를 써서 우회해서는 안 된다. 우회 사실은 로그와
+실행 이벤트 원장에 남는다. --dry-run도 preflight 결과를 보여주되
+차단하지 않는다. seed/spec-seed가 없거나 구버전 seed(값만 있고 확정
+플래그 없음)는 차단하지 않는다. 게이트 통과 기록은 만들지 않으므로
+매 실행 다시 검사한다.
 안전: 자율 실행은 샌드박스/일회용 컨테이너 안에서만 권장한다.
 위험 작업(계약 변경·배포)은 하네스의 deny/훅/승인 게이트가 막아야 한다.
 비용: 반복마다 에이전트 세션이 새로 뜨므로 항목 수×시도 횟수만큼 토큰이 든다.
 --max-iterations/--max-attempts로 상한을 걸고, 처음에는 --dry-run과 작은 원장으로 시작하라.
+seed에 비용 상한(implementation.ralph_max_iterations/ralph_max_attempts)이
+있으면 CLI 값이 더 커도 seed 상한까지만 실행한다. 초보자 프리셋
+(interview.preset: beginner)은 반복 최대 5회·항목당 시도 최대 2회가 상한이고,
+cost.require_cost_confirmation: true면 실제 실행 전에 --confirm-cost로
+비용 확인을 명시해야 시작한다(dry-run은 상한만 보여주고 차단하지 않음).
+상한은 반복 횟수 상한이지 토큰 금액 상한이 아니다.
 쓰기 경로(tasks.yaml/reports)는 실경로 기준 프로젝트 안이어야 하며 밖을
 가리키는 symlink면 거부한다. YAML 입력(tasks.yaml/harness-seed.yaml)은
 _yaml_guard 상한(크기 1MiB/깊이 64/항목 100,000/문자열 100,000자, 앵커
@@ -67,8 +85,12 @@ HARNESS_CODEX_CMD로 명령 교체 가능. 랄프 자동 실행은 1회뿐이고
 P0/P1 지적이 있으면 PR을 열지 않고 사람 확인으로 넘긴다.
 수정-재리뷰 최대 2라운드는 랄프 자동 루프가 아니라 메인 세션
 절차다. 미확정이면 자동
-실행하지 않고 안내만 남기며, codex CLI가 없으면 경고 후 사람
-확인 단계로 넘어가고 PR 요약에 교차 리뷰 미수행을 표시한다
+실행하지 않고 안내만 남긴다. 확정된 교차 리뷰를 수행하지
+못하면(CLI 없음·실행 실패·타임아웃·빈 출력·판정 줄 없음)
+완료로 선언하지 않고 후단 단계를 pending으로 남긴 채
+비정상 종료하며, 환경을
+고친 뒤 재실행하면 교차 리뷰부터 재시도한다. 미수행 사유는
+cross_note에 기록돼 PR 본문에 표시된다
 (토큰 추가 소모·실세션 미검증 고지 포함).
 실행 이벤트 원장: reports/execution-events.jsonl에 작업 시작·시도
 종료·verify·reviewer·교차 리뷰·blocked·게이트 실패·PR 단계를
@@ -110,8 +132,12 @@ try:
     import impact_check  # noqa: E402
 except Exception:  # 영향 목록은 보조 정보라 없으면 건너뛴다
     impact_check = None
+try:
+    import req_check  # noqa: E402
+except Exception:  # preflight 요구사항 검사를 못 하면 경고만 남긴다
+    req_check = None
 
-PROMPT = """작업 원장 tasks.yaml을 읽어라. 상태가 todo(구버전 pending 포함)인 첫 항목 하나만 구현하라.
+PROMPT = """지정 항목 하나만 구현하라. 상세는 tasks.yaml과 spec-seed.yaml의 연결 REQ를 확인하라.
 - 항목: {task_id} — {title}
 - 완료 기준: ./verify.sh 통과
 - 다른 항목은 건드리지 마라. 계약 변경·배포·삭제 같은 위험 작업은 하지 말고 보고만 하라.
@@ -442,6 +468,27 @@ def _resolve_executable(cmd):
     return [found, *cmd[1:]] if found else cmd
 
 
+def agent_cmd_available(cmd, root="."):
+    """에이전트 실행 명령 첫 토큰이 실행 가능한지 (preflight용).
+
+    경로 구분자가 있으면 프로젝트 루트 기준 상대 경로로 보고,
+    없으면 PATH(PATHEXT 반영)에서 찾는다. 앞쪽 환경 대입 토큰은
+    건너뛴다. 존재만으로 통과시키지 않고 실행 권한까지 본다
+    (Windows는 확장자 실행 파일이라 권한 비트를 보지 않는다).
+    """
+    argv = [t for t in (cmd or [])
+            if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t)]
+    if not argv:
+        return False
+    head = argv[0]
+    if os.sep in head or (os.altsep and os.altsep in head):
+        path = head if os.path.isabs(head) else os.path.join(root, head)
+        if not os.path.isfile(path):
+            return False
+        return os.name == "nt" or os.access(path, os.X_OK)
+    return shutil.which(head) is not None
+
+
 def _is_wsl_bash(path):
     """WSL 런처 bash.exe인지 (Windows 경로의 verify.sh를 못 돌린다)."""
     if not path:
@@ -500,26 +547,55 @@ VERIFY_SHELL_GUIDANCE = (
 
 # ---------------------------------------------------------------- 실행/판정
 
+def decode_output(data):
+    """자식 출력 바이트를 UTF-8 우선, 실패 시 cp949로 디코드한다.
+
+    Windows 자식이 cp949로 출력하면(교차 리뷰 판정 줄 등) UTF-8
+    고정 디코딩은 리더 스레드에서 죽어 출력이 비고, 판정을 놓치는
+    false pass가 된다. 부분 깨짐은 replace로 살려 판정 줄을 보존한다.
+    """
+    if not data:
+        return ""
+    if isinstance(data, str):
+        return data
+    for encoding in ("utf-8", "cp949"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    # 부분 깨짐: 대체 문자가 적은 쪽이 원래 인코딩에 가깝다.
+    candidates = [data.decode(enc, "replace")
+                  for enc in ("utf-8", "cp949")]
+    return min(candidates, key=lambda s: s.count("\ufffd"))
+
+
 def run(cmd, cwd, timeout=1800, input_text=None, env=None):
     """명령 실행. 타임아웃/실행 파일 없음도 traceback 없이 실패 결과로 반환.
 
     input_text가 없으면 stdin을 DEVNULL로 닫는다 — 프롬프트를 argv로 받는
     에이전트(codex exec 등)가 열린 stdin을 기다리며 멈추는 것을 막는다.
+    출력은 바이트로 캡처해 decode_output으로 디코드한다(cp949 자식 대응).
     """
     merged_env = None
     if env:
         merged_env = dict(os.environ)
         merged_env.update(env)
     try:
-        return subprocess.run(_resolve_executable(cmd), cwd=cwd, capture_output=True, text=True, encoding="utf-8",
-                              timeout=timeout, input=input_text,
-                              stdin=None if input_text is not None else subprocess.DEVNULL,
-                              env=merged_env)
+        raw = subprocess.run(
+            _resolve_executable(cmd), cwd=cwd, capture_output=True,
+            timeout=timeout,
+            input=input_text.encode("utf-8")
+            if input_text is not None else None,
+            stdin=None if input_text is not None else subprocess.DEVNULL,
+            env=merged_env)
+        result = subprocess.CompletedProcess(
+            cmd, raw.returncode, decode_output(raw.stdout),
+            decode_output(raw.stderr))
+        result.timed_out = False
+        return result
     except subprocess.TimeoutExpired as e:
-        stdout = e.stdout.decode("utf-8", "ignore") if isinstance(e.stdout, bytes) \
-            else (e.stdout or "")
-        stderr = e.stderr.decode("utf-8", "ignore") if isinstance(e.stderr, bytes) \
-            else (e.stderr or "")
+        stdout = decode_output(e.stdout)
+        stderr = decode_output(e.stderr)
         result = subprocess.CompletedProcess(cmd, 124, stdout,
                                              stderr + f"\n타임아웃 ({timeout}초 초과)")
         result.timed_out = True
@@ -847,6 +923,156 @@ def orchestration_warning(root):
     return None
 
 
+def cost_caps(root):
+    """seed 비용 상한. 초보자 프리셋은 기본 상한을 강제한다.
+
+    반환: {beginner, max_iterations, max_attempts,
+    require_confirmation}. 상한이 없으면 None(제한 없음).
+    seed를 읽을 수 없으면 제한 없음으로 본다(doctor/preflight가 별도 경고).
+    """
+    seed = load_seed_dict(root)
+    interview = seed.get("interview") if isinstance(seed, dict) else None
+    preset = interview.get("preset") if isinstance(interview, dict) else None
+    beginner = isinstance(preset, str) and preset.strip().lower() in (
+        "beginner", "초보자", "초보자 프리셋")
+    implementation = seed.get("implementation")
+    implementation = implementation if isinstance(implementation, dict) else {}
+    cost = seed.get("cost")
+    cost = cost if isinstance(cost, dict) else {}
+
+    def cap(key, beginner_limit):
+        value = implementation.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) \
+                and value >= 1:
+            return min(value, beginner_limit) if beginner else value
+        return beginner_limit if beginner else None
+
+    return {
+        "beginner": beginner,
+        "max_iterations": cap("ralph_max_iterations", 5),
+        "max_attempts": cap("ralph_max_attempts", 2),
+        "require_confirmation": bool(
+            cost.get("require_cost_confirmation") is True or beginner),
+    }
+
+
+# ---------------------------------------------------------------- preflight
+
+def _flag_confirmed(section, flag, value_key, valid_values=None):
+    """_gate의 확정 판정과 동일: 플래그가 bool이면 그 값, 없으면 값이
+    있으면 확정으로 본다 (구버전 seed 호환). valid_values가 있으면
+    값이 그 목록에 있을 때만 확정이다."""
+    if not isinstance(section, dict):
+        return False
+    value = section.get(flag)
+    if isinstance(value, bool):
+        return value
+    raw = section.get(value_key)
+    if raw is False:  # YAML이 따옴표 없는 off를 False로 파싱한 경우
+        raw = "off"
+    if valid_values is not None:
+        return raw in valid_values
+    return raw is not None
+
+
+def unconfirmed_flags(seed):
+    """seed에서 아직 확정되지 않은 선택 플래그 라벨 목록."""
+    verification = seed.get("verification") if isinstance(seed, dict) \
+        else None
+    implementation = seed.get("implementation") \
+        if isinstance(seed, dict) else None
+    checks = (
+        ("구현 방식(implementation.mode_confirmed)",
+         _flag_confirmed(implementation, "mode_confirmed", "mode",
+                         ("interactive", "ralph"))),
+        ("TDD(verification.tdd_confirmed)",
+         _flag_confirmed(verification, "tdd_confirmed", "tdd")),
+        ("교차 리뷰(implementation.cross_review_confirmed)",
+         _flag_confirmed(implementation, "cross_review_confirmed",
+                         "cross_review", ("codex", "off"))),
+        ("오케스트레이션(implementation.orchestration_confirmed)",
+         _flag_confirmed(implementation, "orchestration_confirmed",
+                         "orchestration",
+                         ("sequential", "external", "off"))),
+    )
+    return [label for label, confirmed in checks if not confirmed]
+
+
+def preflight(root):
+    """실행 시작 최소 점검. 반환 dict:
+
+    unconfirmed: 미확정 플래그 라벨 (경고만, 차단 아님)
+    warnings: seed/spec-seed 부재·읽기 실패 등 생략 사유
+    blocking: req_check P0/P1 발견 항목 (기본 차단, --force-gate 우회)
+    p2_count: req_check P2 건수 (차단 아님)
+    spec_checked: spec-seed를 실제로 검사했는지
+
+    seed가 없거나 구버전 seed(값만 있고 플래그 없음)는 차단하지
+    않는다. spec-seed가 없으면 요구사항 검사를 생략한다. 게이트
+    통과 기록은 만들지 않는다 — 매 실행 다시 검사한다.
+    """
+    result = {"unconfirmed": [], "warnings": [], "blocking": [],
+              "p2_count": 0, "spec_checked": False}
+    seed_path = os.path.join(root, "harness-seed.yaml")
+    if not os.path.exists(seed_path):
+        result["warnings"].append(
+            "harness-seed.yaml 없음 — 확정 플래그 확인 생략 "
+            "(수동 구성으로 간주, 차단하지 않음)")
+    else:
+        try:
+            seed = load_yaml_file(seed_path)
+        except Exception as e:
+            seed = None
+            result["warnings"].append(
+                f"harness-seed.yaml을 읽을 수 없음 ({e}) — 확정 플래그 "
+                "확인 생략 (doctor로 점검하세요)")
+        if isinstance(seed, dict):
+            result["unconfirmed"] = unconfirmed_flags(seed)
+        elif seed is not None:
+            result["warnings"].append(
+                "harness-seed.yaml 최상위가 맵이 아님 — 확정 플래그 "
+                "확인 생략 (doctor로 점검하세요)")
+    spec_path = os.path.join(root, "spec-seed.yaml")
+    if not os.path.exists(spec_path):
+        result["warnings"].append(
+            "spec-seed.yaml 없음 — req_check 요구사항 검사 생략")
+        return result
+    if req_check is None:
+        result["warnings"].append(
+            "req_check 모듈이 없어 요구사항 검사를 생략합니다 — "
+            "스펙 확정 여부를 사람이 확인하세요")
+        return result
+    try:
+        spec = load_yaml_file(spec_path)
+    except Exception as e:
+        result["blocking"].append({
+            "severity": "P1", "code": "spec-seed-unreadable",
+            "message": f"spec-seed.yaml을 읽을 수 없습니다: {e}",
+            "recommendation": "spec-seed.yaml 형식을 고친 뒤 다시 "
+                              "실행하세요"})
+        return result
+    if spec is None:
+        spec = {}
+    pm_mode = req_check._pm_mode(spec, None, None, spec_path)
+    if pm_mode not in ("none", "basic", "full"):
+        result["blocking"].append({
+            "severity": "P1", "code": "pm-mode-invalid",
+            "message": f"pm.mode 값이 올바르지 않습니다: {pm_mode}",
+            "recommendation": "pm.mode를 none/basic/full 중 하나로 "
+                              "고치세요"})
+        return result
+    harness_seed = req_check._load_harness_seed(None, spec_path, root)
+    findings = req_check.check(spec, pm_mode, project_dir=root,
+                               harness_seed=harness_seed) \
+        + req_check.traceability_findings(spec, spec_path)
+    result["spec_checked"] = True
+    result["blocking"] = [f for f in findings
+                          if f.get("severity") in ("P0", "P1")]
+    result["p2_count"] = sum(1 for f in findings
+                             if f.get("severity") == "P2")
+    return result
+
+
 def _git_text(root, *args):
     result = run(["git", *args], cwd=root, timeout=120)
     if result.returncode != 0:
@@ -886,6 +1112,10 @@ def cross_review_prompt(root, start_sha):
         "판정: P0/P1 없음'.\n\n```diff\n" + diff + "\n```" + truncated)
 
 
+_CROSS_VERDICT_RE = re.compile(
+    r"교차\s*리뷰\s*판정\s*:\s*P0/P1\s*(있음|없음)")
+
+
 def _cross_review_has_p0p1(output):
     """교차 리뷰 출력에 실제 P0/P1 지적이 있는지.
 
@@ -896,8 +1126,7 @@ def _cross_review_has_p0p1(output):
     지적이 없을 때 오히려 PR이 막힌다.
     """
     text = str(output or "")
-    verdicts = re.findall(r"교차\s*리뷰\s*판정\s*:\s*P0/P1\s*(있음|없음)",
-                          text)
+    verdicts = _CROSS_VERDICT_RE.findall(text)
     if verdicts:
         return verdicts[-1] == "있음"
     cleaned = re.sub(
@@ -911,14 +1140,42 @@ def _cross_review_has_p0p1(output):
     return bool(re.search(r"\bP[01]\b", cleaned))
 
 
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
+
+def _cross_review_output_abnormal(output):
+    """교차 리뷰 출력이 인코딩 깨짐으로 판정 불가인지.
+
+    NUL·UTF-16 패턴·대체 문자(�) 과다·제어문자 과다는 지적이
+    있었는지 알 수 없는 출력이라 fallback에서도 통과시키지
+    않는다(fail-closed). ANSI 색상 코드는 정상 출력이라 먼저
+    제거한다. 반환: 이상 사유 문자열 또는 None.
+    """
+    text = _ANSI_RE.sub("", str(output or ""))
+    if "\x00" in text:
+        return "NUL 문자 포함(UTF-16 등 인코딩 이상 추정)"
+    if not text:
+        return None
+    replacement = text.count("\ufffd")
+    if replacement >= 5 or replacement / len(text) > 0.02:
+        return "대체 문자(�) 과다(디코딩 깨짐)"
+    control = sum(1 for ch in text
+                  if ord(ch) < 32 and ch not in "\n\r\t")
+    if control >= 5 or control / len(text) > 0.02:
+        return "제어문자 과다(바이너리 출력 추정)"
+    return None
+
+
 def run_cross_review(root, log, timeout, start_sha=None, emit=None):
     """PR·완료 선언 전 Codex 읽기 전용 교차 리뷰 실행 (랄프 1회).
 
     반환 (진행 가능 여부, PR 요약용 비고). 확정된 경우에만 자동
     실행한다(미확정 기본값은 토큰 고지 후 안내만). 리뷰 범위는
     루프 시작 SHA 기준 diff라 --commit으로 앞선 작업이 이미
-    커밋됐어도 리뷰에서 빠지지 않는다. codex가 없으면 경고 후
-    사람 확인으로 넘기고 미수행을 비고에 남긴다. P0/P1 지적이
+    커밋됐어도 리뷰에서 빠지지 않는다. 확정됐는데 수행하지
+    못하면(CLI 없음·실행 실패·타임아웃) False를 반환해 호출부가
+    후단 단계를 pending으로 남기고 비정상 종료한다 — 완료로
+    선언하지 않으며 재실행 시 재시도한다. P0/P1 지적이
     있으면 PR을 열지 않고 사람 확인으로 넘긴다. 수정-재리뷰
     최대 2라운드는 랄프 자동 루프가 아니라 메인 세션 절차다.
     """
@@ -935,8 +1192,9 @@ def run_cross_review(root, log, timeout, start_sha=None, emit=None):
             "수행하세요 (미확정이라 자동 실행하지 않음, 수정 권한 "
             "없음). 랄프 자동 실행은 1회이며, P0/P1 수정-재리뷰 "
             "최대 2라운드는 메인 세션 절차입니다. 초과 시 사람 "
-            "확인. codex CLI가 없으면 경고 후 사람 확인 단계로 "
-            "넘어가고 PR 요약에 교차 리뷰 미수행을 표시하세요. "
+            "확인. 확정된 교차 리뷰를 수행하지 못하면 완료로 "
+            "선언하지 않고 pending으로 남겨 재실행 때 재시도하며, "
+            "PR 요약에 교차 리뷰 미수행을 표시하세요. "
             "토큰 추가 소모, 실세션 미검증.")
         _emit("skipped", "교차 리뷰 미확정 — 자동 실행하지 않음")
         return True, "교차 리뷰 미수행 (미확정 — 사람 확인 필요)"
@@ -958,10 +1216,12 @@ def run_cross_review(root, log, timeout, start_sha=None, emit=None):
         else:
             cmd = [found, "review", "--uncommitted"]
     if not cmd:
-        log("교차 리뷰 경고: codex CLI가 없어 교차 리뷰를 수행하지 "
-            "못했습니다. 사람 확인 단계로 넘어갑니다.")
-        _emit("skipped", "codex CLI 없음 — 사람 확인 필요")
-        return True, "교차 리뷰 미수행 (codex CLI 없음 — 사람 확인 필요)"
+        log("교차 리뷰 경고: codex CLI가 없어 확정된 교차 리뷰를 "
+            "수행하지 못했습니다. 완료로 선언하지 않고 후단 단계를 "
+            "pending으로 남깁니다 — codex를 설치·신뢰 설정한 뒤 "
+            "재실행하세요.")
+        _emit("failed", "codex CLI 없음 — 교차 리뷰 미수행, 재실행 필요")
+        return False, "교차 리뷰 미수행 (codex CLI 없음 — 사람 확인 필요)"
     scope = (f"시작 SHA {start_sha[:7]} 기준 diff" if start_sha
              else "미커밋 변경")
     log(f"교차 리뷰 실행 (PR 전, 읽기 전용, {scope}): "
@@ -973,9 +1233,20 @@ def run_cross_review(root, log, timeout, start_sha=None, emit=None):
     result = run(cmd, cwd=root, timeout=timeout, input_text=prompt)
     output = ((result.stdout or "") + (result.stderr or "")).strip()
     if getattr(result, "timed_out", False):
-        log("교차 리뷰 타임아웃 — 사람 확인 단계로 넘어갑니다.")
-        _emit("failed", "교차 리뷰 타임아웃 — 사람 확인 필요")
-        return True, "교차 리뷰 미수행 (타임아웃 — 사람 확인 필요)"
+        log("교차 리뷰 타임아웃 — 완료로 선언하지 않고 후단 단계를 "
+            "pending으로 남깁니다. 재실행하면 다시 시도합니다.")
+        _emit("failed", "교차 리뷰 타임아웃 — 재실행 필요")
+        return False, "교차 리뷰 미수행 (타임아웃 — 사람 확인 필요)"
+    abnormal = _cross_review_output_abnormal(output)
+    if abnormal:
+        # 인코딩이 깨진 출력은 지적 유무를 알 수 없다. fallback
+        # (판정 줄 형식 미보장)에서도 통과시키지 않는다.
+        log(f"교차 리뷰 출력 이상 ({abnormal}) — 완료로 선언하지 "
+            "않고 후단 단계를 pending으로 남깁니다. 출력 인코딩을 "
+            "확인한 뒤 재실행하세요.")
+        _emit("failed", "교차 리뷰 출력 인코딩 이상 — 재실행 필요")
+        return False, ("교차 리뷰 미수행 (출력 인코딩 이상 — "
+                       "사람 확인 필요)")
     if _cross_review_has_p0p1(output):
         log("교차 리뷰 P0/P1 지적 — PR을 열지 않고 사람 확인으로 "
             "넘깁니다. 랄프 자동 실행은 1회이며, 수정 후 재리뷰 "
@@ -984,10 +1255,36 @@ def run_cross_review(root, log, timeout, start_sha=None, emit=None):
         _emit("failed", "교차 리뷰 P0/P1 지적 — 사람 확인 필요")
         return False, "교차 리뷰 P0/P1 지적 (사람 확인 필요)"
     if result.returncode != 0:
-        log(f"교차 리뷰 실행 실패 (exit {result.returncode}) — 사람 "
-            "확인 단계로 넘어갑니다.\n" + output[-1000:])
-        _emit("failed", "교차 리뷰 실행 실패 — 사람 확인 필요")
-        return True, "교차 리뷰 미수행 (실행 실패 — 사람 확인 필요)"
+        log(f"교차 리뷰 실행 실패 (exit {result.returncode}) — 완료로 "
+            "선언하지 않고 후단 단계를 pending으로 남깁니다. 환경을 "
+            "고친 뒤 재실행하면 다시 시도합니다.\n" + output[-1000:])
+        _emit("failed", "교차 리뷰 실행 실패 — 재실행 필요")
+        return False, "교차 리뷰 미수행 (실행 실패 — 사람 확인 필요)"
+    if not output:
+        # 빈 출력은 리뷰가 돌았다는 증거가 없다. 인코딩 문제로
+        # 출력이 사라진 경우를 포함해 통과시키지 않는다.
+        log("교차 리뷰 출력 없음 — 완료로 선언하지 않고 후단 단계를 "
+            "pending으로 남깁니다. 환경을 고친 뒤 재실행하세요.")
+        _emit("failed", "교차 리뷰 출력 없음 — 재실행 필요")
+        return False, "교차 리뷰 미수행 (출력 없음 — 사람 확인 필요)"
+    if prompt is not None and not _CROSS_VERDICT_RE.search(output):
+        # 프롬프트 모드는 판정 줄을 요구한다. 판정 줄이 없으면
+        # 디코딩 깨짐 등으로 판정을 놓쳤을 수 있어 통과시키지 않는다.
+        # codex review --uncommitted fallback은 판정 줄 형식이
+        # 보장되지 않아 토큰 휴리스틱을 유지한다(빈 출력·인코딩
+        # 깨짐은 위에서 차단). 대신 통과 비고에 보장 수준을
+        # 구분해 기록한다.
+        log("교차 리뷰 판정 줄 없음 — 완료로 선언하지 않고 후단 "
+            "단계를 pending으로 남깁니다. 출력 인코딩·형식을 확인한 "
+            "뒤 재실행하세요.\n" + output[-1000:])
+        _emit("failed", "교차 리뷰 판정 줄 없음 — 재실행 필요")
+        return False, "교차 리뷰 미수행 (판정 줄 없음 — 사람 확인 필요)"
+    if prompt is None and not _CROSS_VERDICT_RE.search(output):
+        log("교차 리뷰 완료 (fallback — 시작 SHA 없음, 판정 줄 "
+            "없이 P0/P1 토큰 검사만 수행)")
+        _emit("passed", "교차 리뷰 완료 (fallback, 토큰 검사만)")
+        return True, ("교차 리뷰 수행 (fallback — 판정 줄 없음, "
+                      "P0/P1 토큰 검사만)")
     log("교차 리뷰 완료 — P0/P1 지적 없음")
     _emit("passed", "교차 리뷰 완료 — P0/P1 없음")
     return True, "교차 리뷰 수행 (P0/P1 없음)"
@@ -1029,7 +1326,20 @@ def main(argv=None):
                     help="모든 작업 완료+verify+reviewer PASS 후 scripts/create_pr.py를 "
                          "정책 단계대로 호출 (커밋 포함, --reviewer와 함께 써야 함). "
                          "기본은 호출 안 함")
-    ap.add_argument("--dry-run", action="store_true", help="실행 없이 다음 항목만 표시")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="실행 없이 preflight 결과와 다음 항목만 표시 "
+                         "(preflight 차단 항목이 있어도 dry-run은 "
+                         "차단하지 않고 실제 실행 시 차단됨을 알린다)")
+    ap.add_argument("--confirm-cost", action="store_true",
+                    help="비용 상한 확인을 명시한다. seed "
+                         "cost.require_cost_confirmation이 true거나 "
+                         "초보자 프리셋이면 실제 실행에 필수다 "
+                         "(dry-run은 불필요). 사용자 확인 없이 모델이 "
+                         "임의로 붙여서는 안 된다")
+    ap.add_argument("--force-gate", action="store_true",
+                    help="preflight 차단(req_check P0/P1)을 명시적으로 "
+                         "우회한다. 우회 사실과 차단 항목 수가 로그와 "
+                         "실행 이벤트 원장에 기록된다")
     args = ap.parse_args(argv)
 
     if args.max_iterations < 1 or args.max_attempts < 1 or args.report_every < 0 \
@@ -1045,6 +1355,29 @@ def main(argv=None):
     if not os.path.isdir(root):
         print(f"오류: 프로젝트 디렉터리가 없습니다: {root}", file=sys.stderr)
         return 2
+    caps = cost_caps(root)
+    if caps["max_iterations"] is not None:
+        args.max_iterations = min(args.max_iterations,
+                                  caps["max_iterations"])
+    if caps["max_attempts"] is not None:
+        args.max_attempts = min(args.max_attempts, caps["max_attempts"])
+    if caps["max_iterations"] is not None or \
+            caps["max_attempts"] is not None:
+        cap_msg = (
+            "비용 상한: "
+            + ("초보자 프리셋이라 " if caps["beginner"] else "seed 상한이라 ")
+            + f"반복 최대 {args.max_iterations}회, "
+              f"항목당 시도 최대 {args.max_attempts}회까지만 실행합니다. "
+              "상한에 닿으면 멈추고 보고합니다. "
+              "이 상한은 반복 횟수 상한이지 토큰 금액 상한이 아닙니다.")
+        print(cap_msg)
+        if caps["require_confirmation"] and not args.dry_run \
+                and not args.confirm_cost:
+            print("비용 확인이 필요합니다. 위 상한을 확인했으면 "
+                  "--confirm-cost를 붙여 다시 실행하세요. "
+                  "사용자 확인 없이 모델이 임의로 붙여서는 안 됩니다.",
+                  file=sys.stderr)
+            return 2
     if args.agent_cmd is not None:
         try:
             agent_argv = split_agent_cmd(args.agent_cmd)
@@ -1096,6 +1429,19 @@ def main(argv=None):
                   "draft/ready/auto-merge로 정하고 재렌더하세요.", file=sys.stderr)
             return 2
 
+    # preflight: 에이전트 CLI가 없으면 시도 횟수를 소모하지 않고
+    # 시작 전에 중단한다 (dry-run은 경고만).
+    if not agent_cmd_available(agent_argv, root):
+        cli_msg = (f"에이전트 CLI를 찾을 수 없습니다: {agent_argv[0]} "
+                   f"(실행 명령: {' '.join(agent_argv)}). CLI를 설치하거나 "
+                   "--agent/--agent-cmd를 고치세요. 시도 횟수는 "
+                   "소모하지 않았습니다.")
+        if args.dry_run:
+            print(f"preflight 경고: {cli_msg} (dry-run이라 차단하지 "
+                  "않습니다 — 실제 실행은 시작 전에 중단됩니다)")
+        else:
+            print(f"오류: {cli_msg}", file=sys.stderr)
+            return 2
     try:
         os.makedirs(os.path.join(root, "reports"), exist_ok=True)
     except OSError as e:
@@ -1155,6 +1501,51 @@ def main(argv=None):
         log("커밋 제외 기준선(기존 dirty): " + ", ".join(sorted(baseline_dirty)))
     emit("run_started", "running",
          f"랄프 루프 시작 (에이전트 {agent_name or 'custom'})")
+    # 최소 preflight: 미확정 플래그는 경고만, req_check P0/P1은 기본
+    # 차단(--force-gate 우회 시 기록). dry-run도 결과는 보여주되
+    # 차단하지 않는다. 게이트 통과 기록은 만들지 않는다.
+    pre = preflight(root)
+    for warning in pre["warnings"]:
+        log(f"preflight 경고: {warning}")
+    if pre["unconfirmed"]:
+        log("preflight 경고: 아직 확정되지 않은 선택이 있습니다 — "
+            + ", ".join(pre["unconfirmed"])
+            + ". 스펙 확정 게이트에서 정하고 seed에 확정하세요 "
+              "(경고만, 실행은 계속합니다)")
+        emit("preflight_unconfirmed", "warning",
+             "미확정 플래그 상태로 착수: "
+             + ", ".join(pre["unconfirmed"]))
+    if pre["blocking"]:
+        log(f"preflight: req_check P0/P1 {len(pre['blocking'])}건 "
+            f"(P2 {pre['p2_count']}건은 차단 아님)")
+        for finding in pre["blocking"][:10]:
+            log(f"preflight 차단 항목 [{finding.get('code')}] "
+                f"{finding.get('message')}")
+        if len(pre["blocking"]) > 10:
+            log(f"preflight 차단 항목 외 {len(pre['blocking']) - 10}건 "
+                "— req_check.py로 전체를 확인하세요")
+        if args.dry_run:
+            log("preflight: dry-run이라 차단하지 않습니다 — 실제 실행은 "
+                "차단됩니다. 항목을 고치거나 --force-gate로 우회하세요")
+        elif args.force_gate:
+            log(f"preflight 우회: --force-gate로 P0/P1 "
+                f"{len(pre['blocking'])}건을 우회해 실행합니다 "
+                "(우회 기록 — 스펙 확정 게이트를 통과한 것이 아닙니다)")
+            emit("preflight_bypassed", "bypassed",
+                 f"--force-gate 우회 (req_check P0/P1 "
+                 f"{len(pre['blocking'])}건)")
+        else:
+            log("preflight 차단: req_check P0/P1을 먼저 해소하세요. "
+                "의도적으로 우회하려면 --force-gate를 명시하세요 "
+                "(우회 기록이 남습니다)")
+            emit("preflight_finished", "blocked",
+                 f"req_check P0/P1 {len(pre['blocking'])}건으로 차단")
+            return finish("blocked", 1,
+                          "preflight 차단 (req_check P0/P1) — "
+                          "해소하거나 --force-gate로 우회")
+    elif pre["spec_checked"]:
+        log(f"preflight 통과: req_check P0/P1 없음 "
+            f"(P2 {pre['p2_count']}건은 차단 아님)")
     failure_feedback = {}  # task id -> 이전 시도 실패 피드백 (다음 시도 주입)
     blocked_this_run = []
     for iteration in range(1, args.max_iterations + 1):
@@ -1186,10 +1577,15 @@ def main(argv=None):
                             emit(event, status, message, task=post_task,
                                  **kw))
                         if not cross_ok:
+                            if cross_note:
+                                post_task["ralph_post_steps"][
+                                    "cross_note"] = cross_note
+                                save_tasks(tasks_path, tasks, extra_top)
                             return finish(
                                 "blocked", 1,
-                                "교차 리뷰 지적 — 사람 확인 필요 "
-                                "(후단 단계 pending 유지, 재실행 시 재시도)")
+                                (cross_note or "교차 리뷰 미완료")
+                                + " (후단 단계 pending 유지, "
+                                "재실행 시 재시도)")
                         post_task["ralph_post_steps"]["cross_review"] = "done"
                         if cross_note:
                             post_task["ralph_post_steps"]["cross_note"] = \
@@ -1508,9 +1904,14 @@ def main(argv=None):
                         emit(event, status, message, task=task,
                              attempt=attempt_no, **kw))
                     if not cross_ok:
+                        if cross_note and isinstance(
+                                current.get("ralph_post_steps"), dict):
+                            current["ralph_post_steps"][
+                                "cross_note"] = cross_note
+                            save_tasks(tasks_path, tasks, extra)
                         return finish("blocked", 1,
-                                      "교차 리뷰 지적 — 사람 확인 필요 "
-                                      "(후단 단계 pending 유지, "
+                                      (cross_note or "교차 리뷰 미완료")
+                                      + " (후단 단계 pending 유지, "
                                       "재실행 시 재시도)")
                     if isinstance(current.get("ralph_post_steps"), dict):
                         current["ralph_post_steps"]["cross_review"] = "done"

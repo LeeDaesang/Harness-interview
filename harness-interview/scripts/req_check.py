@@ -4,7 +4,11 @@
 검사: ID 중복, 제목 유사 중복(동의어 정규화, 부분 겹침은 P2로 하향),
 scope_out과 겹치는 REQ(완전 포함 P1/부분 겹침 P2), 수용 기준
 없음/측정 불가 표현/숫자 토큰만 있는 기준, 기획 REQ의 목적·성공 지표·
-제외 범위 누락(P1), 측정 불가 성공 지표(P1), 개발 REQ 예외/오류 조건
+제외 범위 누락(P1), 목적·근거·해당 없음 이유의 채우기 문구·실질 길이
+부족(명백하면 P1, 짧으면 P2), 자명하거나 기준선보다 훨씬 나쁜 수치
+지표 임계(P1/P2), kind 누락+기획 신호 시 기획 검사 승격(P1),
+clarity 전 차원 만점인데 실질 결정 근거가 없는 자기 채점(P1),
+측정 불가 성공 지표(P1), 개발 REQ 예외/오류 조건
 누락(P1), 열린 질문 잔존(P1), depends_on 참조·순환 오류(P1),
 개발 REQ 제외 범위 누락(P2), 제외 범위 '없음' 단독·승인자 누락·
 priority 누락(P2), 모호 표현(P2),
@@ -22,6 +26,8 @@ code_paths 경로 형식(P2)과 --project-dir 지정 시 AC verification이
 status done인데 links.pr·verify 기록이 모두 없으면 증거 없음(P2),
 고위험(project.risk high/regulated/sensitive-data, harness-seed에서
 읽음)이면 감리 관점 perspective_reviews 기록 강제(P1),
+화면 있는 형태(web/mobile-app/desktop)·화면 신호가 있는데 UX
+디자인 관점 기록이 없으면 P1,
 같은 폴더 traceability.yaml 원장과 REQ 행 불일치(원장은 사람이 채우며
 자동 등록되지 않으므로 누락 행을 P2로 알린다).
 
@@ -182,7 +188,8 @@ def _valid_date(text):
 
 
 def _requirement_kind(req):
-    """요구사항 종류 정규화. 필드가 없으면 기존 파일 호환을 위해 개발로 본다."""
+    """요구사항 종류 정규화. 필드가 없으면 개발로 보되, 기획 신호가
+    있으면 check()가 기획 검사로 승격하고 P1을 낸다."""
     raw = req.get("requirement_kind", req.get("kind"))
     if raw is None or str(raw).strip() == "":
         return "development", None
@@ -269,6 +276,184 @@ def _none_only(req, names):
         if texts:
             return all(t.lower() in NONE_ONLY for t in texts)
     return False
+
+
+# 약한 기획 채우기 탐지(전수감사 P1-3): 길이만 채운 문구(반복·순서 나열·
+# "해당 없음" 반복·추후 작성 예정)를 실질 내용으로 세지 않는다. 질 자체는
+# 판정하지 못하므로, 명백한 채우기/한 글자 수준은 P1, 짧지만 의미가 있을
+# 수 있는 문구(실질 5~9자)는 P2 경고로 나눈다.
+_FILLER_PHRASES = (
+    "해당사항없음", "특이사항없음", "추후작성예정입니다", "작성예정입니다",
+    "결정예정입니다", "검토예정입니다", "예정입니다", "추후작성", "추후결정",
+    "추후검토", "작성예정", "결정예정", "검토예정", "나중에작성", "나중에결정",
+    "해당없음", "이유없음", "사유없음", "문제없음", "이상없음", "loremipsum",
+    "placeholder", "알아서", "적당히", "적절히", "필요시", "미정", "없음",
+    "tbd", "todo", "dummy",
+)
+_FILLER_SEQUENCES = (
+    "가나다라마바사아자차카타파하", "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ",
+    "abcdefghijklmnopqrstuvwxyz", "0123456789",
+    "qwertyuiopasdfghjklzxcvbnm", "asdfghjkl", "zxcvbnm",
+)
+
+
+def _normalized_text(text):
+    return re.sub(r"[^0-9a-z가-힣]", "", str(text or "").lower())
+
+
+def _substantive_text(text):
+    """채우기 문구를 뺀 실질 텍스트 (길이 판정 기준)."""
+    out = _normalized_text(text)
+    changed = True
+    while changed:
+        changed = False
+        for phrase in _FILLER_PHRASES:
+            if phrase in out:
+                out = out.replace(phrase, "")
+                changed = True
+    return out
+
+
+def _is_filler_text(text):
+    norm = _normalized_text(text)
+    if not norm:
+        return True
+    remainder = _substantive_text(text)
+    # 채우기 문구를 빼면 남는 것이 거의 없으면 이유가 없는 선언이다.
+    # ("해당 없음 — 읽기 전용 조회라 실패 상태가 없다"는 나머지가 길어 통과)
+    if len(remainder) < len(norm) and (
+            len(remainder) <= 2
+            or (len(remainder) < 6 and len(remainder) < len(norm) * 0.3)):
+        return True
+    if len(norm) >= 6:
+        # 같은 단위 반복으로 길이만 채운 경우 (목적목적목적, aaaaaa 등)
+        for period in range(1, len(norm) // 2 + 1):
+            unit = norm[:period]
+            if (unit * (len(norm) // period + 1))[:len(norm)] == norm:
+                return True
+        # 가나다…/1234…/qwerty… 순서 나열
+        for seq in _FILLER_SEQUENCES:
+            if norm in seq:
+                return True
+            for i in range(len(seq) - 7):
+                if seq[i:i + 8] in norm and 8 >= len(norm) * 0.7:
+                    return True
+        if len(norm) >= 8 and len(set(norm)) <= 2:
+            return True
+    return False
+
+
+def _weak_text_severity(text):
+    """목적·근거·이유 문구의 약함 판정: 'P1'|'P2'|None.
+
+    빈 값은 누락 검사가 따로 맡으므로 None이다. 채우기 문구이거나
+    실질 5자 미만이면 P1, 실질 5~9자면 짧다는 P2 경고만 낸다
+    ("문의 비용 절감"·"흐름이 단순하다" 같은 짧은 정상 문구를
+    차단하지 않기 위해서다).
+    """
+    if not str(text or "").strip():
+        return None
+    if _is_filler_text(text):
+        return "P1"
+    substantive = len(_substantive_text(text))
+    if substantive < 5:
+        return "P1"
+    if substantive < 10:
+        return "P2"
+    return None
+
+
+def _planning_signals(req):
+    """kind 누락 REQ가 기획으로 보이는 신호 목록.
+
+    기획 전용 필드(purpose·journey·approver·REQ 수준 success_metrics)가
+    있거나 제목이 정책·기획이면, kind를 빼서 기획 검사를 피한 것으로
+    보고 더 엄격한 기획 검사를 적용한다. 명시적 development 선언이
+    있으면 이 신호는 쓰지 않는다.
+    """
+    signals = []
+    for field in ("purpose", "why", "journey", "approver",
+                  "success_metrics", "success_metric", "kpi"):
+        if _field_text(req, (field,)):
+            signals.append(field)
+    title = str(req.get("title") or "").lower()
+    for keyword in ("정책", "기획", "성공 지표", "kpi"):
+        if keyword in title:
+            signals.append(f"제목 '{keyword}'")
+    return signals
+
+
+# 무의미한 수치 지표: 품질 비율의 자명한 임계만 본다. 전환율·클릭률처럼
+# 낮은 값이 실제 사업 목표일 수 있는 비율은 건드리지 않는다.
+_POSITIVE_RATE_WORDS = ("성공률", "정확도", "완료율", "가용성", "통과율",
+                        "적중률", "정밀도", "재현율", "정상 처리율",
+                        "처리 성공", "응답 성공", "커버리지")
+_NEGATIVE_RATE_WORDS = ("오류율", "실패율", "누락률", "장애율", "에러율",
+                        "불량률", "이탈률", "문의율", "반품률", "취소율")
+_GROWTH_WORDS = ("성장률", "증가율", "상승률", "growth")
+
+
+def _trivial_metric_severity(text, baseline=None):
+    """자명하거나 기준선보다 훨씬 나쁜 % 임계 지표 판정: 'P1'|'P2'|None."""
+    text = str(text or "")
+    baseline_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:%|퍼센트)",
+                               str(baseline or ""))
+    baseline_value = float(baseline_match.group(1)) \
+        if baseline_match else None
+    severity = None
+
+    def consider(candidate):
+        nonlocal severity
+        if candidate == "P1" or (candidate and severity is None):
+            severity = candidate
+
+    thresholds = []
+    # 지표명은 임계 앞("성공률 1% 이상")에도 뒤("1% 이상의 성공률")에도
+    # 올 수 있어 양쪽 문맥을 함께 본다.
+    for m in re.finditer(
+            r"(\d+(?:\.\d+)?)\s*(?:%|퍼센트)\s*(이상|초과|이하|미만)", text):
+        thresholds.append((float(m.group(1)), m.group(2),
+                           text[max(0, m.start() - 24):m.start()]
+                           + text[m.end():m.end() + 16]))
+    for m in re.finditer(r"(최소|최대)\s*(\d+(?:\.\d+)?)\s*(?:%|퍼센트)",
+                         text):
+        thresholds.append((float(m.group(2)),
+                           "이상" if m.group(1) == "최소" else "이하",
+                           text[max(0, m.start() - 24):m.start()]
+                           + text[m.end():m.end() + 16]))
+    for value, direction, context in thresholds:
+        if any(w in context.lower() for w in _GROWTH_WORDS):
+            continue  # 성장률 150% 이상 같은 값은 자명/불가능이 아니다
+        positive = any(w in context for w in _POSITIVE_RATE_WORDS)
+        negative = any(w in context for w in _NEGATIVE_RATE_WORDS)
+        if direction in ("이상", "초과"):
+            if value == 0 or value > 100:
+                consider("P1")  # 자명하거나 비율로 불가능한 임계
+            elif positive and value <= 10:
+                consider("P1")  # 성공률 1% 이상 수준
+            elif positive and value <= 50 and "커버리지" not in context:
+                consider("P2")
+            if baseline_value is not None and value < baseline_value:
+                if value <= baseline_value - 20 \
+                        or value <= baseline_value * 0.5:
+                    consider("P1")
+                else:
+                    consider("P2")
+        else:
+            if value >= 100:
+                consider("P1")
+            elif negative and value >= 90:
+                consider("P1")  # 오류율 99% 이하 수준
+            elif negative and value >= 50:
+                consider("P2")
+            if baseline_value is not None and value > baseline_value:
+                if value >= baseline_value + 20 or (
+                        value >= baseline_value * 2
+                        and value - baseline_value >= 5):
+                    consider("P1")
+                else:
+                    consider("P2")
+    return severity
 
 
 def _open_questions(value):
@@ -439,15 +624,17 @@ def _ac_bdd_findings(seed, req_by_id, kind_by_id):
                     "이 수용 기준이 검증하는 정책·지표·예외 ID"
                     "(POL-/MET-/EXC-)를 verifies에 적으세요", req_id)
 
-        if kind_by_id.get(req_id) != "development":
-            continue
+        # 판정 기록이 있으면 종류와 무관하게 근거·해당 없음 이유의
+        # 실질을 검사한다 (kind를 빼거나 기획으로 바꿔 채우기 문구를
+        # 숨기는 우회 방지). 판정 누락·범주 커버리지는 개발 REQ만 본다.
         decision = schema.bdd_decision(req)
         req_simple = simple_path or str(
             req.get("planning_path") or "").strip().lower() in (
                 "simple", "간이", "light")
         signals = schema.bdd_signals(req)
         if decision is None:
-            if signals and not req_simple:
+            if kind_by_id.get(req_id) == "development" \
+                    and signals and not req_simple:
                 _finding(
                     findings, "P1", "bdd-decision-missing",
                     f"{req_id} BDD 신호({', '.join(signals[:3])})가 있는데 "
@@ -473,12 +660,36 @@ def _ac_bdd_findings(seed, req_by_id, kind_by_id):
                 "(bdd.rationale)가 없습니다",
                 "틀리면 비싼 지점이 어디인지 한 줄 근거로 적으세요. "
                 "근거 없는 판정은 Grill Me 반박 대상입니다", req_id)
-        if decision["decision"] != "required":
+        else:
+            weak = _weak_text_severity(decision["rationale"])
+            if weak:
+                _finding(
+                    findings, weak, "bdd-rationale-weak",
+                    f"{req_id} BDD 판정({decision['decision']}) 근거가 "
+                    f"채우기 문구이거나 너무 짧습니다: "
+                    f"{decision['rationale']!r}",
+                    "틀리면 비싼 지점이 어디인지 실질 근거로 적으세요. "
+                    "반복·순서 나열·'해당 없음' 반복은 근거로 세지 "
+                    "않습니다", req_id)
+        # 해당 없음 이유가 채우기 문구면 범주를 덮은 것으로 세지 않는다.
+        na = {}
+        for category, reason in decision["not_applicable"].items():
+            weak = _weak_text_severity(reason)
+            if weak:
+                _finding(
+                    findings, weak, "bdd-not-applicable-reason-weak",
+                    f"{req_id} BDD {category} 범주 해당 없음 이유가 "
+                    f"채우기 문구이거나 너무 짧습니다: {reason!r}",
+                    "그 범주가 왜 해당 없는지 실질 이유를 적으세요 "
+                    "(예: '상태 전이가 없는 읽기 전용이다')", req_id)
+            if reason and weak != "P1":
+                na[category] = reason
+        if kind_by_id.get(req_id) != "development" \
+                or decision["decision"] != "required":
             continue
         covered = {ac["scenario_type"] for ac in acs
                    if ac.get("format") == "scenario"
                    and ac.get("scenario_type")}
-        na = decision["not_applicable"]
         missing = [c for c in schema.REQUIRED_CATEGORIES
                    if c not in covered and not na.get(c)]
         if missing:
@@ -656,6 +867,17 @@ def _perspective_decision_findings(seed, req_by_id, force_audit=False):
                 "검토하지 않은 것과 해당 없는 것을 구분할 이유를 "
                 "적으세요 (예: '기존 디자인 시스템 재사용, 신규 흐름 "
                 "없음')")
+        elif item["status"] == "not_applicable":
+            weak = _weak_text_severity(item["reason"])
+            if weak:
+                _finding(
+                    findings, weak, "perspective-review-reason-weak",
+                    f"{label} 관점 not_applicable 이유가 채우기 "
+                    f"문구이거나 너무 짧습니다: {item['reason']!r}",
+                    "검토하지 않은 것과 해당 없는 것을 구분할 실질 "
+                    "이유를 적으세요 (예: 'API 전용 변경이라 신규 화면 "
+                    "흐름이 없다'). '해당 없음' 반복은 이유로 세지 "
+                    "않습니다")
         dangling = [r for r in item["requirements"]
                     if r not in req_by_id]
         if dangling:
@@ -674,10 +896,14 @@ def _perspective_decision_findings(seed, req_by_id, force_audit=False):
     for perspective, keywords in sorted(signal_map.items()):
         if perspective not in recorded:
             label = schema.PERSPECTIVE_LABELS[perspective]
+            ux_note = ("화면 있는 형태·화면 신호가 있으면 UX 인터뷰"
+                       "(디자인 담당 관점 대표 질문 묶음)를 진행하세요. "
+                       if perspective == "design" else "")
             _finding(
                 findings, "P1", "perspective-review-missing",
                 f"{label} 관점 신호({', '.join(keywords[:3])})가 있는데 "
                 "perspective_reviews 기록이 없습니다",
+                ux_note +
                 f"{label} 관점 대표 질문 1~2개를 선권고로 묻고 "
                 f"perspective_reviews에 {{perspective: {perspective}, "
                 "status: reviewed|not_applicable, reason, "
@@ -713,6 +939,14 @@ def _perspective_decision_findings(seed, req_by_id, force_audit=False):
                 "충돌 결정은 선택지(options)·결정(decision)·"
                 "근거(rationale)·결정권자(decided_by)를 함께 남기고, "
                 "진 쪽 의견은 dissent에 기록하세요")
+        elif _weak_text_severity(item.get("rationale")):
+            _finding(
+                findings, _weak_text_severity(item.get("rationale")),
+                "decision-rationale-weak",
+                f"{item['id']} 결정 근거(rationale)가 채우기 문구이거나 "
+                f"너무 짧습니다: {item.get('rationale')!r}",
+                "왜 이 결정을 했는지 실질 근거로 적으세요. 길이만 채운 "
+                "rationale(반복·순서 나열)은 근거로 세지 않습니다")
         for d in item["dissent"]:
             if (d["perspective_raw"] is not None
                     and d["perspective"] is None) or not d["note"]:
@@ -841,9 +1075,11 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                          "(owner/due/milestone 중 빠진 항목)",
                          "담당·기한·마일스톤을 확정해 기록하세요", rid)
 
-    # 기획/개발 구분과 연결 누락 검사. 구분 필드가 없는 기존 REQ는
-    # 개발 요구사항으로 취급하며, 기획 REQ가 하나도 없으면 연결 경고를
-    # 만들지 않아 기존 파일에 소음을 추가하지 않는다.
+    # 기획/개발 구분과 연결 누락 검사. 구분 필드가 없고 기획 신호도
+    # 없는 기존 REQ는 개발 요구사항으로 취급해 소음을 만들지 않는다.
+    # 단 기획 신호(purpose·journey·approver·REQ 수준 지표·정책 제목)가
+    # 있는데 kind가 없으면 더 엄격한 기획 검사를 적용하고 P1로 막는다
+    # — kind를 빼서 기획 검사를 통째로 피하는 우회 방지.
     valid_reqs = [r for r in reqs if isinstance(r, dict)
                   and r.get("id") and r.get("title")]
     req_by_id = {}
@@ -853,6 +1089,20 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
         if req_id not in req_by_id:
             req_by_id[req_id] = req
             kind, raw_kind = _requirement_kind(req)
+            if raw_kind is None or str(raw_kind).strip() == "":
+                signals = _planning_signals(req)
+                if signals:
+                    kind = "planning"
+                    _finding(
+                        findings, "P1", "requirement-kind-missing",
+                        f"{req_id} requirement_kind가 없는데 기획 "
+                        f"신호({', '.join(signals[:3])})가 있어 기획 "
+                        "요구사항으로 검사합니다",
+                        "기획 요구사항이면 requirement_kind: planning을 "
+                        "명시하고 목적·성공 지표·제외 범위를 확정하세요. "
+                        "개발 요구사항이면 development로 명시하세요. "
+                        "kind를 빼서 기획 검사를 피할 수 없습니다",
+                        req_id)
             kind_by_id[req_id] = kind
             if kind is None:
                 _finding(
@@ -860,7 +1110,8 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                     f"{req_id} requirement_kind 값이 올바르지 않습니다: "
                     f"{raw_kind!r}",
                     "기획 요구사항은 planning, 개발 요구사항은 development로 "
-                    "적으세요. 필드가 없으면 development로 취급합니다",
+                    "적으세요. 필드가 없고 기획 신호도 없으면 "
+                    "development로 취급합니다",
                     req_id)
     planning_ids = {rid for rid, kind in kind_by_id.items()
                     if kind == "planning"}
@@ -957,13 +1208,23 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                 "적어 기록하세요", req_id)
         # 기획 명확성 게이트(v0.9.8): 목적·성공 지표·제외 범위가
         # 필수 필드다. 없으면 기획 REQ로 확정하지 않는다.
-        if not _field_text(req, ("purpose", "why", "rationale")):
+        purpose_text = _field_text(req, ("purpose", "why", "rationale"))
+        if not purpose_text:
             _finding(
                 findings, "P1", "planning-purpose-missing",
                 f"{req_id} 기획 REQ에 목적(purpose, 왜 만드는지)이 없습니다",
                 "목적을 한 문장으로 확정해 purpose에 기록하세요. "
                 "답이 없으면 가정으로 넘기지 말고 대표 질문으로 되물으세요",
                 req_id)
+        elif _weak_text_severity(purpose_text):
+            _finding(
+                findings, _weak_text_severity(purpose_text),
+                "planning-purpose-weak",
+                f"{req_id} 기획 REQ 목적이 채우기 문구이거나 너무 "
+                f"짧습니다: {purpose_text!r}",
+                "누구의 어떤 비용·문제를 줄이는지 한 문장으로 "
+                "확정하세요. 한 글자·반복·순서 나열·'추후 작성'은 "
+                "목적으로 세지 않습니다", req_id)
         if not _field_text(req, ("success_metrics", "success_metric",
                                  "kpi")):
             _finding(
@@ -981,11 +1242,26 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                 "숫자·비율·기한·판정 조건처럼 측정 가능한 지표로 "
                 "바꾸세요 (예: '문의율 월 10% 이하'). '만족도 향상' "
                 "같은 방향 표현만으로는 확정하지 않습니다", req_id)
-        # 목표 관찰 가능성: 기준선·측정 계획이 없으면 개선 폭과
-        # 달성 여부를 판정할 수 없다. 선택 필드라 P2 경고만 한다.
+        # 무의미한 수치 지표: 성공률 1% 이상처럼 자명한 임계나
+        # 기준선보다 훨씬 나쁜 목표는 측정 가능해도 성공 판정이 아니다.
         metric_items = schema.normalize_id_items(
             req.get("success_metrics") or req.get("success_metric")
             or req.get("kpi"), "MET", req_id)
+        for item in metric_items:
+            trivial = _trivial_metric_severity(
+                item.get("text"), item.get("baseline"))
+            if trivial:
+                _finding(
+                    findings, trivial, "planning-success-metrics-trivial",
+                    f"{req_id} 기획 REQ 성공 지표 임계가 자명하거나 "
+                    f"기준선보다 훨씬 나쁩니다: {item.get('text')!r}"
+                    + (f" (baseline: {item.get('baseline')!r})"
+                       if item.get("baseline") else ""),
+                    "실패해도 통과하는 임계(성공률 1% 이상, 오류율 "
+                    "99% 이하 등)가 아니라 현재 기준선에서 개선을 "
+                    "판정할 수 있는 수치로 바꾸세요", req_id)
+        # 목표 관찰 가능성: 기준선·측정 계획이 없으면 개선 폭과
+        # 달성 여부를 판정할 수 없다. 선택 필드라 P2 경고만 한다.
         if metric_items:
             if any(not i.get("baseline") for i in metric_items):
                 _finding(
@@ -1037,6 +1313,62 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                 "기획 항목마다 개발 REQ 후보를 제안해 승인받아 등록하고, "
                 "개발 REQ의 source_requirements에 이 ID를 연결하세요",
                 req_id)
+
+    # 최상위 성공 지표도 같은 자명 임계 검사를 받는다.
+    for item in schema.normalize_id_items(
+            seed.get("success_metrics"), "MET", "REQ-000"):
+        trivial = _trivial_metric_severity(
+            item.get("text"), item.get("baseline"))
+        if trivial:
+            _finding(
+                findings, trivial, "planning-success-metrics-trivial",
+                f"최상위 성공 지표 임계가 자명하거나 기준선보다 훨씬 "
+                f"나쁩니다: {item.get('text')!r}"
+                + (f" (baseline: {item.get('baseline')!r})"
+                   if item.get("baseline") else ""),
+                "실패해도 통과하는 임계가 아니라 기준선에서 개선을 "
+                "판정할 수 있는 수치로 바꾸세요")
+    # priority_rationale 채우기 문구는 근거로 세지 않는다 (길이만으로는
+    # 짧은 정상 근거와 구분하지 않으므로 채우기 탐지만 P1로 본다).
+    for req_id in sorted(req_by_id):
+        rationale = req_by_id[req_id].get("priority_rationale")
+        if rationale and _is_filler_text(rationale):
+            _finding(
+                findings, "P1", "priority-rationale-weak",
+                f"{req_id} priority_rationale가 채우기 문구입니다: "
+                f"{rationale!r}",
+                "우선순위를 정한 실질 근거를 적으세요", req_id)
+    # clarity 자기 채점 대조: 전 차원 만점(≥0.99)은 실질 결정 근거와
+    # 본문이 있을 때만 인정한다. 점수 자체의 진실은 판정하지 못하므로
+    # 만점+채우기 rationale 조합만 P1로 막는다.
+    interview = seed.get("interview") \
+        if isinstance(seed.get("interview"), dict) else {}
+    clarity = interview.get("clarity") \
+        if isinstance(interview.get("clarity"), dict) else {}
+    clarity_values = [v for v in clarity.values()
+                      if isinstance(v, (int, float))
+                      and not isinstance(v, bool)]
+    if len(clarity_values) >= 2 \
+            and all(v >= 0.99 for v in clarity_values):
+        rationales = [d.get("rationale") for d in
+                      schema.normalize_decisions(seed.get("decisions"))]
+        direction_rationale = schema.normalize_product_direction(
+            seed.get("product_direction")).get("rationale")
+        if direction_rationale:
+            rationales.append(direction_rationale)
+        has_evidence = any(
+            r and not _is_filler_text(r)
+            and len(_substantive_text(r)) >= 20 for r in rationales)
+        problem_weak = len(_substantive_text(seed.get("problem"))) < 10
+        if not has_evidence or problem_weak or not req_by_id:
+            _finding(
+                findings, "P1", "clarity-self-score-unsubstantiated",
+                "interview.clarity가 전 차원 만점(≥0.99)인데 이를 "
+                "뒷받침할 실질 결정 근거·본문이 없습니다",
+                "clarity는 자기 채점입니다. 만점으로 두려면 결정 "
+                "근거(rationale)를 실질 문장으로 남기고 문제·요구사항 "
+                "본문을 확정하세요. 길이만 채운 rationale은 근거로 "
+                "세지 않습니다")
 
     findings += _ac_bdd_findings(seed, req_by_id, kind_by_id)
     findings += _perspective_decision_findings(
@@ -1196,6 +1528,13 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
     # 경고만 한다 — 이미 정해진 프로젝트는 기록만 하면 된다.
     direction = schema.normalize_product_direction(
         seed.get("product_direction"))
+    if direction.get("rationale") and _weak_text_severity(
+            direction["rationale"]):
+        _finding(findings, "P2", "product-direction-rationale-weak",
+                 "제품 방향 근거(rationale)가 채우기 문구이거나 너무 "
+                 f"짧습니다: {direction['rationale']!r}",
+                 "형태·구조를 고른 실질 이유를 적으세요 "
+                 "(예: '단일 팀, 화면 중심이라 모듈러 모놀리식으로 시작')")
     if not direction["form"] or not direction["architecture"]:
         _finding(findings, "P2", "product-direction-missing",
                  "제품 방향(product_direction 형태·구조)이 비어 있습니다",

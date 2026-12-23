@@ -54,6 +54,8 @@ implementation:
   mode: interactive      # 기본값(선권고, 미확정) — 스펙 확정 게이트에서 TDD와 함께 선택. interactive | ralph (랄프는 토큰 소모가 훨씬 크다)
   mode_confirmed: false  # 선택 확정 시 true. 기존 seed에 mode만 있으면 확정으로 간주
   ralph_report_interval: 0  # 랄프 보고 주기 (--report-every 값: 0=종료·중단 시에만, 1=매 반복, N=N회마다)
+  # ralph_max_iterations: 5  # 비용 상한(반복 횟수). CLI 값이 커도 이 상한까지만 실행. 초보자 프리셋은 5 이하 필수
+  # ralph_max_attempts: 2  # 비용 상한(항목당 시도). 초보자 프리셋은 2 이하 필수
   cross_review: codex  # 기본값(선권고, 미확정) — 게이트에서 선택. codex | off
   cross_review_confirmed: false
   orchestration: sequential  # 기본값(선권고, 미확정) — 게이트에서 선택. sequential | external | off (병렬·외부 연동은 토큰 소모가 크다)
@@ -71,8 +73,12 @@ team:
   managed_settings: false   # true면 .harness/managed-settings.json + 배포 안내 README 생성
 
 cost:
-  model_policy: tiered   # tiered | single
-  max_turns: 50
+  model_policy: inherit   # inherit(선권고: 현재 사용자가 쓰는 모델 상속) | tiered(티어 구분) | single(구버전 표기, 현재 모델 하나로 상속)
+  verification_model_tier: inherit   # inherit | standard | deep. reviewer와 verification: true 역할만 상향
+  # model_upgrade_approval: {approved: true, scope: verification, approver: "팀장", approved_at: "2026-12-21", reason: "낮은 현재 모델의 검증 품질 보완 승인"}
+  # 상위 모델 사용은 위 승인 기록이 있을 때만 적용한다. 승인 없으면 tiered/검증 상향은 model: inherit로 되돌아간다.
+  max_turns: 50  # 초보자 프리셋은 30 이하 필수
+  # require_cost_confirmation: true  # 랄프 실행 전 --confirm-cost 확인 강제. 초보자 프리셋은 true 필수
   context_policy: compact-at-milestone
 
 mcp:
@@ -98,7 +104,7 @@ pm:                      # 요구사항 PM (선택). 섹션 자체가 없으면 
   overdue_warn_days: 3   # 기한 임박 표시 기준 일수 (0~365)
   nag_on_start: summary  # off|summary(선권고)|detail — 세션 시작 잔소리. 구버전 seed에 없으면 summary
 
-agents: []               # 전문가 에이전트 [{name, role, model_tier}] — Claude: .claude/agents 파일(model_tier fast=haiku|standard=sonnet|deep=opus), Codex: AGENTS.md 역할 기술만
+agents: []               # 전문가 에이전트 [{name, role, model_tier, verification}] — 기본 model: inherit(현재 모델 상속). tiered/검증 상향은 승인 기록 있을 때만 fast=haiku|standard=sonnet|deep=opus, Codex: AGENTS.md 역할 기술만
 skills: []               # 생성할 프로젝트 스킬 [{name, purpose}]
 
 interview:
@@ -228,7 +234,7 @@ interview:
 - `interview.approval_evidence`는 `{type: git-commit|pr|codeowners, ref}` 맵이다.
   ref는 비어 있지 않고 공백이 없어야 하며 URL이면 https만 허용한다.
   `pm.mode: full`에서도 필수이며, 그 외 구성에서는 없으면 WARN이다.
-  검사는 참조 형식만 본다 — 실제 존재와 승인 여부는 사람이 대조한다.
+  검사는 참조 형식에 더해 오프라인 실존 확인(git 커밋·CODEOWNERS 파일)을 한다 — PR 실존과 승인 여부는 사람이 대조한다.
 - `mcp.registry`는 사내 미러 https URL이다. http, 자격증명(user:pass@),
   쿼리/프래그먼트, 공백이 있으면 거부한다. 지정하면 npx MCP 설정
   (.mcp.json/config.toml)에 `--registry=<url>`이 반영되고 policy.json에
@@ -306,11 +312,11 @@ seed 결정이 어떤 파일로 반영되는지 한눈에 보는 표다. 표에 
 | `verification.review_lenses` | reviewer 에이전트의 검토 렌즈 |
 | `verification.tdd: recommended`/`required` | CLAUDE.md/AGENTS.md 가드레일·검증 절 + `.claude/rules/guardrails.md` TDD 문구, reviewer TDD 점검 항목 (required면 증거 없을 때 FAIL 지시), 랄프 프롬프트 단계 |
 | `presets` | Claude: `.claude/rules/` 프리셋 규칙 (`paths:` 스코프). Codex: AGENTS.md 프리셋 규칙 절. AKS/VM이면 정책 체커 복사본 |
-| `agents[]` (`model_tier`: fast=haiku/standard=sonnet/deep=opus) | Claude: `.claude/agents/<name>.md` (description에 "Use when ..."). Codex: AGENTS.md 에이전트 역할 절 (파일 형식 미확인이라 생성 안 함) |
+| `cost.model_policy`/`verification_model_tier`/`model_upgrade_approval`, `agents[]` | Claude: `.claude/agents/<name>.md`와 reviewer에 기본 `model: inherit`(현재 사용자가 쓰는 모델 상속). tiered 구분과 reviewer·`verification: true` 역할의 standard/deep 상향은 `model_upgrade_approval` 명시 승인이 있을 때만 fast=haiku/standard=sonnet/deep=opus로 반영하고, 승인 없으면 inherit로 되돌린다. Codex: AGENTS.md에 현재 모델 사용과 승인 규칙을 기술한다 |
 | `skills[]` | Claude: `.claude/skills/<name>/SKILL.md`, Codex: `.agents/skills/<name>/SKILL.md` (같은 내용, description에 "Use when ...") |
 | `mcp.allowlist` (비어 있지 않을 때만) | Claude: `.mcp.json` additive 병합. Codex: `.codex/config.toml` `[mcp_servers.<name>]` command/args (url 방식은 변환 안 하고 주석) |
 | `mcp.registry` | 양쪽 npx MCP args에 `--registry=<url>` 반영 + `.harness/policy.json`의 mcp.registry 기록 (doctor 대조) |
-| `interview.approval_evidence` | `.harness/policy.json` 기록 + auto-merge/full/고위험 게이트 (형식만 검사, 실재는 사람 대조) |
+| `interview.approval_evidence` | `.harness/policy.json` 기록 + auto-merge/full/고위험 게이트 (형식+오프라인 실존 검사, PR·승인 여부는 사람 대조) |
 | `traceability.enabled: true` | `traceability.yaml`, `docs/adr/` |
 | `topology.kind: multi-repo-msa` | 서비스별 override — Claude: `CLAUDE.md` + `.claude/settings.json`, Codex: `AGENTS.md` |
 | `team.managed_settings: true` 또는 `team.sharing: managed` | `.harness/managed-settings.json` + `.harness/managed-settings.README.md` (Claude 전용, 배포는 수동. codex만이면 경고 후 미생성) |
@@ -334,3 +340,22 @@ seed 결정이 어떤 파일로 반영되는지 한눈에 보는 표다. 표에 
 - `source_requirements`: 개발 REQ의 근거 기획 REQ ID 목록.
   예: `source_requirements: ["REQ-001"]`. `derived_from`에도 같은 ID를
   기록해 그래프와 문서에서 추적한다.
+- `interview.mode`: `easy`(쉬운 모드, 기본 권고) | `expert`(전문가 모드).
+  인터뷰 시작 때 선택해 기록하고 다음 세션에도 유지한다. 중간에
+  "전문가 모드로 바꿔줘"/"쉬운 모드로 바꿔줘"라고 말하면 그 시점부터
+  질문 방식이 바뀌고 기록이 갱신돼 다음 세션에도 유지된다. 전환
+  안내는 단계가 바뀔 때마다 한 줄로 안내하고 매 질문마다는 아니며,
+  실제로 전환하면 한 번 확인한다. 한글 표기(쉬운/전문가)는 읽을 때만 인정하고 기록은
+  easy/expert로 한다. 없으면 쉬운 모드로 본다. 모드는 질문 언어·묶음
+  방식만 바꾸고 판정 기준·필수 결정 항목은 바꾸지 않는다. policy.json에
+  `interview_mode`로 기록된다.
+- `interview.preset`: `none`(기본) | `beginner`(초보자 프리셋).
+  beginner면 쉬운 모드, gated, 샌드박스 켜기·autoAllow 끄기, 네트워크
+  ask/deny, deny 비우지 않기, PR none/draft, PM none/basic, 모델 상속,
+  `cost.max_turns` 30 이하, `cost.require_cost_confirmation: true`,
+  `implementation.ralph_max_iterations` 5 이하,
+  `ralph_max_attempts` 2 이하, 오케스트레이션 sequential/off를
+  validate/render가 강제한다(위반 시 거부). policy.json에
+  `interview_preset`로, interview-state에 `preset`으로 기록된다.
+  프리셋은 질문 축소와 안전 상한일 뿐 게이트 기준·권한 승인·위험
+  수용 기록을 낮추거나 대신하지 않는다.

@@ -20,6 +20,7 @@ sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from _pyversion import ensure_python_version  # noqa: E402
 ensure_python_version()
 import tempfile
+from pathlib import Path
 
 SITECUSTOMIZE = r'''
 import atexit, json, os, sys
@@ -95,8 +96,7 @@ def main(argv=None):
             if not name.endswith(".json"):
                 continue
             try:
-                data = json.load(open(os.path.join(cover_dir, name),
-                                      encoding="utf-8"))
+                data = json.loads(Path(os.path.join(cover_dir, name)).read_text(encoding="utf-8"))
             except Exception:
                 continue
             for filename, per_line in data.items():

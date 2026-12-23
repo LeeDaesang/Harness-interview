@@ -1,14 +1,37 @@
 # harness-interview — 인터뷰로 하네스를 구성하는 메타 스킬
 
-버전 **0.10.0 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
+버전 **0.11.0 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
 
 "하네스 구성해줘" 한 줄로 추측해서 만들지 않습니다.
-**우로보로스식 인터뷰**(혼합 모드: 게이트 차원은 한 질문씩, 독립 차원은 frontier 라운드; 가장 약한 차원 공략, 선권고 후 승인/수정/기각,
+**심층 인터뷰**(질문 방식; 기획 범위를 고르는 간이/심층(전체 기획) 인터뷰와는 다름 — 게이트 차원은 한 질문씩, 독립 차원은 frontier 라운드; 가장 약한 차원 공략, 선권고 후 승인/수정/기각,
 모호성 점수 게이트)로
 어떤 하네스가 필요한지 먼저 확정하고, 결정을 `harness-seed.yaml`에 결정화한 뒤,
 승인 게이트를 거쳐 프로젝트 하네스를 결정적으로 생성합니다.
 
 방법론 관계: SDD(설계·스펙 먼저)가 뼈대이고, TDD는 모드 선택, ATDD는 수용 기준, BDD는 선택, DDD는 경계·계약 수준이며, FDD는 REQ 단위와 겹쳐 별도 절차가 없습니다. Interview Me에서 정하는 수용 기준이 곧 합격 기준(ATDD)이고, Grill Me·`req_check`·리뷰가 그 기준으로 판정합니다. v0.10.0부터 수용 기준은 구조화 AC 목록(id·format·scenario_type·Given-When-Then 또는 체크리스트·verifies·verification)이 기본형이고, 정책(POL-)·지표(MET-)·예외(EXC-)·테스트(TEST-) ID로 연결해 req_check가 끊긴 참조를 검사합니다. BDD는 REQ별 판정입니다: 권한·상태 전이·업무 규칙·사용자 흐름 신호가 있는 개발 REQ만 bdd 판정(required/recommended/not_applicable)+한 줄 근거를 기록하고, required면 정상·예외·권한·경계·상태 범주마다 시나리오 또는 해당 없음+이유가 있어야 합니다(누락 P1). 신호 없는 REQ와 간이 기획 경로는 무기록이 기본값입니다. 실행 가능한 BDD 도구는 선택적으로 붙일 수 있으나 강제하지 않으며 기본 설치도 하지 않습니다. 구형 문자열 acceptance는 읽을 때 구조화 AC로 정규화해 호환을 유지하되 마이그레이션 안내(P2)가 뜹니다.
+
+## 누가 쓸 수 있나 — 전제 수준
+
+이 도구는 **Claude Code/Codex 기본 사용이 가능하고, git·터미널 명령 복붙이
+가능한 사람**을 전제로 합니다. 즉 "개발은 알지만 하네스 설계는 처음인 사람"용입니다.
+
+- **개발을 전혀 모르면** 아직 단독 사용을 보장하지 않습니다. 초보자
+  프리셋(`interview.preset: beginner`)이 안전 기본값 고정, 기획 중심
+  질문 축소, 비용 상한 강제, 경고 자동 수정 범위 안내를 더해 막히는
+  지점을 줄이지만, 설치·로그인·권한 승인과 실제 초보자 실측은 남아
+  있습니다. 실측 전에는 "초보자 단독 사용 가능"이라고 말하지 않습니다. 쉬운 모드는 질문의 말만 쉽게 바꾸는 층이며, 프리셋이 안전 기본값과 상한을 더합니다.
+- Claude Code/Codex를 켜서 대화로 파일 수정을 시켜본 적만 있다면 인터뷰까지는
+  가능하지만, 승인과 경고 판단에서 도움이 필요합니다.
+- 쉬운 모드에서는 판단을 돕기 위해 승인 시 diff 대신 쉬운 말 요약, 말로 하는
+  되돌리기 안내, 경고의 쉬운 말 번역과 다음 행동, 토큰 비용 감각(상대적 크기)을
+  함께 보여 줍니다. 핵심 질문은 쉬운 질문 문안을 그대로 쓰고 용어표는
+  SKILL.md가 원본입니다. 추천안 승인은 요약을 보고 명시 승인한 경우에만
+  확정으로 인정하며, 침묵·"모르겠어요"만으로는 인정하지 않습니다.
+  단 판정 기준과 게이트 엄격함은 모드와 무관하게 동일합니다.
+- **초보자 프리셋**: 쉬운 모드+안전 기본값(gated·샌드박스·네트워크 ask·
+  PR draft까지·모델 상속)+비용 상한(랄프 반복 최대 5회·시도 최대 2회·
+  실행 전 `--confirm-cost` 확인)을 코드가 강제합니다. 안전값을 벗어난
+  seed는 렌더가 거부됩니다. 게이트 하향·권한 승인 자동화는 하지 않습니다.
 
 ## 최소 경로와 확장 경로
 
@@ -22,7 +45,7 @@
 
 ## 기능 요약
 
-- **인터뷰 엔진**: 혼합 모드(게이트 차원 한 질문씩 + 독립 차원 frontier 라운드), 가장 약한 차원 공략, 백지 질문 대신
+- **인터뷰 엔진**: 심층 인터뷰 방식(게이트 차원 한 질문씩 + 독립 차원 frontier 라운드), 가장 약한 차원 공략, 백지 질문 대신
   근거 있는 권고안을 먼저 제시하고 승인/수정/기각받는 선권고 방식, 모호성 게이트
   (Ambiguity ≤ 0.20, 권한·검증 차원 최소 점수) 통과 전 생성 금지.
   `validate_seed.py`/`render_harness.py`가 clarity로 ambiguity를 재계산하고,
@@ -81,8 +104,10 @@
   (판정은 마지막 줄 "교차 리뷰 판정: P0/P1 있음/없음" 표기가
   기준이라 "P0/P1 지적 없음" 출력이 오탐으로 막히지 않습니다).
   수정-재리뷰 최대 2라운드는 랄프 자동 루프가 아니라 메인 세션
-  절차입니다. codex가 없으면 경고 후 사람 확인 단계로 넘어가고
-  PR 요약에 교차 리뷰 미수행을 표시합니다. 확정 판정은 게이트와
+  절차입니다. 확정된 교차 리뷰를 수행하지 못하면(CLI 없음·실행
+  실패·타임아웃·빈 출력·판정 줄 없음) 랄프는 완료로 선언하지 않고 후단 단계를 pending으로
+  남긴 채 비정상 종료해 재실행 때 재시도하며, 메인 세션에서는 사람
+  확인 후 PR 요약에 교차 리뷰 미수행을 표시합니다. 단 시작 SHA가 없어 fallback(`codex review --uncommitted`)으로 돌면 판정 줄 형식은 요구하지 않고 P0/P1 토큰 검사만 하며, 비고에 fallback으로 구분해 기록한다. 빈 출력과 인코딩 깨짐(NUL·UTF-16·대체 문자 과다)은 fallback에서도 pending이다. 확정 판정은 게이트와
   랄프가 같은 기준을 쓰며, done 저장 뒤 교차 리뷰·커밋·PR이
   실패하면 `ralph_post_steps`에 pending으로 남아 재실행 때 구현을
   다시 하지 않고 후단 단계부터 재시도합니다. blocked 등 미완료
@@ -191,10 +216,10 @@
   ```
   (스킬) frontier 라운드 — 전제가 확정된 독립 차원 3개입니다.
   Q1. [team] 권고: 프로젝트 공유 — 이유는 팀 레포라서입니다. 승인/수정/기각?
-  Q2. [cost] 권고: 모델 티어 정책 적용 — 이유는 탐색 비용 절감입니다.
+  Q2. [cost] 권고: 현재 모델 상속 — 서브에이전트도 사용자가 쓰는 모델로 실행합니다. 낮은 모델이면 reviewer 품질 경고를 함께 알립니다.
   Q3. [mcp_memory] 권고: MCP 없이 시작 — 필요해지면 추가하는 편이 안전합니다.
 
-  (답변) Q1 승인 / Q2 수정: 단일 모델로 / Q3 승인
+  (답변) Q1 승인 / Q2 수정: 검증 역할만 상향 승인 / Q3 승인
   ```
 
   일부만 답해도 됩니다. 답한 차원은 재채점되고, 남은 차원으로 다음 라운드가 다시 계산됩니다.
@@ -216,7 +241,8 @@
       승인/수정/기각?
 사용자: 승인. 네트워크는 패키지 설치만 허용해줘
 
-스킬: (verification 질문 → frontier 라운드 3개 → 재채점)
+스킬: (전문가 모드 예시 — verification 질문 → frontier 라운드 3개 → 재채점.
+쉬운 모드에서는 내부 개념 없이 "아직 정해지지 않은 부분이 있어요"로 안내)
       Ambiguity 0.135 (≤0.20), permission 0.9 / verification 0.9 (≥0.80)
       — 게이트 통과. seed 요약과 생성 파일 목록입니다. 승인하시겠습니까?
 사용자: 승인
@@ -260,26 +286,31 @@ harness-interview/
 │   ├── pm_report_template.py         # 프로젝트 scripts/pm_report.py 생성 템플릿
 │   ├── nag_on_start_template.py     # 프로젝트 scripts/nag_on_start.py 생성 템플릿
 │   ├── sync_issues_template.py       # 프로젝트 scripts/sync_issues.py 생성 템플릿
+│   ├── execution_event_template.py   # 프로젝트 .claude/hooks/execution_event.py 생성 템플릿 (실행 이벤트 기록)
 │   ├── _gate.py                      # 모호성 게이트 공유 로직 (validate/render/render_specs 공용)
+│   ├── _pyversion.py                 # Python 3.8+ 버전 가드 (모든 스크립트 공용)
 │   ├── _spec_schema.py               # 구조화 AC·ID·BDD 판정 정규화 (v0.10.0, 구형 문자열 호환)
 │   ├── _yaml_guard.py                # YAML 입력 상한 가드 (모든 로딩 경로 공용, 1.5.0)
 │   └── _yaml_lite.py                 # 내장 최소 YAML 파서 (PyYAML 없을 때, 같은 상한 적용)
+├── .github/workflows/ci.yml          # Python·OS 매트릭스 CI 설정 (실행 실측은 별도)
 ├── evals/
 │   └── trigger-cases.yaml            # 트리거 평가 세트 (발동/near-miss, 수동 기록)
 ├── examples/
 │   ├── harness-seed.example.yaml      # MSA 예시 seed
 │   ├── spec-seed.example.yaml         # 스펙 인터뷰 예시 seed
 │   └── tasks.example.yaml             # 랄프 루프 작업 원장 예시
-└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 567개)
+└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 797개)
     ├── test_harness.py
-    ├── test_v120_audit.py
-    ├── test_v130_perspective.py
-    ├── test_v140_architect.py
-    ├── test_v150_security.py          # 1.5.0 보안 보완 테스트 36개
-    ├── test_v0100_ac_bdd.py          # v0.10.0 구조화 AC·BDD 판정 테스트 26개
-    ├── test_v0100_perspectives.py    # v0.10.0 조건부 관점·기록·결정 로그 테스트 21개
-    ├── test_v0100_impact.py          # v0.10.0 영향 목록 검사 테스트 15개
-    └── test_v0100_code_map.py        # v0.10.0 코드 지도 테스트 14개
+    ├── test_audit_remediation.py
+    ├── test_perspective_questions.py
+    ├── test_architect_perspective.py
+    ├── test_security_hardening.py          # 보안 보완 테스트 36개
+    ├── test_ac_bdd.py          # v0.10.0 구조화 AC·BDD 판정 테스트 26개
+    ├── test_perspectives.py    # v0.10.0 조건부 관점·기록·결정 로그 테스트 21개
+    ├── test_impact.py          # v0.10.0 영향 목록 검사 테스트 15개
+    ├── test_code_map.py        # v0.10.0 코드 지도 테스트 14개
+    ├── test_ux_interview.py    # v0.10.0 UX 인터뷰 테스트 13개
+    └── ...                          # 이하 주제별 테스트 파일 생략 (전체 목록은 tests/ 폴더 참고)
 ```
 
 위 트리는 스킬 패키지 자체입니다. PR 자동화를 켜면 프로젝트 쪽에
@@ -293,7 +324,7 @@ full이면 `scripts/sync_issues.py`도 생성됩니다 (패키지 `scripts/`와 
 `python3 scripts/coverage_report.py` — sitecustomize 주입 + `sys.settrace`
 (trace 방식)로 테스트 서브프로세스가 실행하는 `scripts/*.py` 라인 실행을
 수집합니다. 생성 스크립트 사본과 `*_template.py`는 제외한 수치입니다.
-현재 수치(0.9.2, 222개 테스트): 합계 81.9% (4978/6080). 이후 테스트가 567개로 늘었고 커버리지는 재측정하지 않았다.
+현재 수치(0.9.2, 222개 테스트): 합계 81.9% (4978/6080). 이후 테스트가 797개로 늘었고 커버리지는 재측정하지 않았다.
 
 모든 스크립트는 `--help`를 지원합니다.
 
@@ -379,7 +410,7 @@ Ambiguity ≤ 0.20이고 권한·검증 차원 clarity ≥ 0.80이 될 때까지
 없으면 거부되고, 샌드박스를 끄거나 deny_paths/deny_commands 중 하나라도 비우는 구성은
 `interview.risk_acceptance`에 구조화 수용 항목({target, accepted: true, reason})이 있어야 합니다.
 승인자·승인 시각·인터뷰 진행자는 `interview.approver`/`approved_at`/`interviewer`에 남깁니다.
-인터뷰 상태는 `.harness/interview-state.yaml`에 저장돼 중단 후 재개할 수 있습니다.
+인터뷰 상태는 `.harness/interview-state.yaml`에 저장돼 중단 후 재개할 수 있습니다. 인터뷰 수준 모드는 seed `interview.mode`가 원본이며 state `mode`와 동기화되고, 재렌더 때도 state의 `mode`가 seed 값으로 유지됩니다. 둘이 어긋나면 seed 기준으로 state를 맞춥니다.
 
 수동 실행도 가능합니다 (프로젝트 루트에서 실행).
 설치 위치에 따라 `S`를 잡으세요: Claude 프로젝트 `.claude/skills/harness-interview/scripts`,
@@ -398,7 +429,7 @@ python3 $S/doctor.py .
 python3 $S/render_harness.py harness-seed.yaml --project-dir . --reject .claude/settings.json
 ```
 
-`doctor.py`는 하위 폴더에서 실행해도 상위로 탐색해 프로젝트 루트를 찾습니다.
+`doctor.py`는 하위 폴더에서 실행해도 상위로 탐색해 프로젝트 루트를 찾습니다. 중첩 git에서는 가장 가까운 git 루트가 기준이라, 하네스 폴더 자체가 git 루트면 바깥 레포가 있어도 Codex 훅 경로 어긋남으로 보지 않고 git 루트가 하네스 폴더보다 위에 있을 때만 FAIL을 냅니다.
 manifest(`.harness/manifest.yaml`)가 없으면 FAIL이며, manifest에 기록된 seed 해시와
 현재 `harness-seed.yaml`이 다르면 seed 변경 후 재렌더가 필요하다고 보고합니다.
 doctor는 seed 게이트를 재검증하고(clarity 재계산·게이트 차원 최소·decisions
@@ -430,20 +461,26 @@ sync_issues issue-map 등)는 실경로(realpath) 기준 프로젝트 안이어�
   규칙·에이전트 역할·PM/PR 정책 요약을 포함합니다
 - `.codex/config.toml` (Codex) — autonomy→approval_policy, sandbox→sandbox_mode,
   network→network_access 매핑과 MCP `[mcp_servers]` 변환 (공식 확인된 키만).
+  `network: ask`는 Claude Code에서 WebFetch/WebSearch 확인 후 허용(permissions `ask`)으로 표현되지만, Codex는 ask를 표현할 확인된 키가 없어 `network_access=false`로 차단 쪽으로 제한되고 주석으로 안내됩니다. 양쪽이 같은 "확인 후 허용" 동작은 아닙니다.
   기존 파일이 다르면 덮어쓰지 않고 `.new`로 제안합니다
 - `.codex/hooks.json` (Codex) — SessionStart 잔소리, PreToolUse 보호 훅
   (Bash|apply_patch), Stop verify. 기존 파일은 deep merge로 사용자 훅을 보존합니다.
   프로젝트 신뢰와 `/hooks` 훅 신뢰 승인이 있어야 동작합니다
 - `.agents/skills/` (Codex) — 프로젝트 스킬 (Claude 쪽 `.claude/skills/`와 같은 내용)
-- `.claude/settings.json` (Claude) — permissions deny baseline, sandbox 명시,
+- `.claude/settings.json` (Claude) — permissions deny baseline, sandbox 명시(filesystem denyRead에 deny_paths 렌더 — 설정 반영까지 doctor가 검증하고 실제 강제는 플랫폼/세션이 결정),
   Stop 훅(verify, 120초 timeout, 세션 종료 비차단), PreCompact 핸드오프 훅.
-  기존 파일이 있으면 deep merge를 시도해 기존 allow 목록·model 같은 설정을 보존하고,
+  기존 파일이 있으면 deep merge를 시도해 기존 allow 목록·model 같은 설정을 보존하고(보존 allow·MCP 설정은 해시를 policy에 기록해 doctor가 변경·광역 권한을 경고합니다. 렌더 이후 새로 생긴 allow·MCP는 재렌더로 자동 승인되지 않으며 사용자 승인 후 `--accept-preserved`로 재렌더할 때만 보존 기록에 들어갑니다. settings.local.json도 같은 기준으로 검사합니다),
   양립할 수 없는 충돌이 있을 때만 `.new`로 제안합니다 (아래 "병합 규칙")
 - `.claude/rules/` (Claude) — guardrails.md(항상) + 프리셋 규칙 (private-aks, spring, python, vm-onprem, blank-pm;
   `paths:` 스코프로 관련 작업에서만 로드)
 - `.claude/agents/`, `.claude/skills/` (Claude) — 인터뷰에서 확정된 것 + 검증 리뷰어(reviewer, 기본 포함).
   Codex는 에이전트 파일 대신 AGENTS.md 에이전트 역할 절에 reviewer/전문가 역할을 기술합니다.
-  에이전트 `model_tier`는 fast=haiku / standard=sonnet / deep=opus로 매핑되고,
+  서브에이전트와 reviewer는 기본 `model: inherit`로 현재 사용자가 쓰는
+  모델을 상속합니다. 티어 구분(fast=haiku / standard=sonnet / deep=opus)과
+  reviewer 등 검증 역할 상향은 상위 모델 사용 승인 기록
+  (`cost.model_upgrade_approval`)이 있을 때만 매핑되고, 승인 없으면
+  inherit로 되돌아갑니다. 현재 모델이 낮은 모델이면 reviewer 품질이
+  떨어질 수 있음을 인터뷰에서 경고하고 검증 역할만 상향할지 묻습니다.
   description에는 발동 조건을 "Use when ..." 형태로 적습니다
 - `.mcp.json` (Claude) — 승인된 allowlist가 있을 때만 (기존 항목 보존). Codex는 config.toml `[mcp_servers]`로 변환합니다
 - `verify.sh` — 테스트+lint 단일 진입점 (로컬 훅과 CI 공용, 프리셋 정책 검사 연결).
@@ -570,9 +607,9 @@ doctor FAIL에는 항목별 조치 안내가 함께 출력됩니다.
   seed도 같은 정책, `--force` 우회 불가), 그 외에는 없으면 WARN(doctor
   WARN)입니다. full 스펙 렌더는 spec `approval.evidence` 또는 harness-seed
   `interview.approval_evidence` 중 한 곳에 유효한 증거가 있으면 됩니다.
-  검사는 참조의 **형식만** 봅니다 — 참조 대상이 실제로 존재하는지, 승인자가
-  실제로 승인했는지는 코드로 확인할 수 없으므로 사람이 git/PR/CODEOWNERS에서
-  대조해야 합니다.
+  검사는 참조 형식에 더해 오프라인으로 가능한 실존 확인(git 커밋·CODEOWNERS
+  파일)을 합니다. PR 실존과 승인자가 실제로 승인했는지는 사람이
+  git/PR/CODEOWNERS에서 대조해야 합니다.
 - **대시보드 자동실행 제거 (v0.9.7)**: 세션 시작 자동 최신화/열기와
   자동 열기 동의 게이트(`dashboard_on_start_consent`)는 없습니다.
   구버전 seed/policy에 `pm.dashboard_on_start`·
@@ -608,7 +645,7 @@ doctor FAIL에는 항목별 조치 안내가 함께 출력됩니다.
   deny와 샌드박스가 담당하고, 훅은 이중 방어입니다.
 - **doctor 한계**: doctor는 seed/policy/manifest와 생성물의 일관성을
   검사합니다. seed+policy+manifest를 함께 일관되게 변조하면 탐지할 수
-  없고, `approval_evidence`도 기록의 존재·형식만 검사합니다. 무결성이 중요하면 seed/policy를 버전 관리·
+  없고, `approval_evidence`는 참조 형식에 더해 오프라인으로 가능한 실존 확인(git 커밋·CODEOWNERS 파일)까지 검사합니다. PR 실존과 승인자가 실제로 승인했는지는 사람이 대조해야 합니다. 무결성이 중요하면 seed/policy를 버전 관리·
   서명·CI 같은 외부 기준으로 고정하세요.
 
 ## PR 자동화 (선택)
@@ -661,6 +698,9 @@ pr:
 - 라벨/리뷰어 지정과 체크 대기(`gh pr checks --watch`)는 2·3단계만 합니다.
   체크가 실패하면 비정상 종료(non-zero)로 끝납니다.
 - 자동 머지는 3단계만 합니다. 1단계(draft)는 리뷰어 지정·체크 대기·머지를 절대 하지 않습니다.
+- 3단계(auto-merge)는 실행 전에 베이스 브랜치 보호·필수 승인 리뷰·필수 체크를
+  확인해 미충족·확인 불가면 push 전에 중단합니다. `--base`로 seed 결정과 다른
+  베이스를 지정할 수 없습니다.
 
 전제와 주의:
 
@@ -902,6 +942,15 @@ frontier 라운드로 묻고(질문 총량 기본 6~12개 + 제안 승인 1라�
 대표 질문과 확장 규칙 표는 `references/perspective-expansion.md`를 보세요.
 디자인/감리/데이터/운영 조건부 관점은 신호(화면·접근성, 규제·증적,
 지표 정의·이벤트, 수동 처리 등)가 있을 때만 대표 질문을 묻고,
+디자인 관점은 제품 방향 형태가 화면 있는 형태(web/mobile-app/
+desktop)이거나 화면 신호가 있으면 **UX 인터뷰**로 진행합니다 —
+디자인 담당 관점 대표 질문 묶음(사용자 여정·화면 흐름, 빈
+상태·오류·로딩·권한 없음 같은 상태별 화면과 문구·피드백,
+반응형/기기·접근성·기존 디자인 시스템 재사용)을 선권고로 묻고,
+UX 파생 후보를 먼저 제안해 승인받은 것만 REQ로 등록합니다
+(derived_from 연결, 거절은 사유 기록). 화면 없는 API·백엔드는
+건너뛰고 사유를 기록하며, 화면 신호가 있는데 기록이 없으면
+req_check가 P1로 잡습니다. 상태별 화면 REQ는 BDD 판정 신호입니다.
 `perspective_reviews` 최소형({perspective, status, reason, requirements})으로
 기록합니다. reviewer 필드는 두지 않습니다 — 검토 기록이 실제 승인으로
 읽히면 안 되기 때문입니다. 핵심 여섯 관점 기록은 강제하지 않습니다.
@@ -1061,7 +1110,7 @@ import 관계를 묻고, `check`로 낡음을 확인합니다(생성 시점 HEAD
 
 하네스 구성 후, 작업 원장(`tasks.yaml`, 예시: `examples/tasks.example.yaml`)에
 REQ 단위 항목을 적고 루프를 돌리면 한 항목씩 구현하고 `verify.sh` 게이트를
-통과한 것만 완료 처리합니다. 에이전트 실행이 실패하면 verify가 통과해도
+통과한 것만 완료 처리합니다. 반복 시작 전 preflight로 작업 원장 형식·`verify.sh` 존재·verify 셸·에이전트 CLI 실행 가능 여부(`--pr`이면 `scripts/create_pr.py` 존재까지)를 먼저 확인해, 하나라도 없으면 반복·시도 횟수를 소모하지 않고 시작 전에 중단합니다(`--dry-run`은 경고만). seed 미확정 플래그(구현 방식/TDD/교차 리뷰/오케스트레이션)는 경고만 하고 미확정 착수 사실을 실행 이벤트 원장에 기록합니다. `spec-seed.yaml`이 있으면 req_check를 돌려 P0/P1이 있을 때 기본 차단하고(P2는 차단 아님, `--dry-run`은 비차단 안내만), 우회는 `--force-gate` 명시로만 가능하며 우회 사실이 로그와 실행 이벤트 원장에 남습니다. **사용자 승인 없이 모델이 임의로 `--force-gate`를 써서 우회해서는 안 됩니다.** 에이전트 실행이 실패하면 verify가 통과해도
 완료로 처리하지 않습니다. 같은 항목이 3회 연속 실패하면 중단하고 보고합니다.
 
 실행 호스트는 `--agent claude|codex`로 고릅니다 (claude=`claude -p`,
@@ -1227,22 +1276,30 @@ near_miss 10개, 호스트별)를 모두 돌린 기록이 기준입니다. 축�
   훅의 apply_patch 입력 처리는 목(mock)·단위 테스트로만 검증했습니다. 실제
   Codex 세션에서 프로젝트 신뢰·`/hooks` 훅 신뢰 승인 후 훅이 실제로
   차단하는지, config.toml 매핑이 의도대로 적용되는지는 아직 확인하지
-  못했습니다. Codex 에이전트/규칙 파일 형식과 모델 티어 매핑은 공식
-  확인하지 못해 생성하지 않으며, config.toml에는 확인된 키만 씁니다
+  못했습니다. Codex 에이전트/규칙 파일 형식과 승인된 티어의 Codex 모델
+  매핑은 공식 확인하지 못해 생성하지 않으며, 기본은 현재 사용자가 쓰는
+  모델로 수행하고 상위 모델은 seed 승인 기록이 있을 때만 승인 범위 안에서
+  씁니다. config.toml에는 확인된 키만 씁니다
   (url 방식 MCP는 변환하지 않고 주석으로 남깁니다).
 - **TDD 선행 검증 한계**: 테스트가 구현보다 먼저 작성됐는지는 사후에
   기계적으로 완전 검증할 수 없습니다. required 모드도 커밋 순서·실패→통과
   기록과 reviewer 판정으로 보완하는 것이며, 기록을 꾸미면 잡을 수 없습니다.
 - **변조 탐지 한계 (doctor 한계)**: doctor의 의미 대조는 seed/policy를
   기준으로 합니다. seed+policy+manifest를 함께 일관되게 변조하면 탐지할
-  수 없고, `approval_evidence`도 기록의 존재·형식만 검사합니다. 무결성이 중요하면 외부 기준(버전 관리·서명·CI)
+  수 없고, `approval_evidence`는 참조 형식에 더해 오프라인으로 가능한 실존 확인(git 커밋·CODEOWNERS 파일)까지 검사합니다. PR 실존과 승인자가 실제로 승인했는지는 사람이 대조해야 합니다. 무결성이 중요하면 외부 기준(버전 관리·서명·CI)
   으로 고정하고, 외부 증거 참조는 사람이 대조하세요.
 - **백업 보관**: `.harness-backup/`은 최근 5개까지만 유지됩니다.
   장기 보관이 필요한 원본은 git 등 별도 수단으로 관리하세요.
 
 ## 설계 출처
 
-후보 조사(2026-12-13)의 부품 조합입니다: Ouroboros/deep-interview의 인터뷰 엔진,
+후보 조사(2026-12-13)의 부품 조합입니다: 공개된 인터뷰형 하네스 설계 사례의 인터뷰 엔진,
 harness-maker의 profiler confidence routing·결정적 렌더·비파괴 병합,
 harness-architect의 phase gate, MoAI의 승인 게이트·manifest 개념,
 ECC의 사후 감사 아이디어. 인터뷰 차원은 하네스 결정용으로 새로 설계했습니다.
+
+## 라이선스
+
+이 스킬 패키지는 MIT([LICENSE](LICENSE))입니다. 생성물(프로젝트에 렌더되는
+훅·스크립트·설정·문서)은 사용자 프로젝트의 라이선스를 따르며, 이 스킬을
+재배포할 때는 LICENSE를 함께 동봉하세요.

@@ -461,8 +461,8 @@ def load_map(root):
     """(지도 dict 또는 None, 오류 문자열 또는 None)."""
     dest = os.path.join(root, *MAP_REL.split("/"))
     if os.path.islink(dest) or not os.path.isfile(dest):
-        return None, "코드 지도가 없습니다 (기본 꺼짐 — 필요하면 "
-        "code_map.py generate로 수동 생성)"
+        return None, ("코드 지도가 없습니다 (기본 꺼짐 — 필요하면 "
+                      "code_map.py generate로 수동 생성)")
     try:
         with open(dest, encoding="utf-8") as f:
             data = json.load(f)

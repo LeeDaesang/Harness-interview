@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="data:,">
-<title>harness-interview 가이드 — v0.10.0</title>
+<title>harness-interview 가이드 — v0.11.0</title>
 <style>
 :root{
   --bg:#ffffff; --ink:#1a1d21; --muted:#5c6470; --faint:#8a929e;
@@ -111,8 +111,8 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:v
 결정을 <code>harness-seed.yaml</code>에 고정하고, 승인 게이트를 거쳐 프로젝트 하네스를
 결정적으로 생성하는 메타 스킬입니다. Claude Code와 Codex 양쪽에서 동작합니다.</p>
 <div class="meta">
-  <span>버전 <b>v0.10.0</b> (파일럿 단계)</span>
-  <span>자동 테스트 <b>567개</b> · 커버리지 <b>81.9%</b> (v0.9.2 기준)</span>
+  <span>버전 <b>v0.11.0</b> (파일럿 단계)</span>
+  <span>자동 테스트 <b>797개</b> · 커버리지 <b>81.9%</b> (v0.9.2 기준)</span>
   <span>Python <b>3.8 이상</b></span>
   <span>라이선스 <b>MIT</b></span>
 </div>
@@ -127,7 +127,7 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:v
 <!-- ================= 탭 1: 개발자 가이드 ================= -->
 <section class="panel" id="panel-guide" role="tabpanel" aria-labelledby="tab-guide">
 <nav class="toc" aria-label="개발자 가이드 목차">
-  <a href="#g-start">최소 경로</a><a href="#g-prep">준비물</a><a href="#g-install">설치</a>
+  <a href="#g-start">최소 경로</a><a href="#g-who">누가 쓸 수 있나</a><a href="#g-prep">준비물</a><a href="#g-install">설치</a>
   <a href="#g-flow">시작과 인터뷰 흐름</a><a href="#g-options">선택지</a>
   <a href="#g-auto">자동으로 돌아가는 것</a><a href="#g-req">요구사항 생성·점검</a><a href="#g-dashboard">대시보드</a>
   <a href="#g-ralph">랄프 루프</a><a href="#g-doctor">doctor 점검</a><a href="#g-trouble">자주 막히는 곳</a>
@@ -150,6 +150,13 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:v
 </ul>
 <p class="small muted">원리는 <a href="#d-arch">상세 설명 탭의 아키텍처</a>를 보세요.</p>
 
+<h2 id="g-who">누가 쓸 수 있나 — 전제 수준</h2>
+<ul>
+  <li>이 도구는 <b>Claude Code/Codex 기본 사용이 가능하고, git·터미널 명령 복붙이 가능한 사람</b>을 전제로 합니다. "개발은 알지만 하네스 설계는 처음인 사람"용입니다.</li>
+  <li><b>개발을 전혀 모르면</b> 아직 단독 사용을 보장하지 않습니다. <b>초보자 프리셋</b>이 안전 기본값 고정·기획 중심 질문 축소·비용 상한 강제·경고 자동 수정 범위 안내로 막히는 지점을 줄이지만, 설치·로그인·권한 승인과 실제 초보자 실측은 남아 있습니다.</li>
+  <li>쉬운 모드에서는 판단을 돕기 위해 승인 시 diff 대신 쉬운 말 요약(무엇이 바뀌고 무엇이 안 바뀌는지), 말로 하는 되돌리기 안내("방금 만든 것 취소해줘"), 경고의 쉬운 말 번역과 다음 행동, 토큰 비용 감각(일반 구현을 기준 1로 둔 상대적 크기·확인 방법)을 함께 보여 줍니다. 정확한 금액은 모델·구독·작업 크기에 따라 달라 단정하지 않습니다. 훅 신뢰·권한 승인은 대행하지 않으며, 판정 기준과 게이트 엄격함은 모드와 무관하게 동일합니다.</li>
+</ul>
+
 <h2 id="g-prep">준비물</h2>
 <dl class="kv">
   <dt>호스트</dt><dd>Claude Code 또는 Codex (둘 다 가능)</dd>
@@ -159,6 +166,8 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:v
 </dl>
 
 <h2 id="g-install">설치</h2>
+<p>폴더 복사가 어려우면 이미 열린 에이전트에게 아래 한 문장을 그대로 말하세요. 에이전트가 복사를 대신하고, 권한 승인만 본인이 누릅니다.</p>
+<div class="codeblock"><pre><code>이 harness-interview 폴더를 설치해줘. 프로젝트 전용으로 복사하고, 끝나면 새 세션에서 "하네스를 인터뷰로 구성해줘"라고 말하면 되는지 확인해줘.</code></pre></div>
 <div class="codeblock"><pre><code># Claude Code — 프로젝트 전용 (전역은 ~/.claude/skills/)
 mkdir -p .claude/skills
 cp -r harness-interview .claude/skills/
@@ -175,7 +184,8 @@ cp -r harness-interview .agents/skills/</code></pre></div>
 <div class="codeblock"><pre><code>이 프로젝트에 맞는 하네스를 인터뷰로 구성해줘</code></pre></div>
 <ol>
   <li><b>스캔</b> — 스택·구조·기존 하네스를 탐지합니다. 코드가 답할 수 있는 것은 묻지 않습니다.</li>
-  <li><b>인터뷰</b> — 권한·검증은 한 질문씩, 독립 차원은 묶음으로 묻습니다.</li>
+  <li><b>수준 선택</b> — 인터뷰 시작 때 쉬운 모드(기본 권고)와 전문가 모드 중 하나를 고르고, 개발이 처음이면 <b>초보자 프리셋</b>(안전 기본값+기획 중심 질문 축소+비용 상한)을 함께 고를 수 있습니다. 모드 전환 안내는 단계가 바뀔 때마다 한 줄로 안내합니다: 중간에 "전문가 모드로 바꿔줘" 또는 "쉬운 모드로 바꿔줘"라고 말하면 그 시점부터 질문 방식이 바뀌고 선택이 기록돼 다음 세션에도 유지됩니다. 매 질문마다는 아니며 단계 전환 시점에만 붙이고, 실제로 전환하면 한 번 확인합니다.</li>
+  <li><b>심층 인터뷰</b> — 권한·검증은 한 질문씩, 독립 차원은 묶음으로 묻습니다.</li>
   <li><b>결정화·승인</b> — 결정을 <code>harness-seed.yaml</code>에 기록하고, 생성 목록을 보여준 뒤 승인받습니다.</li>
   <li><b>생성·점검</b> — diff 미리보기 후 렌더하고 doctor로 확인합니다.</li>
 </ol>
@@ -186,13 +196,22 @@ cp -r harness-interview .agents/skills/</code></pre></div>
 <h2 id="g-options">인터뷰에서 정하는 선택지</h2>
 <table>
   <tr><th>선택지</th><th>값</th><th>선권고</th></tr>
+  <tr><td>인터뷰 수준</td><td class="wrap-cell">easy(쉬운 모드) / expert(전문가 모드)</td><td>easy</td></tr>
+  <tr><td>초보자 프리셋</td><td class="wrap-cell">none / beginner(안전 기본값+질문 축소+비용 상한)</td><td>개발 처음이면 beginner</td></tr>
   <tr><td>대상 호스트</td><td class="wrap-cell">claude-code / codex / both</td><td>both</td></tr>
   <tr><td>PR 자동화</td><td class="wrap-cell">none / draft / ready / auto-merge</td><td>draft</td></tr>
   <tr><td>PM 모드</td><td class="wrap-cell">none / basic / full</td><td>basic</td></tr>
   <tr><td>잔소리 모드</td><td class="wrap-cell">off / summary / detail</td><td>summary</td></tr>
+  <tr><td>서브에이전트 모델</td><td class="wrap-cell">현재 모델 상속 / 티어 구분 / 검증 역할만 상향</td><td>현재 모델 상속</td></tr>
 </table>
 <ul>
-  <li><b>auto-merge</b>는 위험 수용·승인자·승인 외부 증거가 모두 있어야 렌더됩니다.</li>
+  <li><b>쉬운 모드</b>는 비전문가도 이해하는 쉬운 말·예시·결과 설명으로 묻고, 항목마다 묻지 않고 묶음 질문과 권고안 기본값으로 질문 수를 줄입니다. 전문 용어는 처음 한 번만 괄호로 병기하고 내부 개념은 노출하지 않습니다. 단 판정 기준과 필수 결정 항목은 그대로라 품질이 떨어지지 않습니다.</li>
+  <li><b>모드 전환</b>은 인터뷰 중간에 "전문가 모드로 바꿔줘" 또는 "쉬운 모드로 바꿔줘"라고 말하면 됩니다. 그 시점부터 질문 방식이 바뀌고 선택이 기록돼 다음 세션에도 유지됩니다. 이 안내는 단계가 바뀔 때마다 한 줄로 안내하고 매 질문마다는 아니며, 실제로 전환하면 한 번 확인합니다.</li>
+  <li><b>초보자 프리셋</b>은 쉬운 모드 위에 안전 기본값(gated·격리 실행·네트워크 물어보기·PR 초안까지·현재 모델 상속)을 고정하고, 질문을 기획 중심으로 줄입니다. <b>비용 상한</b>은 랄프 반복 최대 5회·항목당 시도 최대 2회이며, 실행 전에 확인받은 뒤에만 <code>--confirm-cost</code>를 붙입니다. 안전값을 벗어난 설정은 생성이 거부됩니다. 게이트 기준은 낮추지 않고 권한 승인은 대행하지 않습니다.</li>
+  <li><b>추천안 승인</b>은 추천안 내용과 결과를 쉬운 말로 보고 명시 승인한 경우에만 확정으로 인정합니다. 침묵이나 "모르겠어요"만으로는 인정하지 않으며, 위험 수용·자동 머지·승인 증거는 추천안 승인으로 대신할 수 없습니다.</li>
+  <li><b>경고 자동 수정 범위</b>: 생성물 누락·낡음, <code>.new</code> 제안, 점검 경고 문구 보완은 에이전트가 바로 고치고 결과만 보고합니다. 설정 변경·프리셋 해제·비용 상한 상향은 확인받고 고칩니다. 권한 승인·훅 신뢰 승인·외부 가입·결제는 본인이 눌러야 합니다.</li>
+  <li><b>전문가 모드</b>는 전문 용어로 디테일하게 설정할 수 있습니다. "전문가가 알아서 해"처럼 묶어서 위임하면 권고안으로 일괄 진행하고 위임 범위와 근거를 결정 기록에 남깁니다. 권한·검증 게이트와 위험 수용·승인 기록은 위임으로 생략할 수 없습니다.</li>
+  <li><b>auto-merge</b>는 위험 수용·승인자·승인 외부 증거가 모두 있어야 렌더되고, 실행 전에 베이스 브랜치 보호·필수 리뷰·필수 체크를 확인해 미충족·확인 불가면 중단합니다.</li>
   <li><b>PM full</b>은 승인 게이트와 GitHub Issues 연동(기본 dry-run)이 추가됩니다.</li>
   <li><b>TDD 모드는 구성 인터뷰에서 묻지 않습니다</b>(v0.9.8). 기본값 recommended +
   <code>tdd_confirmed: false</code>로 두고, 스펙 확정 게이트를 통과한 뒤 첫 구현 착수 전에
@@ -201,6 +220,13 @@ cp -r harness-interview .agents/skills/</code></pre></div>
   <code>implementation.mode_confirmed: false</code>로 두고, 스펙 확정 게이트에서 TDD와 함께
   일반 구현(선권고) / 랄프 루프 자율 개발을 묻습니다. 랄프는 토큰 소모가 훨씬 크다는 경고를
   선택지에 표시하고, 고르면 보고 주기도 그 자리에서 물어 시작 전 한 번 더 확인합니다.</li>
+  <li><b>서브에이전트도 현재 모델로 돕니다.</b> 기본값은 현재 사용자가 쓰는
+  모델 상속(<code>model: inherit</code>)입니다. 지금 쓰는 모델이 낮은 모델이면
+  reviewer 같은 검증 역할 품질이 떨어질 수 있어 인터뷰에서 경고합니다.
+  그때는 전체를 바꾸지 않고 reviewer 등 검증 역할만 standard/deep로 올릴 수
+  있습니다. 다만 사용자가 지정한 모델보다 상위 모델을 쓰는 일이라, 티어
+  구분과 검증 상향 모두 인터뷰에서 명시 승인받고 승인 기록을 seed에 남긴
+  경우에만 적용합니다. 승인 없으면 현재 모델 상속으로 돌아갑니다.</li>
   <li>대시보드는 세션 시작 자동실행이 없습니다(v0.9.7 제거, 수동 <code>--html</code> 생성).
   구버전 seed의 대시보드 필드는 무시하고 경고합니다.
   잔소리 필드가 없으면 summary가 기본입니다(텍스트 출력만이라 동의 게이트 없음).</li>
@@ -290,7 +316,7 @@ cp -r harness-interview .agents/skills/</code></pre></div>
   <li><b>기획 명확성 게이트</b>(v0.9.8): 문제·대상 사용자·여정·성공 지표·정책/예외·우선순위·제외 범위가 각각 구체 문장으로 확정되지 않으면 기획 REQ로 등록하지 않습니다. “대략”, “일반적으로” 같은 모호 표현이 남으면 대표 질문으로 되묻고 가정으로 넘기지 않습니다. 기획 REQ 필수 필드는 목적(<code>purpose</code> 한 문장)·성공 지표(<code>success_metrics</code>, 숫자/판정 기준 — “만족도 향상” 같은 방향 표현만 있으면 측정 불가)·제외 범위(<code>scope_out</code>, “없음” 단독이면 이유 필요)입니다. 여정(<code>journey</code>)·정책 규칙(<code>policy_rules</code>)·승인자(<code>approver</code>)도 기록합니다.</li>
   <li>개발 REQ 후보는 제목만이 아니라 수용 기준·제외 범위·예외/오류 조건(<code>exceptions</code> 목록, 없으면 “해당 없음 + 이유”)·기획 근거(<code>source_requirements</code>)를 함께 제안해 승인받고, 기획 성공 지표·정책이 개발 수용 기준으로 옮겨진 대응을 <code>planning_trace</code>로 남깁니다. 순서는 기획 인터뷰 → 개발 후보 번역 → 기획 외 5개 관점 대표 질문입니다.</li>
   <li><b>스펙 확정 게이트</b>: 구현 착수 전 req_check+Grill Me로 수용 기준·제외 범위·예외 조건·기획 근거 연결과 기획 명확성을 통과해야 구현을 시작합니다. 측정 불가 성공 지표, 예외 조건 누락, 열린 질문(<code>open_questions</code>) 잔존, <code>depends_on</code> 참조·순환 오류는 req_check P1로 막힙니다. 통과 못 하면 간이/심층 인터뷰로 되돌리고, TDD 모드와 구현 방식(일반 구현 선권고 / 랄프 루프, 랄프는 토큰 소모 경고 표시) 선택은 이 게이트에서 묻습니다.</li>
-  <li>기획/개발자/설계자/인프라/품질/보안 여섯 관점의 대표 질문 6~12개만 묻고, 파생 후보를 제안해 승인한 것만 등록합니다. 문제·사용자·범위·수용 기준(합격 기준, ATDD)이 확정돼야 REQ를 씁니다. 디자인/감리/데이터/운영 조건부 관점은 신호(화면·접근성, 규제·증적, 지표 정의·이벤트, 수동 처리 등)가 있을 때만 묻고 <code>perspective_reviews</code> 최소형으로 기록합니다(reviewer 금지 — 검토 기록은 실제 승인이 아닙니다). 핵심 여섯 관점 기록은 강제하지 않습니다. 단 고위험(<code>project.risk: high|regulated|sensitive-data</code>)이면 감리 기록은 신호와 무관하게 필수(P1)이고 승인 외부 증거도 필수이며, interviewer와 approver가 같으면 직무 분리 경고가 나옵니다. 관점 간 충돌·고비용 결정은 <code>decisions</code> 결정 로그에 선택지·결정·근거·결정권자·반대 의견을 남깁니다.</li>
+  <li>기획/개발자/설계자/인프라/품질/보안 여섯 관점의 대표 질문 6~12개만 묻고, 파생 후보를 제안해 승인한 것만 등록합니다. 문제·사용자·범위·수용 기준(합격 기준, ATDD)이 확정돼야 REQ를 씁니다. 디자인/감리/데이터/운영 조건부 관점은 신호(화면·접근성, 규제·증적, 지표 정의·이벤트, 수동 처리 등)가 있을 때만 묻고, 디자인 관점은 화면 있는 형태(web/mobile-app/desktop)면 UX 인터뷰(형태별 분기 질문 포함)로 진행하며 <code>perspective_reviews</code> 최소형으로 기록합니다(reviewer 금지 — 검토 기록은 실제 승인이 아닙니다). 핵심 여섯 관점 기록은 강제하지 않습니다. 단 고위험(<code>project.risk: high|regulated|sensitive-data</code>)이면 감리 기록은 신호와 무관하게 필수(P1)이고 승인 외부 증거도 필수이며, interviewer와 approver가 같으면 직무 분리 경고가 나옵니다. 관점 간 충돌·고비용 결정은 <code>decisions</code> 결정 로그에 선택지·결정·근거·결정권자·반대 의견을 남깁니다.</li>
   <li><b>구조화 수용 기준과 BDD 판정</b>(v0.10.0): 수용 기준은 자유 텍스트가 아니라
   구조화 AC 목록(<code>id</code>·<code>format</code>·<code>scenario_type</code>·Given-When-Then 또는 체크리스트·
   <code>verifies</code>·<code>verification</code>)으로 기록하고, 정책(<code>POL-</code>)·지표(<code>MET-</code>)·
@@ -430,8 +456,10 @@ python3 $S/code_map.py check --project-dir .      # 낡았는지 확인</code></
     SHA 기준 diff라 앞선 작업 커밋분도 포함), P0/P1이면 PR을 열지 않고
     사람 확인으로 넘깁니다. 수정-재리뷰 최대 2라운드는 랄프 자동 루프가
     아니라 메인 세션 절차입니다.</li>
-    <li><b>codex가 없으면</b>: 실패로 처리하지 않고 경고한 뒤 사람 확인 단계로
-    넘어가며, PR 요약에 교차 리뷰 미수행을 표시합니다.</li>
+    <li><b>확정된 교차 리뷰를 수행하지 못하면</b>(CLI 없음·실행 실패·타임아웃·빈 출력·판정 줄 없음):
+    랄프는 완료로 선언하지 않고 후단 단계를 pending으로 남긴 채 비정상
+    종료해 재실행 때 재시도하며, 메인 세션에서는 사람 확인 후 PR 요약에
+    교차 리뷰 미수행을 표시합니다. 단 시작 SHA가 없어 fallback(codex review --uncommitted)으로 돌면 판정 줄 형식은 요구하지 않고 P0/P1 토큰 검사만 하며, 비고에 fallback으로 구분해 기록합니다. 빈 출력과 인코딩 깨짐(NUL·UTF-16·대체 문자 과다)은 fallback에서도 pending입니다.</li>
   </ul>
   </div>
 </details>
@@ -477,6 +505,31 @@ python3 $S/code_map.py check --project-dir .      # 낡았는지 확인</code></
     있는데 수치 상한이 없으면 P2이고, 상한 초과는 verify·reviewer
     판정에서 완료로 처리하지 않습니다.</li>
   </ul>
+  </div>
+</details>
+
+<details>
+  <summary>UX 인터뷰 — 화면 있는 제품만, 디자인 담당 관점으로 형태별 질문</summary>
+  <div class="body">
+  <p>제품 방향에서 앱·웹처럼 <b>화면 있는 형태</b>(web/mobile-app/desktop)를
+  고르면 기획 인터뷰 뒤에 UX 인터뷰를 합니다. 화면 없는 API·백엔드는
+  건너뛰고 사유를 기록합니다. 항목마다 묻지 않고 대표 질문 묶음으로
+  선권고합니다: ① 사용자 여정과 화면 흐름, ② 빈 상태·오류·로딩·권한
+  없음 같은 상태별 화면과 문구·피드백, ③ 반응형/기기·접근성·기존
+  디자인 시스템 재사용. 답에서 파생 후보를 먼저 제안해 승인받은 것만
+  요구사항으로 등록합니다.</p>
+  <p>제품에 따라 질문이 달라집니다. 예를 들어 같은 주문 서비스라도:</p>
+  <table>
+    <tr><th>형태</th><th>추가로 묻는 것</th></tr>
+    <tr><td>앱</td><td class="wrap-cell">오프라인에서 어디까지 되는지, 푸시 알림 동의, 권한 요청 시점(첫 실행 일괄 vs 기능 사용 시점)</td></tr>
+    <tr><td>웹</td><td class="wrap-cell">반응형 중단점, 지원 브라우저, 공개 페이지의 SEO·공유 미리보기</td></tr>
+    <tr><td>관리자 화면</td><td class="wrap-cell">데이터 밀도(한 화면 행 수), 일괄 작업과 실수 방지, 권한별 화면 차이</td></tr>
+    <tr><td>API·백엔드</td><td class="wrap-cell">UX 인터뷰 건너뜀 (사유 기록). 관리자 화면이 함께 있으면 그 화면만 대상</td></tr>
+  </table>
+  <p class="small muted">기록은 perspective_reviews의 design 항목 하나로 남고,
+  화면 신호가 있는데 기록이 없으면 req_check가 P1로 잡습니다. 상태별
+  화면 요구사항은 BDD 판정 신호입니다. 디자인 토큰·컴포넌트 상세
+  설계는 만들지 않고 기존 디자인 시스템 참조로 연결합니다.</p>
   </div>
 </details>
 
@@ -529,6 +582,7 @@ python3 $S/ralph_loop.py --project-dir . --reviewer --pr   # PR까지 (기본 �
   <li><code>tasks.yaml</code> 항목을 하나씩 구현하고 <code>verify.sh</code>를 통과한 것만 완료 처리합니다. 3회 연속 실패하면 중단합니다.</li>
   <li>반복마다 세션이 새로 떠 토큰 비용이 듭니다. <code>--max-iterations</code>로 상한을 걸고 작은 원장부터 시작하세요.</li>
   <li>매 반복 리워드 해킹 검사가 자동 실행됩니다. 테스트 삭제·skip·assert 약화나 통과 기준 파일 변경이 감지되면 verify가 통과해도 완료 처리하지 않습니다.</li>
+  <li>시작 전 preflight가 작업 원장·<code>verify.sh</code>·verify 셸·에이전트 CLI 실행 가능 여부를 확인해 하나라도 없으면 시도 횟수를 소모하지 않고 중단합니다(<code>--dry-run</code>은 경고만). seed 미확정 플래그는 경고만 하고 미확정 착수를 실행 이벤트 원장에 기록하며, <code>spec-seed.yaml</code>이 있으면 req_check P0/P1이 있을 때 기본 차단합니다. 우회는 <code>--force-gate</code> 명시로만 가능하고 기록이 남으며, <b>사용자 승인 없이 모델이 임의로 <code>--force-gate</code>를 써서 우회해서는 안 됩니다</b>.</li>
   <li>구현 방식(일반 구현 선권고 / 랄프 루프)은 하네스 구성 때가 아니라 스펙 확정 게이트에서 TDD 모드와 함께 정합니다. 랄프는 토큰 소모가 훨씬 크다는 경고를 선택지에 표시하고, 고르면 보고 주기도 그 자리에서 물어 seed <code>implementation.ralph_report_interval</code>에 기록한 뒤 시작 전 예상 소모·보고 주기·중단 방법을 안내해 한 번 더 확인합니다.</li>
 </ul>
 
@@ -635,24 +689,30 @@ python3 $S/doctor.py .</code></pre></div>
 <table>
   <tr><th>스크립트</th><th>역할</th></tr>
   <tr><td>scan_repo.py</td><td class="wrap-cell">Phase 0 자동 스캔. 탐지마다 confidence(HIGH/MEDIUM/LOW)와 근거 출력</td></tr>
-  <tr><td>init_seed.py</td><td class="wrap-cell">seed·interview-state 초기화 (기존 파일 보존)</td></tr>
+  <tr><td>init_seed.py</td><td class="wrap-cell">seed·interview-state 초기화 (기존 파일 보존). 모드는 seed <code>interview.mode</code>가 원본이고 state <code>mode</code>와 동기화되며 재렌더 때도 유지됩니다</td></tr>
   <tr><td>validate_seed.py</td><td class="wrap-cell">모호성 게이트·결정 근거 검증 (ambiguity 재계산)</td></tr>
   <tr><td>render_harness.py</td><td class="wrap-cell">seed → 하네스 파일 렌더. 게이트 검사, dry-run/diff/백업, .new 거부 기록</td></tr>
   <tr><td>render_specs.py</td><td class="wrap-cell">spec-seed → 요구사항/SRS/아키텍처 렌더 (게이트 재계산)</td></tr>
   <tr><td>audit_spec.py</td><td class="wrap-cell">기존 스펙 구조 누락 점검 (섹션·TBD·수용 기준 존재)</td></tr>
   <tr><td>req_check.py</td><td class="wrap-cell">요구사항 적합성 휴리스틱 점검 (Grill Me 보조)</td></tr>
-  <tr><td>doctor.py</td><td class="wrap-cell">생성 후 무결성 점검. 하위 폴더에서 실행해도 상향 탐색</td></tr>
-  <tr><td>ralph_loop.py</td><td class="wrap-cell">랄프 루프 자율 개발 (원장 → 구현 → verify 게이트)</td></tr>
+  <tr><td>doctor.py</td><td class="wrap-cell">생성 후 무결성 점검. 하위 폴더에서 실행해도 상향 탐색. 중첩 git에서는 가장 가까운 git 루트 기준이라 하네스 폴더 자체가 git 루트면 바깥 레포가 있어도 경로 어긋남으로 보지 않습니다</td></tr>
+  <tr><td>ralph_loop.py</td><td class="wrap-cell">랄프 루프 자율 개발 (원장 → 구현 → verify 게이트, 시작 전 preflight)</td></tr>
+  <tr><td>impact_check.py</td><td class="wrap-cell">코드 변경 영향 목록 표시 (code_paths 역추적, 자동 수정 없음)</td></tr>
+  <tr><td>code_map.py</td><td class="wrap-cell">코드 지도 최소 구현 (기본 꺼짐·수동 생성·조언 전용)</td></tr>
+  <tr><td>reward_hack_check.py</td><td class="wrap-cell">리워드 해킹 검사 (테스트 약화·게이트 변경 차단)</td></tr>
   <tr><td>coverage_report.py</td><td class="wrap-cell">커버리지 측정 (표준 라이브러리 trace 방식)</td></tr>
   <tr><td>check_k8s_policy.py</td><td class="wrap-cell">k8s 정책 경량 검사 (:latest·평문 Secret 등)</td></tr>
+  <tr><td>execution_event_template.py</td><td class="wrap-cell">프로젝트 .claude/hooks/execution_event.py 생성 템플릿 (실행 이벤트 기록)</td></tr>
   <tr><td>_gate.py</td><td class="wrap-cell">모호성 게이트 공유 로직 (validate/render/render_specs 공용)</td></tr>
+  <tr><td>_pyversion.py</td><td class="wrap-cell">Python 3.8+ 버전 가드 (모든 스크립트 공용)</td></tr>
+  <tr><td>_spec_schema.py</td><td class="wrap-cell">구조화 AC·ID·BDD 판정 정규화 (구형 문자열 호환)</td></tr>
   <tr><td>_yaml_guard.py</td><td class="wrap-cell">YAML 입력 상한 가드 (모든 로딩 경로 공용)</td></tr>
   <tr><td>_yaml_lite.py</td><td class="wrap-cell">내장 최소 YAML 파서 (PyYAML 없을 때, 같은 상한 적용)</td></tr>
-  <tr><td>*_template.py</td><td class="wrap-cell">프로젝트 쪽 생성 스크립트(create_pr/pm_report/nag_on_start/sync_issues)의 템플릿</td></tr>
+  <tr><td>*_template.py</td><td class="wrap-cell">프로젝트 쪽 생성 스크립트 템플릿: create_pr_template.py(create_pr.py), pm_report_template.py(pm_report.py), nag_on_start_template.py(nag_on_start.py), sync_issues_template.py(sync_issues.py)</td></tr>
 </table>
   </div>
 </details>
-<p class="small muted">설계 출처는 후보 조사(2026-12-13)의 부품 조합입니다. Ouroboros/deep-interview의 인터뷰 엔진,
+<p class="small muted">설계 출처는 후보 조사(2026-12-13)의 부품 조합입니다. 공개된 인터뷰형 하네스 설계 사례의 인터뷰 엔진,
 harness-maker의 profiler confidence routing·결정적 렌더·비파괴 병합, harness-architect의 phase gate,
 MoAI의 승인 게이트·manifest 개념, ECC의 사후 감사 아이디어를 가져왔고 인터뷰 차원은 새로 설계했습니다.</p>
 
@@ -682,6 +742,7 @@ MoAI의 승인 게이트·manifest 개념, ECC의 사후 감사 아이디어를 
 <ul>
   <li><b>위험 조합 게이트</b>: 자율 실행(auto) + 권한 우회(disposable-only) + 네트워크 허용(allow)
   조합은 network-allow와 bypass-permissions 위험 수용이 둘 다 있어야 렌더됩니다.</li>
+  <li><b>network ask의 호스트 차이</b>: <code>permission.network: ask</code>는 Claude Code에서 WebFetch/WebSearch 확인 후 허용(permissions <code>ask</code>)으로 표현되지만, Codex는 ask를 표현할 확인된 키가 없어 <code>network_access=false</code>로 차단 쪽으로 제한되고 주석으로 안내됩니다. 양쪽이 같은 "확인 후 허용" 동작은 아닙니다.</li>
   <li><b>auto-merge 게이트</b>: <code>pr.automation: auto-merge</code>는 위험 수용 항목 +
   승인자 + 승인 외부 증거가 모두 있어야 하며 <code>--force</code>로도 우회할 수 없습니다.
   구버전 seed도 같은 정책입니다.</li>
@@ -690,7 +751,7 @@ MoAI의 승인 게이트·manifest 개념, ECC의 사후 감사 아이디어를 
 <p>seed 안의 승인자·승인 시각 기록만으로는 증거가 부족하므로, 외부 시스템에 남는 증거 참조를
 <code>interview.approval_evidence: {type: git-commit|pr|codeowners, ref: "..."}</code>로 연결합니다.
 auto-merge, PM full, 고위험(<code>project.risk: high|regulated|sensitive-data</code>)이면 없으면 거부하고, 그 외에는 없으면 WARN입니다.</p>
-<p class="small muted">검사는 참조의 <b>형식만</b> 봅니다. 참조 대상이 실제로 존재하는지,
+<p class="small muted">검사는 참조 형식에 더해 오프라인으로 가능한 실존 확인(git 커밋·CODEOWNERS 파일)을 합니다. PR 실존과
 승인자가 실제로 승인했는지는 코드로 확인할 수 없어 사람이 git/PR/CODEOWNERS에서 대조해야 합니다.
 <code>approved_at</code>은 날짜 형식을 검증하고 미래 날짜를 거부합니다.</p>
 
@@ -769,6 +830,19 @@ mycurl 같은 부분 문자열, cat here-doc 본문(문서 데이터)은 오탐�
   <b>값을 알 수 없는 변수/명령 치환 결과</b>를 명령 위치에 쓰는 경우.</p>
   <p>결정적 차단은 settings.json deny와 샌드박스가 담당하고, 훅은 이중 방어입니다.
   이 한계는 생성 파일과 문서에도 명시돼 있습니다.</p>
+  <p>샌드박스 최종 방어로 settings의 <code>sandbox.filesystem.denyRead</code>에
+  seed <code>deny_paths</code>를 렌더하고 doctor가 반영을 검증합니다. 단 설정
+  반영(enabled)과 실제 강제(active)는 다릅니다 — 플랫폼·세션이 강제를
+  결정하므로 실제 세션에서 .env 읽기가 막히는지 확인해야 합니다.
+  denyRead는 deny_paths에 적힌 경로만 막으므로 .env.local·하위 폴더 .env는
+  deny_paths에 넣거나 훅 차단에 의존합니다.</p>
+  <p>network=ask에서는 전송 명령 직접 형태만 승인 요청이 걸리고,
+  래퍼·복합 명령으로 감싼 형태는 승인 우회라 훅이 차단합니다.
+  하네스 상태 파일(settings·훅·루트 verify.sh·policy 등)은 직접 편집이
+  차단되며 seed를 고쳐 재렌더하는 경로로만 바꿉니다. 읽기 목적 복사
+  (백업)·chmod·하위 서비스 자체 verify.sh 편집은 허용합니다. 보존 권한은
+  재렌더로 자동 승인되지 않고 <code>--accept-preserved</code> 명시
+  승인으로만 기록됩니다.</p>
 </div>
 <p>랄프 루프도 같은 원칙으로 게이트를 고정합니다. 반복 시작 시 verify.sh·보호 훅·settings·
 Codex 설정 해시와 작업 원장 스냅샷을 고정하고, 에이전트/리뷰어/verify 실행 뒤 달라졌으면
@@ -920,14 +994,14 @@ macOS에서도 동작하도록 python3로 겁니다. Claude Code 샌드박스는
 <ul>
   <li><b>TDD로 개발</b>: 새 테스트를 먼저 작성해 실패(red)를 확인한 뒤 구현해 통과(green)시키는
   순서를 버전마다 지켰습니다. 감리·리뷰 지적(P0/P1/P2)은 반례를 재현하는 실패 테스트부터 만들었습니다.</li>
-  <li><b>규모</b>: 표준 라이브러리 unittest 총 <b>567개</b>(v0.10.0). 패키지 루트에서
+  <li><b>규모</b>: 표준 라이브러리 unittest 총 <b>797개</b>(v0.11.0). 패키지 루트에서
   <code>python3 -m unittest discover -s tests -v</code>로 실행합니다.</li>
   <li><b>커버리지</b>: coverage.py 없이 표준 라이브러리 trace 방식
   (<code>scripts/coverage_report.py</code>, sitecustomize 주입 + <code>sys.settrace</code>)으로
   테스트 서브프로세스까지 수집합니다. 생성 스크립트 사본과 <code>*_template.py</code>는 제외한 수치로,
   v0.9.2 기준 합계 <b>81.9%</b> (4978/6080)입니다.</li>
-  <li>테스트 파일은 버전별 관심사로 나뉩니다. 보안(test_v150_security), Windows 이식성
-  (test_v151~v154), 관점 확장, 설계자 관점, 대시보드 탭·그래프, P1/P2 시정, 방법론, 세션 시작 잔소리 등입니다.</li>
+  <li>테스트 파일은 주제별 관심사로 나뉩니다. 보안(test_security_hardening), Windows 이식성
+  (test_windows_*·test_prompt_stdin), 관점 확장, 설계자 관점, 대시보드 탭·그래프, P1/P2 시정, 방법론, 세션 시작 잔소리 등입니다.</li>
   <li><b>목(mock)의 한계</b>: gh/codex/열기 명령은 목으로 검증했습니다. Windows 목은
   <code>.bat</code> 래퍼와 python 헬퍼 기록 방식으로 cmd 특수문자·여러 줄 인자 문제까지 다뤘지만,
   실제 gh/PR·Codex 세션 동작을 대신하지는 못합니다.</li>
@@ -961,7 +1035,7 @@ macOS에서도 동작하도록 python3로 겁니다. Claude Code 샌드박스는
   <tr><th>단계</th><th>무슨 일이 일어나나</th></tr>
   <tr><td>Phase 0 스캔</td><td class="wrap-cell">레포를 자동 스캔해 스택·구조·기존 하네스·검증 수단을 탐지합니다. 코드가 답할 수 있는 것은 묻지 않습니다.</td></tr>
   <tr><td>Phase 0.5 스펙</td><td class="wrap-cell">소스도 스펙도 없으면 스펙 인터뷰부터 할지 먼저 묻습니다. 기존 스펙이 있으면 보강 항목을 찾아 보고합니다.</td></tr>
-  <tr><td>Phase 1 인터뷰</td><td class="wrap-cell">게이트 차원(권한·검증)은 한 질문씩, 독립 차원은 frontier 라운드로 묻습니다. 가장 약한 차원부터 공략합니다.</td></tr>
+  <tr><td>Phase 1 심층 인터뷰</td><td class="wrap-cell">게이트 차원(권한·검증)은 한 질문씩, 독립 차원은 frontier 라운드로 묻습니다. 가장 약한 차원부터 공략합니다.</td></tr>
   <tr><td>Phase 2 결정화</td><td class="wrap-cell">결정·근거·기각 대안·가정을 <code>harness-seed.yaml</code>에 기록하고 게이트를 검증합니다.</td></tr>
   <tr><td>Phase 3 승인</td><td class="wrap-cell">seed 요약, 생성 파일 목록, 기존 파일 충돌 처리 방식, 미결·가정을 보여줍니다.</td></tr>
   <tr><td>Phase 4 생성</td><td class="wrap-cell">diff 미리보기 후 결정적으로 렌더합니다. 기존 파일은 덮어쓰지 않습니다.</td></tr>
@@ -975,6 +1049,7 @@ macOS에서도 동작하도록 python3로 겁니다. Claude Code 샌드박스는
 <h3>선택지별 차이</h3>
 <table>
   <tr><th>선택지</th><th>값별 차이</th></tr>
+  <tr><td>인터뷰 수준</td><td class="wrap-cell">easy(쉬운 모드, 선권고)는 쉬운 말·예시·결과 설명으로 묻고 묶음 질문과 권고안 기본값으로 질문 수를 줄이며, 전문 용어는 처음 한 번만 괄호로 병기하고 내부 개념(clarity·frontier)은 노출하지 않습니다. 승인·경고·비용·되돌리기 판단 보조도 함께 보여 줍니다. expert(전문가 모드)는 전문 용어·선택지·수치를 그대로 제시해 디테일하게 설정하고, "전문가가 알아서 해" 위임 시 권고안으로 일괄 진행하되 위임 범위·근거를 기록합니다. 판정 기준·필수 결정 항목·게이트는 모드와 무관하게 동일하고, 중간에 "전문가 모드로 바꿔줘"/"쉬운 모드로 바꿔줘"로 전환할 수 있으며 선택은 seed와 state에 기록돼 다음 세션에도 유지됩니다.</td></tr>
   <tr><td>대상 호스트</td><td class="wrap-cell">claude-code는 <code>CLAUDE.md</code>·<code>.claude/settings.json</code>·규칙·에이전트·스킬·<code>.mcp.json</code>,
   codex는 <code>AGENTS.md</code>·<code>.codex/config.toml</code>·<code>.codex/hooks.json</code>·<code>.agents/skills/</code>를 만듭니다.
   both는 양쪽 모두 만들되 공통 파일(seed/policy/verify/훅 스크립트)은 한 벌만 만듭니다.
@@ -1002,6 +1077,20 @@ macOS에서도 동작하도록 python3로 겁니다. Claude Code 샌드박스는
   고르면 보고 주기(<code>implementation.ralph_report_interval</code>)도 그 자리에서 물어
   시작 전 예상 소모·보고 주기·중단 방법을 안내해 한 번 더 확인합니다.
   기존 seed에 mode 값이 있으면 다시 묻지 않습니다.</td></tr>
+  <tr><td>서브에이전트 모델</td><td class="wrap-cell">기본은
+  <code>cost.model_policy: inherit</code>로, Claude 에이전트와 reviewer 파일에
+  <code>model: inherit</code>를 적어 현재 사용자가 쓰는 모델을 상속합니다.
+  Codex도 AGENTS.md에 현재 모델 사용을 명시합니다. 티어 구분
+  (<code>tiered</code>: fast=haiku/standard=sonnet/deep=opus)은 상위 모델을
+  쓸 수 있어 명시 승인 기록(<code>cost.model_upgrade_approval</code>,
+  scope=tiered/all)이 있을 때만 적용합니다. 현재 모델이 낮은 모델이면
+  reviewer 검증 품질이 떨어질 수 있음을 경고하고, 전체 티어 대신
+  <code>cost.verification_model_tier: standard|deep</code>로 reviewer와
+  <code>verification: true</code> 역할만 올릴 수 있습니다. 이 경우도
+  scope=verification/all 승인 기록이 필요하며, 승인 없거나 기록이
+  불완전하면 실제 생성값은 inherit로 되돌아가고 경고가 나옵니다.
+  구버전 <code>single</code>과 미지정도 현재 모델 상속이며 sonnet으로
+  고정하지 않습니다.</td></tr>
   <tr><td>잔소리 모드</td><td class="wrap-cell">summary(선권고·구버전 seed 기본)는 건수와 가장 오래된 항목·다음 행동 한 줄,
   detail은 항목 목록까지 출력합니다. off는 훅을 배선하지 않습니다.
   기한 초과·장기 차단(3일 이상)·담당 미정·기한 임박이
@@ -1081,8 +1170,11 @@ macOS에서도 동작하도록 python3로 겁니다. Claude Code 샌드박스는
   파일:줄·실패 시나리오·재현 테스트를 리포트받습니다. 랄프 자동 실행은 1회뿐이며
   최종 커밋·PR 전에 루프 시작 SHA 기준 diff(앞선 작업 커밋분 포함)로 실행하고
   P0/P1이면 PR을 열지 않고 사람 확인으로 넘깁니다. 수정-재리뷰 최대 2라운드는
-  메인 세션 절차입니다. codex CLI가 없으면 경고 후 사람 확인
-  단계로 넘어가고 PR 요약에 교차 리뷰 미수행을 표시합니다.</li>
+  메인 세션 절차입니다. 확정된 교차 리뷰를 수행하지 못하면(CLI 없음·
+  실행 실패·타임아웃·빈 출력·판정 줄 없음) 랄프는 완료로 선언하지 않고 pending으로 남겨
+  재실행 때 재시도하며, 메인 세션에서는 사람 확인 후 PR 요약에 교차
+  리뷰 미수행을 표시합니다. 단 시작 SHA가 없어 fallback(codex review --uncommitted)으로 돌면 판정 줄 형식은 요구하지 않고 P0/P1 토큰 검사만 하며, 비고에 fallback으로 구분해 기록합니다. 빈 출력과 인코딩 깨짐(NUL·UTF-16·대체 문자 과다)은 fallback에서도 pending입니다. PR 본문 교차 리뷰 섹션은 원장 cross_note가
+  자동 연동되고 없으면 미기록으로 표시됩니다.</li>
   <li>오케스트레이션: 게이트에서 방식(sequential|external|off, 선권고 순차
   랄프, 토큰 경고 고지)을 묻고 seed에 기록합니다. 작업 패킷 필드
   (owned_paths·interface_contract·merge_order), 병렬 가능 판정 게이트,
@@ -1136,10 +1228,10 @@ blocked 잔존 시 랄프 완료 선언 금지와 후단 단계(교차 리뷰·�
 (<code>pytest || cat log</code>·다른 검사 후속·trap·부정·버전 출력)를 거부하고,
 리워드 설정 탐지는 pom/gradle·vite/playwright·codecov·래퍼 스크립트·
 CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 기획 REQ는
-구현 대상에서 제외되고, 숫자 id는 문자열로 정규화됩니다.</p>
+구현 대상에서 제외되고, 숫자 id는 문자열로 정규화됩니다. 코덱스 검토 권고 묶음(apply_patch fail-closed, auto-merge 브랜치 보호·필수 리뷰·필수 체크 사전 확인, 보존 allow·MCP 해시, 승인 증거 오프라인 실존 확인)과 전체리뷰5 권고(공허 verify 단언형 fallback·정보 전용 명령 거부, pom/gradle 테스트 exclude 탐지)도 반영했습니다.</p>
 
 <h2 id="d-limits">알려진 한계와 실측 공백</h2>
-<p>v0.10.0은 <b>파일럿 단계</b>입니다. 자동 테스트 567개와 예제 렌더 후 doctor FAIL 0은 확인됐지만,
+<p>v0.11.0은 <b>파일럿 단계</b>입니다. 자동 테스트 797개와 예제 렌더 후 doctor FAIL 0은 확인됐지만,
 아래 항목은 아직 실측되지 않았습니다. 확인 안 된 항목을 확인된 것처럼 쓰지 않습니다.</p>
 <table>
   <tr><th>항목</th><th>상태</th></tr>
@@ -1153,7 +1245,7 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 기획 RE
   <tr><td>Codex 실제 세션</td><td class="wrap-cell"><span class="tag unverified">미실측</span>
   AGENTS.md/config.toml/hooks.json 생성과 apply_patch 입력 처리는 목·단위 테스트로만 검증했습니다.
   프로젝트 신뢰·훅 신뢰 승인 후 실제 차단 여부와 config 매핑 적용은 확인이 필요합니다.
-  Codex 에이전트/규칙 파일 형식과 모델 티어 매핑은 공식 확인하지 못해 생성하지 않습니다.</td></tr>
+  Codex 에이전트/규칙 파일 형식과 승인된 티어의 Codex 모델 매핑은 공식 확인하지 못해 생성하지 않습니다. 기본은 현재 사용자가 쓰는 모델이며, 상위 모델은 seed 승인 기록이 있을 때만 승인 범위 안에서 씁니다. 실제 세션에서 model: inherit가 현재 모델로 실행되는지는 미실측입니다.</td></tr>
   <tr><td>gh/PR·Issues 실환경</td><td class="wrap-cell"><span class="tag unverified">미실측</span>
   PR 자동화와 GitHub Issues 연동은 dry-run·목 검증만 했습니다. gh 인증·push 권한,
   라벨/마일스톤 사전 생성, auto-merge 브랜치 보호 설정은 실환경에서 확인해야 합니다.</td></tr>
@@ -1171,7 +1263,7 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 기획 RE
   <li><b>보호 훅 우회 잔여</b>: 인터프리터 경유 실행, 스크립트 파일 내용, 알 수 없는 치환 결과 실행은
   잡지 못합니다. 결정적 차단은 deny와 샌드박스가 담당합니다.</li>
   <li><b>doctor 변조 탐지</b>: seed+policy+manifest를 함께 일관되게 변조하면 탐지할 수 없고,
-  승인 증거는 기록의 존재·형식만 검사합니다.</li>
+  승인 증거는 형식과 오프라인 실존(git 커밋·CODEOWNERS 파일)까지만 검사합니다.</li>
   <li><b>TDD 선행 검증</b>: required 모드도 커밋 순서·기록과 reviewer 판정으로 보완하는 것이며,
   기록 자체를 꾸미면 잡을 수 없습니다.</li>
   <li><b>PM은 파일 기반</b>: 정적 대시보드는 스냅샷이고 실시간은 로컬 서버 접속의 실행 탭뿐이며, 외부 서비스 상시 연동이 아닙니다.
@@ -1259,7 +1351,7 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 기획 RE
   <td class="wrap-cell">파일럿에서 승인 기록 작성 오류가 반복되고, 증거 확인을 건너뛰지
   않는 입력 보조 형태로 제한할 수 있을 때 결정합니다.</td></tr>
   <tr><td>승인 증거 바인딩<br>(증거 실재·seed 내용과의 연결 기계 검증)</td>
-  <td class="wrap-cell">현재 승인 증거는 기록의 존재·형식만 검사하고, 참조가 실제
+  <td class="wrap-cell">현재 승인 증거는 형식과 오프라인 실존(git 커밋·CODEOWNERS 파일)까지 검사하고, 참조가 실제
   커밋·PR·CODEOWNERS 승인과 seed 내용에 묶였는지는 기계로 증명하지 못합니다.
   외부 앵커 체계가 팀마다 달라 패키지가 단정할 수 없습니다.</td>
   <td class="wrap-cell">승인 증거로 인정할 외부 기록과 검증 방법이 팀 정책으로 정해진 뒤,
@@ -1306,15 +1398,16 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 기획 RE
 <p class="small muted">측정 항목은 파일럿 검증 체크리스트의
 “파일럿 이후 검토 항목 결정용 측정” 절에서 기록합니다.</p>
 <details>
-  <summary>최근 버전 변경 요약 (구 1.7.0 ~ 0.10.0)</summary>
+  <summary>최근 버전 변경 요약 (구 1.7.0 ~ 0.11.0)</summary>
   <div class="body">
     <ul>
+      <li><b>0.11.0</b> — v0.10.0 안에서 누적된 실행 모니터링·코드 지도·UX 인터뷰·모델 상속·인터뷰 모드·초보자 프리셋 등 기능 세대 변화를 반영해 버전을 올렸습니다. 파일럿 단계 표기는 유지합니다.</li>
       <li><b>0.10.0</b> — AC 구조화 스키마 세대 교체로 버전을 올렸습니다. 수용 기준이 구조화 AC 목록
       (id·format·scenario_type·Given-When-Then/체크리스트·verifies·verification)이 되고 정책·지표·예외·테스트에
       POL-/MET-/EXC-/TEST- ID를 부여해 req_check가 연결을 검사합니다. 구형 문자열 acceptance는 정규화 호환 +
       마이그레이션 안내(P2). 신호 있는 개발 REQ만 BDD 판정+근거를 기록하고 required 범주 누락은 P1,
       간이 경로는 기본값 처리, 대시보드 상세에 BDD 판정 표시. 게이트 4단계·승인 해시·constitution·
-      lite 프로필·신호 점수·methodology.sdd 중복 기록은 불필요 판정이라 넣지 않았습니다. 같은 버전 안에서 다관점 검토를 반영해 조건부 관점(디자인/감리/데이터/운영, 신호 있을 때만)·perspective_reviews 최소형 기록(reviewer 금지)·decisions 결정 로그를 추가했습니다. 같은 버전 안에서 영향 목록 검사(code_paths 기록 + impact_check.py 역추적 목록, 랄프·reviewer 전달, 자동 수정 없음)도 추가했습니다. 같은 버전 안에서 Codex 교차 리뷰 절차(게이트에서 사용 여부 선택, 읽기 전용, 수정-재리뷰 최대 2라운드, codex 없으면 경고 후 사람 확인)도 추가했습니다. 같은 버전 안에서 게이트 보강 필수 7건(render req_check P1 재검사 차단, reward 기준선 고정, verify 공허 구성 거부, 측정 정규식 수정, create_pr 실행 시점 재확인, doctor stale 거부 면제 제거·추가 파일 탐지, 교차 리뷰 PR 전 실행)도 반영했습니다. 같은 버전 안에서 오케스트레이션 지금 반영분(게이트 방식 선택 기록, orchestration.md 가이드·외부 연동 계약, 순차 랄프 ready-set·blocked 계속·실패 피드백)도 추가했습니다. 같은 버전 안에서 목표·회귀범위 보강(지표 baseline·measure, 비기능 허용 회귀 범위 budget/tolerance, 비어 있으면 P2)과 제품 방향 결정 단계(형태·구조·배포 환경을 대표 질문으로 선권고, product_direction·decisions 기록, 비어 있으면 P2)도 추가했습니다. 같은 버전 안에서 안티그래비티 점검 수용 항목도 반영했습니다(main 직접 커밋 테스트 약화 경고 병행 검사, 교차 리뷰 시작 SHA 기준 diff, 공허 명령 우회 차단·오탐 제거, verify 거부 메시지 셸 확장 이스케이프, orchestration off/external 경고, 구형 acceptance 마이그레이션 안내 렌더 노출, 제품 방향/토폴로지 불일치 P2, 의미적 assert 약화 P2 경고). 같은 버전 안에서 전체 리뷰 P1 다섯 건도 반영했습니다(공허 verify 복합 꼬리 우회 차단, main 직접 커밋 약화 뒤 무해한 커밋이 쌓여도 최근 커밋 개별 검사로 탐지하고 reviewer 지침에 --base 명시, 자동 merge 표기에 fan-in 한정어, 신규 절차 실세션 점검을 체크리스트 Windows 절 밖으로 분리해 점검 프롬프트에 추가, 트리거 축소본과 eval 전수 기준 관계 명시). 같은 버전 안에서 전체 리뷰2 선권고 묶음도 반영했습니다(공허 verify leaf 목록 밖 변형 차단 — exit 0; pytest, pytest || cd . 등, reward 폴백 검사 범위를 최근 500개 커밋 중 테스트·통과 기준 파일을 건드린 최근 100개 커밋으로 확대해 무해한 커밋이 10개 이상 쌓여도 main 직접 커밋 약화 탐지, 교차 리뷰 "P0/P1 지적 없음" 오탐 수정 — 판정 줄 표기 기준, CHANGELOG fan-in 자동 merge 한정어 누락 수정). 같은 버전 안에서 실행 오피스 모니터링도 추가했습니다(실행 이벤트 원장 reports/execution-events.jsonl, 대시보드 실행 탭 오피스/카드/타임라인, 같은 대시보드를 127.0.0.1 로컬 서버로 띄우는 --serve 수동 모드 — 주소만 출력·자동 열기 없음·종료 Ctrl+C, 정적 파일은 스냅샷 표시, 서브에이전트 SubagentStart/SubagentStop 선택 연동 훅은 기본 배선 없음·실세션 미검증). 같은 버전 안에서 실행 탭 캐릭터를 역할별 색·소품·명찰과 상태별 표정·자세·말풍선으로 시각화했습니다. 같은 버전 안에서 감리·전체 리뷰 P1 묶음도 반영했고, 코드 지도 최소 구현(기본 꺼짐·수동 생성·조언 전용, 모듈·파일·import 기계 추출, 낡음 자가 검사, impact_check 그래프 추론 구분)도 추가했습니다.</li>
+      lite 프로필·신호 점수·methodology.sdd 중복 기록은 불필요 판정이라 넣지 않았습니다. 같은 버전 안에서 다관점 검토를 반영해 조건부 관점(디자인/감리/데이터/운영, 신호 있을 때만)·perspective_reviews 최소형 기록(reviewer 금지)·decisions 결정 로그를 추가했습니다. 같은 버전 안에서 영향 목록 검사(code_paths 기록 + impact_check.py 역추적 목록, 랄프·reviewer 전달, 자동 수정 없음)도 추가했습니다. 같은 버전 안에서 Codex 교차 리뷰 절차(게이트에서 사용 여부 선택, 읽기 전용, 수정-재리뷰 최대 2라운드, codex 없으면 경고 후 사람 확인)도 추가했습니다. 같은 버전 안에서 게이트 보강 필수 7건(render req_check P1 재검사 차단, reward 기준선 고정, verify 공허 구성 거부, 측정 정규식 수정, create_pr 실행 시점 재확인, doctor stale 거부 면제 제거·추가 파일 탐지, 교차 리뷰 PR 전 실행)도 반영했습니다. 같은 버전 안에서 오케스트레이션 지금 반영분(게이트 방식 선택 기록, orchestration.md 가이드·외부 연동 계약, 순차 랄프 ready-set·blocked 계속·실패 피드백)도 추가했습니다. 같은 버전 안에서 목표·회귀범위 보강(지표 baseline·measure, 비기능 허용 회귀 범위 budget/tolerance, 비어 있으면 P2)과 제품 방향 결정 단계(형태·구조·배포 환경을 대표 질문으로 선권고, product_direction·decisions 기록, 비어 있으면 P2)도 추가했습니다. 같은 버전 안에서 안티그래비티 점검 수용 항목도 반영했습니다(main 직접 커밋 테스트 약화 경고 병행 검사, 교차 리뷰 시작 SHA 기준 diff, 공허 명령 우회 차단·오탐 제거, verify 거부 메시지 셸 확장 이스케이프, orchestration off/external 경고, 구형 acceptance 마이그레이션 안내 렌더 노출, 제품 방향/토폴로지 불일치 P2, 의미적 assert 약화 P2 경고). 같은 버전 안에서 전체 리뷰 P1 다섯 건도 반영했습니다(공허 verify 복합 꼬리 우회 차단, main 직접 커밋 약화 뒤 무해한 커밋이 쌓여도 최근 커밋 개별 검사로 탐지하고 reviewer 지침에 --base 명시, 자동 merge 표기에 fan-in 한정어, 신규 절차 실세션 점검을 체크리스트 Windows 절 밖으로 분리해 점검 프롬프트에 추가, 트리거 축소본과 eval 전수 기준 관계 명시). 같은 버전 안에서 전체 리뷰2 선권고 묶음도 반영했습니다(공허 verify leaf 목록 밖 변형 차단 — exit 0; pytest, pytest || cd . 등, reward 폴백 검사 범위를 최근 500개 커밋 중 테스트·통과 기준 파일을 건드린 최근 100개 커밋으로 확대해 무해한 커밋이 10개 이상 쌓여도 main 직접 커밋 약화 탐지, 교차 리뷰 "P0/P1 지적 없음" 오탐 수정 — 판정 줄 표기 기준, CHANGELOG fan-in 자동 merge 한정어 누락 수정). 같은 버전 안에서 실행 오피스 모니터링도 추가했습니다(실행 이벤트 원장 reports/execution-events.jsonl, 대시보드 실행 탭 오피스/카드/타임라인, 같은 대시보드를 127.0.0.1 로컬 서버로 띄우는 --serve 수동 모드 — 주소만 출력·자동 열기 없음·종료 Ctrl+C, 정적 파일은 스냅샷 표시, 서브에이전트 SubagentStart/SubagentStop 선택 연동 훅은 기본 배선 없음·실세션 미검증). 같은 버전 안에서 실행 탭 캐릭터를 역할별 색·소품·명찰과 상태별 표정·자세·말풍선으로 시각화했습니다. 같은 버전 안에서 감리·전체 리뷰 P1 묶음도 반영했고, 코드 지도 최소 구현(기본 꺼짐·수동 생성·조언 전용, 모듈·파일·import 기계 추출, 낡음 자가 검사, impact_check 그래프 추론 구분)도 추가했습니다. 같은 버전 안에서 클로드 코드 검증 수용 항목도 반영했습니다(Windows codex 목 주입 방식 교체, 확정된 교차 리뷰 미수행 시 랄프 pending 유지+비정상 종료·재실행 재시도, Windows 임시 폴더 정리 재시도, PR 본문 교차 리뷰 섹션·cross_note 자동 연동·미기록 표시). 같은 버전 안에서 클로드 코드 검증 2차 수용 항목도 반영했습니다(Windows bash 백슬래시 경로 테스트 수정, cp949 교차 리뷰 출력 fallback 디코드, 빈 출력·판정 줄 없음 fail-closed). 같은 버전 안에서 클로드 코드 검증 3차 수용 항목도 반영했습니다(Windows doctor shim .cmd 목 병행·확장자 없는 목 검사 확대, 비git fallback 교차 리뷰 비정상 출력 fail-closed·fallback 비고 구분). 같은 버전 안에서 서브에이전트 모델 기본값을 현재 모델 상속(model: inherit)으로 바꾸고, 낮은 현재 모델의 reviewer 품질 경고를 인터뷰·가이드에 명시했으며, 티어 구분과 검증 역할 상향은 seed 명시 승인 기록이 있을 때만 적용하고 승인 없으면 상속으로 되돌리게 했습니다.</li>
       <li><b>0.9.8</b> — TDD 모드 선택을 구성 인터뷰에서 스펙 확정 게이트(구현 착수 전)로 이동.
       기획 명확성 게이트 강화(목적·성공 지표·제외 범위 필수, 모호 표현 되묻기, 가정 금지),
       기획→개발 번역 대응 표시, req_check 기획 누락 P1·모호 표현 P2, Grill Me 기획 명확성 판정.
@@ -1336,7 +1429,7 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 기획 RE
       <code>WARN 0</code> 단언을 <code>FAIL 0</code> 기준으로 바꿨습니다.</li>
       <li><b>0.9.4</b> — cp949 콘솔 출력 크래시 공통 처리(모든 CLI·생성 훅 UTF-8
       재구성), traceability 원장 수동 기입 명시와 불일치 경고(doctor WARN·req_check P2),
-      doctor sandbox 설정/실제 강제 구분과 훅 Python 해석 점검, 대시보드 열기 종료 코드 확인.</li>
+      doctor sandbox 설정(denyRead 포함)/실제 강제 구분과 훅 Python 해석 점검, 대시보드 열기 종료 코드 확인.</li>
       <li><b>0.9.3</b> — 세션 시작 잔소리 추가. <code>pm.nag_on_start</code>(off/summary/detail,
       선권고 summary)로 기한 초과·장기 차단·담당 미정·기한 임박을 텍스트로 상기시키며,
       대시보드와 독립적으로 켜고 끕니다. 항목이 없으면 무출력입니다.</li>
@@ -1357,7 +1450,7 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 기획 RE
 </section>
 
 <footer>
-  <p>harness-interview v0.10.0 기준 가이드입니다. 패키지의 README·SKILL.md·references·CHANGELOG
+  <p>harness-interview v0.11.0 기준 가이드입니다. 패키지의 README·SKILL.md·references·CHANGELOG
   내용과 일치하게 작성했으며, 미실측 항목은 그렇게 표시했습니다.</p>
 </footer>
 </div>

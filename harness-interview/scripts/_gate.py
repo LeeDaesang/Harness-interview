@@ -45,6 +45,8 @@ import copy
 import datetime
 import os
 import re
+import subprocess
+import os
 import sys
 import os as _os
 sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -53,7 +55,7 @@ ensure_python_version()
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _yaml_guard import load_yaml_file, safe_load_yaml  # noqa: E402,F401
+from _yaml_guard import load_yaml_file  # noqa: E402
 
 HARNESS_WEIGHTS = {
     "goal": 0.14, "topology": 0.14, "stack": 0.08, "autonomy": 0.10,
@@ -203,6 +205,10 @@ def normalize_implementation(seed_or_implementation):
             or interval < 0:
         interval = 0
     cross = _cross_review_value(value)
+    def _cap(key):
+        cap = value.get(key)
+        return cap if isinstance(cap, int) and not isinstance(cap, bool) \
+            and cap >= 1 else None
     orch = value.get("orchestration")
     orch = "off" if orch is False else orch
     return {
@@ -214,6 +220,8 @@ def normalize_implementation(seed_or_implementation):
         "orchestration": orch if orch in ORCHESTRATION_MODES
         else "sequential",
         "orchestration_confirmed": orchestration_confirmed(value),
+        "ralph_max_iterations": _cap("ralph_max_iterations"),
+        "ralph_max_attempts": _cap("ralph_max_attempts"),
     }
 
 
@@ -266,9 +274,7 @@ PM_LEGACY_DASHBOARD_FIELDS = ("dashboard_on_start",
 PM_NAG_ON_START = ("off", "summary", "detail")
 # 잔소리는 텍스트 출력만이라 구버전 seed에도 summary를 기본으로 켠다
 # (동의 게이트 불필요). 끄려면 off를 명시한다.
-PM_RECOMMENDED_NAG_ON_START = "summary"
 PM_DEFAULT_NAG_ON_START = "summary"
-PM_NAG_LONG_BLOCKED_DAYS = 3
 PM_DEFAULT_REPORT_PATH = "docs/pm-report.md"
 PM_DEFAULT_OVERDUE_WARN_DAYS = 3
 
@@ -342,6 +348,282 @@ def normalize_pm(seed_or_pm):
         "nag_on_start": nag,
     }
 
+
+
+# 서브에이전트 모델 정책: 기본은 사용자가 현재 쓰는 모델 상속이다.
+# tiered 구분이나 reviewer 등 검증 역할 상향은 현재 모델보다 상위
+# 모델을 쓸 수 있으므로 seed의 명시 승인 기록이 있을 때만 적용한다.
+# 승인이 없거나 불완전하면 요청값을 지우지 않고 상속으로 되돌린다.
+MODEL_POLICIES = ("inherit", "tiered", "single")
+VERIFICATION_MODEL_TIERS = ("inherit", "standard", "deep")
+MODEL_TIERS = {"fast": "haiku", "standard": "sonnet", "deep": "opus"}
+MODEL_UPGRADE_SCOPES = ("tiered", "verification", "all")
+
+
+def _cost_section(seed_or_cost):
+    value = seed_or_cost
+    if isinstance(value, dict) and isinstance(value.get("cost"), dict):
+        value = value["cost"]
+    return value if isinstance(value, dict) else {}
+
+
+def model_upgrade_approval_problems(cost):
+    """상향 승인 기록의 형식 문제 목록. 기록 자체가 없으면 빈 목록.
+
+    승인 기록이 있는데 형식이 깨졌으면 승인으로 인정하지 않는다.
+    실제 승인 여부·승인자 신원은 seed 밖에서 사람이 대조해야 한다.
+    """
+    approval = _cost_section(cost).get("model_upgrade_approval")
+    if approval is None:
+        return []
+    label = "cost.model_upgrade_approval"
+    if not isinstance(approval, dict):
+        return [f"타입 오류: {label}은(는) 맵이어야 합니다 "
+                f"(현재: {type(approval).__name__})"]
+    problems = []
+    if not isinstance(approval.get("approved"), bool):
+        problems.append(
+            f"타입 오류: {label}.approved는 불리언이어야 합니다 "
+            f"(현재: {approval.get('approved')!r})")
+    if approval.get("scope") not in MODEL_UPGRADE_SCOPES:
+        problems.append(
+            f"값 오류: {label}.scope={approval.get('scope')!r} "
+            f"(가능: {list(MODEL_UPGRADE_SCOPES)})")
+    approver = approval.get("approver")
+    if not isinstance(approver, str) or not approver.strip():
+        problems.append(
+            f"필수 항목 누락/타입 오류: {label}.approver "
+            "(비어 있지 않은 문자열)")
+    approved_at = approval.get("approved_at")
+    parsed = parse_approved_at(approved_at)
+    if parsed is None:
+        problems.append(
+            f"형식 오류: {label}.approved_at={approved_at!r} "
+            "(YYYY-MM-DD 또는 ISO 일시)")
+    elif parsed > datetime.date.today():
+        problems.append(
+            f"값 오류: {label}.approved_at={approved_at!r}은(는) "
+            "미래 날짜입니다")
+    reason = approval.get("reason")
+    if not isinstance(reason, str) or len(reason.strip()) < 10:
+        problems.append(
+            f"필수 항목 누락/길이 오류: {label}.reason은(는) "
+            "10자 이상 문자열이어야 합니다")
+    return problems
+
+
+def _model_upgrade_approved(cost, scope):
+    approval = _cost_section(cost).get("model_upgrade_approval")
+    return (isinstance(approval, dict)
+            and approval.get("approved") is True
+            and approval.get("scope") in (scope, "all")
+            and not model_upgrade_approval_problems(cost))
+
+
+def normalize_model_policy(seed_or_cost):
+    """모델 정책 정규화 (렌더/policy/doctor 공용).
+
+    - 미지정·inherit·구버전 single: 현재 사용자가 쓰는 모델 상속.
+      single의 옛 sonnet 고정은 제거했다.
+    - tiered: 명시 승인(scope tiered/all)이 있을 때만 티어 구분.
+    - verification_model_tier standard/deep: 명시 승인(scope
+      verification/all)이 있을 때만 검증 역할 상향.
+    - 승인 없으면 요청은 기록에 남기되 실제 적용은 inherit다.
+    """
+    cost = _cost_section(seed_or_cost)
+    requested = cost.get("model_policy") or "inherit"
+    if requested not in MODEL_POLICIES:
+        requested = "inherit"
+    verification_tier = cost.get("verification_model_tier") or "inherit"
+    if verification_tier not in VERIFICATION_MODEL_TIERS:
+        verification_tier = "inherit"
+    approval = cost.get("model_upgrade_approval")
+    approval_record = None
+    if isinstance(approval, dict):
+        approval_record = {
+            "approved": approval.get("approved") is True,
+            "scope": approval.get("scope"),
+            "approver": approval.get("approver"),
+            "approved_at": (str(approval.get("approved_at"))
+                            if approval.get("approved_at") is not None
+                            else None),
+            "reason": approval.get("reason"),
+        }
+    tiered_approved = (requested == "tiered"
+                       and _model_upgrade_approved(cost, "tiered"))
+    verification_approved = (
+        verification_tier != "inherit"
+        and _model_upgrade_approved(cost, "verification"))
+    return {
+        "model_policy": requested,
+        "effective_model_policy": "tiered" if tiered_approved else "inherit",
+        "verification_model_tier": verification_tier,
+        "effective_verification_model_tier": (
+            verification_tier if verification_approved else "inherit"),
+        "model_upgrade_approval": approval_record,
+        "model_upgrade_approval_problems":
+            model_upgrade_approval_problems(cost),
+        "tiered_approved": tiered_approved,
+        "verification_upgrade_approved": verification_approved,
+    }
+
+
+_INTERVIEW_MODE_ALIASES = {
+    "easy": "easy", "쉬운": "easy", "쉬운 모드": "easy", "쉬움": "easy",
+    "expert": "expert", "전문가": "expert", "전문가 모드": "expert",
+}
+
+
+def normalize_interview_mode(seed):
+    """인터뷰 수준 모드 정규화. 미지정·알 수 없는 값은 쉬운 모드(easy).
+
+    기록값은 easy|expert, 한글 표기(쉬운/전문가)는 읽을 때만 인정한다.
+    모드는 질문 언어·묶음 방식만 바꾸고 판정 기준은 바꾸지 않는다.
+    """
+    interview = seed.get("interview") if isinstance(seed, dict) else None
+    mode = interview.get("mode") if isinstance(interview, dict) else None
+    if isinstance(mode, str):
+        return _INTERVIEW_MODE_ALIASES.get(mode.strip().lower(), "easy")
+    return "easy"
+
+
+_INTERVIEW_PRESET_ALIASES = {
+    "none": "none", "없음": "none", "off": "none",
+    "beginner": "beginner", "초보자": "beginner",
+    "초보자 프리셋": "beginner",
+}
+# 초보자 프리셋 안전 상한. 게이트 기준을 낮추는 값이 아니라
+# 자율성·자동화·비용의 상한이다.
+BEGINNER_MAX_TURNS = 30
+BEGINNER_RALPH_MAX_ITERATIONS = 5
+BEGINNER_RALPH_MAX_ATTEMPTS = 2
+
+
+def normalize_interview_preset(seed):
+    """초보자 프리셋 정규화. 미지정·알 수 없는 값은 none.
+
+    기록값은 none|beginner, 한글 표기(초보자)는 읽을 때만 인정한다.
+    프리셋은 쉬운 모드+안전 기본값+질문 축소이며, 판정 기준·권한
+    승인·위험 수용 기록은 그대로다.
+    """
+    interview = seed.get("interview") if isinstance(seed, dict) else None
+    preset = interview.get("preset") if isinstance(interview, dict) else None
+    if isinstance(preset, str):
+        return _INTERVIEW_PRESET_ALIASES.get(preset.strip().lower(), "none")
+    return "none"
+
+
+def beginner_preset_problems(seed):
+    """초보자 프리셋인데 안전 기본값·비용 상한을 벗어난 항목 목록."""
+    if normalize_interview_preset(seed) != "beginner":
+        return []
+    def section(name):
+        value = seed.get(name) if isinstance(seed, dict) else None
+        return value if isinstance(value, dict) else {}
+    interview = section("interview")
+    autonomy = section("autonomy")
+    permission = section("permission")
+    implementation = section("implementation")
+    cost = section("cost")
+    pr = section("pr")
+    pm = section("pm")
+    problems = []
+
+    def check(condition, message):
+        if not condition:
+            problems.append("초보자 프리셋 위반: " + message)
+
+    check(normalize_interview_mode(seed) == "easy",
+          "interview.mode는 easy(쉬운 모드)여야 합니다")
+    check(autonomy.get("level") in ("ask", "gated"),
+          "autonomy.level은 ask 또는 gated여야 합니다 (auto 금지)")
+    check(autonomy.get("bypass_permissions") in (None, "forbidden"),
+          "autonomy.bypass_permissions는 forbidden이어야 합니다")
+    check(permission.get("sandbox") is True,
+          "permission.sandbox는 true여야 합니다")
+    check(permission.get("sandbox_auto_allow") in (None, False),
+          "permission.sandbox_auto_allow는 false여야 합니다")
+    check(permission.get("network") in ("ask", "deny"),
+          "permission.network는 ask 또는 deny여야 합니다 (allow 금지)")
+    check(bool(permission.get("deny_paths")),
+          "permission.deny_paths가 비어 있으면 안 됩니다")
+    check(bool(permission.get("deny_commands")),
+          "permission.deny_commands가 비어 있으면 안 됩니다")
+    check((pr.get("automation") or "none") in ("none", "draft"),
+          "pr.automation은 none 또는 draft여야 합니다 "
+          "(ready/auto-merge 금지)")
+    check((pm.get("mode") or "none") in ("none", "basic"),
+          "pm.mode는 none 또는 basic이어야 합니다 (full 금지)")
+    check((cost.get("model_policy") or "inherit") in ("inherit", "single"),
+          "cost.model_policy는 inherit여야 합니다 (tiered 금지)")
+    check((cost.get("verification_model_tier") or "inherit") == "inherit",
+          "cost.verification_model_tier는 inherit여야 합니다")
+    max_turns = cost.get("max_turns")
+    check(isinstance(max_turns, (int, float))
+          and not isinstance(max_turns, bool)
+          and 1 <= max_turns <= BEGINNER_MAX_TURNS,
+          f"cost.max_turns는 1~{BEGINNER_MAX_TURNS} 사이로 명시해야 합니다")
+    check(cost.get("require_cost_confirmation") is True,
+          "cost.require_cost_confirmation은 true여야 합니다 "
+          "(비용 상한 실행 전 확인 강제)")
+    for key, limit in (
+            ("ralph_max_iterations", BEGINNER_RALPH_MAX_ITERATIONS),
+            ("ralph_max_attempts", BEGINNER_RALPH_MAX_ATTEMPTS)):
+        value = implementation.get(key)
+        check(isinstance(value, int) and not isinstance(value, bool)
+              and 1 <= value <= limit,
+              f"implementation.{key}는 1~{limit} 사이로 명시해야 합니다")
+    orch = implementation.get("orchestration")
+    orch = "off" if orch is False else orch
+    check(orch in (None, "sequential", "off"),
+          "implementation.orchestration은 sequential 또는 off여야 합니다 "
+          "(external 금지)")
+    return problems
+
+
+def agent_is_verification(agent):
+    """내장 reviewer와 verification: true로 표시한 역할만 검증 역할."""
+    return isinstance(agent, dict) and (
+        agent.get("name") == "reviewer"
+        or agent.get("verification") is True)
+
+
+def agent_model_for(agent, seed, warnings=None):
+    """에이전트 frontmatter model 값. 승인 없는 상향은 inherit."""
+    agent = agent if isinstance(agent, dict) else {}
+    policy = normalize_model_policy(seed)
+    name = agent.get("name") or "reviewer"
+    if (agent_is_verification(agent)
+            and policy["verification_model_tier"] != "inherit"):
+        if policy["verification_upgrade_approved"]:
+            return MODEL_TIERS[policy["verification_model_tier"]]
+        if warnings is not None:
+            warnings.append(
+                f"검증 역할 {name} 모델 상향"
+                f"({policy['verification_model_tier']})은 명시 승인 기록"
+                "(cost.model_upgrade_approval scope=verification/all)이 "
+                "없거나 불완전해 현재 모델 상속(inherit)으로 되돌립니다. "
+                "상위 모델을 쓰려면 인터뷰에서 승인받고 seed에 기록하세요.")
+        if policy["effective_model_policy"] != "tiered":
+            return "inherit"
+        # tiered 자체는 승인됐으므로 아래 티어 매핑까지만 허용한다.
+    if policy["effective_model_policy"] == "tiered":
+        tier = agent.get("model_tier", "standard")
+        if tier not in MODEL_TIERS:
+            if warnings is not None:
+                warnings.append(
+                    f"에이전트 {name}: 알 수 없는 model_tier={tier!r} — "
+                    f"현재 모델 상속(inherit)으로 대체합니다 "
+                    f"(가능: {sorted(MODEL_TIERS)})")
+            return "inherit"
+        return MODEL_TIERS[tier]
+    if policy["model_policy"] == "tiered" and warnings is not None:
+        warnings.append(
+            "모델 티어 구분(tiered)은 현재 모델보다 상위 모델을 쓸 수 "
+            "있어 명시 승인 기록(cost.model_upgrade_approval "
+            "scope=tiered/all)이 필요합니다. 승인 없으면 현재 모델 "
+            "상속(inherit)으로 되돌립니다.")
+    return "inherit"
 
 def validate_pm_section(pm, label="pm"):
     """pm 섹션 열거·타입 검증. (errors, warnings) 반환."""
@@ -744,6 +1026,59 @@ def validate_approval_evidence(evidence, label="interview.approval_evidence"):
     return problems
 
 
+def approval_evidence_offline(evidence, project_dir="."):
+    """오프라인으로 가능한 승인 증거 실존 확인. (problems, warnings) 반환.
+
+    git-commit은 로컬 저장소에 커밋이 실존하는지, codeowners는 참조
+    파일이 실존하는지 본다. pr은 네트워크가 필요해 확인 불가로 고지한다.
+    승인자가 실제로 승인했는지는 여전히 사람이 대조해야 한다.
+    """
+    problems, warnings = [], []
+    if validate_approval_evidence(evidence):
+        return problems, warnings  # 형식 오류는 기존 검사가 맡는다
+    ev_type, ref = evidence.get("type"), evidence.get("ref", "")
+    if ev_type == "git-commit":
+        if not re.fullmatch(r"[0-9a-fA-F]{7,40}", ref):
+            problems.append(
+                f"approval_evidence git-commit ref가 커밋 SHA 형식이 "
+                f"아닙니다: {ref!r}")
+            return problems, warnings
+        try:
+            r = subprocess.run(
+                ["git", "-C", project_dir, "cat-file", "-e",
+                 ref + "^{commit}"],
+                capture_output=True, text=True, encoding="utf-8",
+                timeout=10)
+            inside = subprocess.run(
+                ["git", "-C", project_dir, "rev-parse",
+                 "--is-inside-work-tree"],
+                capture_output=True, text=True, encoding="utf-8",
+                timeout=10)
+        except Exception as e:
+            warnings.append(
+                f"approval_evidence 커밋 실존을 확인하지 못했습니다 ({e})")
+            return problems, warnings
+        if inside.returncode != 0:
+            warnings.append(
+                "approval_evidence git-commit 실존 확인 불가: "
+                "git 저장소가 아닙니다 (사람이 대조하세요)")
+        elif r.returncode != 0:
+            problems.append(
+                f"approval_evidence 커밋이 로컬 저장소에 없습니다: {ref} "
+                "— 실존하는 승인 커밋으로 고치세요")
+    elif ev_type == "codeowners":
+        rel = ref.split("#", 1)[0]
+        if "://" not in rel and not os.path.exists(
+                os.path.join(project_dir, rel)):
+            problems.append(
+                f"approval_evidence CODEOWNERS 파일이 없습니다: {ref}")
+    elif ev_type == "pr":
+        warnings.append(
+            "approval_evidence PR 실존·승인 여부는 오프라인으로 확인할 "
+            "수 없습니다 (사람이 대조하세요)")
+    return problems, warnings
+
+
 def approval_evidence_of(seed):
     """harness seed interview.approval_evidence (없으면 None)."""
     interview = seed.get("interview") if isinstance(seed, dict) else None
@@ -779,14 +1114,6 @@ def validate_approval(approval, today=None):
         problems += validate_approval_evidence(evidence, "approval.evidence")
     return problems
 
-def risk_acceptance_texts(interview):
-    """(구버전 호환용) 구조화 수용 항목의 reason 목록. 문자열 형식은 인정 안 함."""
-    acceptance = (interview or {}).get("risk_acceptance")
-    if isinstance(acceptance, list):
-        return [a["reason"] for a in acceptance
-                if isinstance(a, dict) and a.get("accepted") is True
-                and isinstance(a.get("reason"), str)]
-    return []
 
 
 class SeedError(Exception):
@@ -1044,7 +1371,9 @@ def validate_seed_structure(seed):
          else implementation.get("orchestration"),
          set(ORCHESTRATION_MODES)),
         ("team.sharing", team.get("sharing"), {"personal", "project", "managed"}),
-        ("cost.model_policy", cost.get("model_policy"), {"tiered", "single"}),
+        ("cost.model_policy", cost.get("model_policy"), set(MODEL_POLICIES)),
+        ("cost.verification_model_tier", cost.get("verification_model_tier"),
+         set(VERIFICATION_MODEL_TIERS)),
     ]
     required_enums = {"topology.kind", "autonomy.level"}
     for label, value, allowed in enums:
@@ -1054,6 +1383,28 @@ def validate_seed_structure(seed):
             continue
         if value not in allowed:
             errors.append(f"값 오류: {label}={value!r} (가능: {sorted(allowed)})")
+
+    interview_mode = interview.get("mode")
+    if interview_mode is not None and not (
+            isinstance(interview_mode, str)
+            and interview_mode.strip().lower() in _INTERVIEW_MODE_ALIASES):
+        errors.append(
+            f"값 오류: interview.mode={interview_mode!r} "
+            "(가능: easy(쉬운 모드, 기본 권고)/expert(전문가 모드))")
+
+    interview_preset = interview.get("preset")
+    if interview_preset is not None and not (
+            isinstance(interview_preset, str)
+            and interview_preset.strip().lower()
+            in _INTERVIEW_PRESET_ALIASES):
+        errors.append(
+            f"값 오류: interview.preset={interview_preset!r} "
+            "(가능: none/beginner(초보자 프리셋))")
+    errors += beginner_preset_problems(seed)
+
+    # 승인 기록이 불완전하면 렌더를 막지 않고 상향만 무효화해
+    # 현재 모델 상속으로 되돌린다 (경고로 명시).
+    warnings += model_upgrade_approval_problems(cost)
 
     if not isinstance(project.get("name"), str) or not project.get("name"):
         errors.append("필수 항목 누락/타입 오류: project.name (문자열)")
@@ -1075,6 +1426,8 @@ def validate_seed_structure(seed):
         ("traceability.enabled", traceability.get("enabled")),
         ("traceability.req_id_required", traceability.get("req_id_required")),
         ("team.managed_settings", team.get("managed_settings")),
+        ("cost.require_cost_confirmation",
+         cost.get("require_cost_confirmation")),
         ("memory.enabled", memory.get("enabled")),
         ("topology.inherit_common", topology.get("inherit_common")),
     ]
@@ -1120,6 +1473,14 @@ def validate_seed_structure(seed):
         errors.append(
             "타입/값 오류: implementation.ralph_report_interval은(는) "
             f"0 이상 정수여야 합니다 (현재: {interval!r})")
+
+    for key in ("ralph_max_iterations", "ralph_max_attempts"):
+        cap = implementation.get(key)
+        if cap is not None and (isinstance(cap, bool)
+                                or not isinstance(cap, int) or cap < 1):
+            errors.append(
+                f"타입/값 오류: implementation.{key}은(는) "
+                f"1 이상 정수여야 합니다 (현재: {cap!r})")
 
     # 문자열 스칼라
     for label, value in [
@@ -1178,6 +1539,9 @@ def validate_seed_structure(seed):
             if label == "agents" and item.get("model_tier") is not None \
                     and not isinstance(item.get("model_tier"), str):
                 errors.append(f"타입 오류: agents[{i}].model_tier는 문자열이어야 합니다")
+            if label == "agents" and item.get("verification") is not None \
+                    and not isinstance(item.get("verification"), bool):
+                errors.append(f"타입 오류: agents[{i}].verification은 불리언이어야 합니다")
 
     # mcp.allowlist 형식
     allowlist = mcp.get("allowlist")

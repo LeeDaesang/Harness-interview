@@ -101,6 +101,8 @@ implementation:
   mode: interactive   # 기본값(선권고). 구성 인터뷰에서 묻지 않고 스펙 확정 게이트에서 TDD와 함께 선택 (interactive|ralph). 랄프는 토큰 소모가 훨씬 크다
   mode_confirmed: false  # 게이트에서 선택하면 true로 바꾸고 재렌더
   ralph_report_interval: 0  # 랄프 선택 시 보고 주기 (--report-every 값: 0=종료·중단 시에만, 1=매 반복, N=N회마다)
+  # ralph_max_iterations: 5  # 비용 상한(반복 횟수). 초보자 프리셋은 5 이하 필수, CLI 값이 커도 이 상한까지만 실행
+  # ralph_max_attempts: 2  # 비용 상한(항목당 시도). 초보자 프리셋은 2 이하 필수
   cross_review: codex  # 기본값(선권고: codex 있으면 사용). 게이트 구현 방식 선택에서 함께 묻는다 (codex|off). 다른 모델 읽기 전용 교차 리뷰, 토큰 추가 소모
   cross_review_confirmed: false  # 게이트에서 선택하면 true로 바꾸고 재렌더
   orchestration: sequential  # 기본값(선권고: 순차 랄프). 게이트 구현 방식 선택에서 함께 묻는다 (sequential|external|off). 병렬·외부 연동은 토큰 소모가 크다
@@ -115,8 +117,16 @@ team:
   sharing: project
   managed_settings: false
 cost:
-  model_policy: tiered
-  max_turns: 50
+  model_policy: inherit   # inherit(선권고: 현재 사용자가 쓰는 모델 상속) | tiered(티어 구분, 상위 모델 승인 필요) | single(구버전 표기, 현재 모델 하나로 상속)
+  verification_model_tier: inherit   # inherit | standard | deep. reviewer 등 검증 역할만 상향할 때 선택하며 명시 승인 필요
+  # model_upgrade_approval:   # 상위 모델 사용 승인 기록. 없으면 tiered/검증 상향은 inherit로 되돌아간다
+  #   approved: true
+  #   scope: verification   # tiered | verification | all
+  #   approver: "승인자"
+  #   approved_at: "YYYY-MM-DD"
+  #   reason: "상향 승인 사유 10자 이상"
+  max_turns: 50  # 초보자 프리셋은 30 이하로 낮춘다
+  # require_cost_confirmation: true  # 랄프 실제 실행 전 --confirm-cost 확인 강제. 초보자 프리셋은 true 필수
   context_policy: compact-at-milestone
 mcp:
   allowlist: []
@@ -140,6 +150,8 @@ pr:
 agents: []
 skills: []
 interview:
+  mode: easy   # easy(쉬운 모드, 기본 권고: 쉬운 말·묶음 질문·권고안 기본값) | expert(전문가 모드: 전문 용어·디테일 설정). 인터뷰 시작 때 선택해 기록하고 중간 변경 가능. 판정 기준은 모드와 무관하게 동일
+  preset: none   # none | beginner(초보자 프리셋: 쉬운 모드+안전 기본값 고정+기획 중심 질문 축소+비용 상한 강제). beginner면 안전값·상한 위반 시 렌더 거부
   ambiguity: 1.0
   clarity:
     goal: 0.0
@@ -164,6 +176,8 @@ interview:
 
 
 STATE = """# 인터뷰 상태 — 재개/재인터뷰 시 이 파일과 harness-seed.yaml을 읽는다
+mode: easy   # easy(쉬운 모드)|expert(전문가 모드). seed interview.mode와 동기화, 다음 세션 유지
+preset: none   # none|beginner(초보자 프리셋). seed interview.preset과 동기화, 다음 세션 유지
 ambiguity: 1.0
 clarity:
   goal: 0.0

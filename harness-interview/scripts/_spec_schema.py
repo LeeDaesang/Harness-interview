@@ -81,7 +81,10 @@ BDD_SIGNALS = ("권한", "인가", "역할", "본인", "타인", "운영자", "�
                "상태 전이", "상태 변경", "승인", "반려", "결제", "금액",
                "환불", "과금", "정책", "업무 규칙", "사용자 흐름", "여정",
                "취소", "멱등", "동시 수정", "permission", "state transition",
-               "workflow", "approval", "payment")
+               "workflow", "approval", "payment",
+               # 상태별 화면은 BDD 시나리오 신호다 (UX 인터뷰 파생 REQ)
+               "빈 상태", "로딩 상태", "권한 없음", "오류 상태",
+               "화면 상태")
 ID_PREFIXES = {"AC": "acceptance", "POL": "policy", "MET": "metric",
                "EXC": "exception", "TEST": "test"}
 _ID_RE = {prefix: re.compile(r"^" + prefix + r"-[A-Za-z0-9][\w-]*$")
@@ -393,21 +396,6 @@ def declared_test_ids(req):
     return ids
 
 
-def test_display_texts(req):
-    out = []
-    value = req.get("tests")
-    if isinstance(value, (str, dict)):
-        value = [value]
-    if isinstance(value, (list, tuple)):
-        for item in value:
-            if isinstance(item, dict):
-                bits = [str(item[k]) for k in ("id", "path", "name")
-                        if item.get(k)]
-                if bits:
-                    out.append(": ".join(bits))
-            elif str(item).strip():
-                out.append(str(item).strip())
-    return out
 
 
 def bdd_decision(req):
@@ -456,13 +444,15 @@ _PERSPECTIVE_ALIASES.update({
     "운영·cs": "operations", "cs": "operations",
     "pm": "planning", "qa": "quality",
 })
-CONDITIONAL_PERSPECTIVES = ("design", "audit", "data", "operations")
 # 기계 검사용 신호 키워드. 인터뷰 신호 표(화면·개인정보·지표·수동 처리
 # 등)보다 좁게 잡아 거짓 P1을 줄인다 — 키워드가 없다고 신호가 없는
 # 것은 아니며, 진행자 판단이 우선한다.
 CONDITIONAL_SIGNALS = {
     "design": ("접근성", "오류 문구", "빈 상태", "디자인 시스템",
-               "입력 폼", "화면 상태", "ux", "accessibility"),
+               "입력 폼", "화면 상태", "상태별 화면", "사용자 흐름",
+               "반응형", "로딩 상태", "권한 없음 화면", "디자인 토큰",
+               "관리자 화면", "어드민", "백오피스", "admin console",
+               "ux", "accessibility"),
     "audit": ("규제", "감사", "증적", "컴플라이언스", "법무",
               "직무 분리", "개인정보 보존", "개인정보 파기",
               "동의 철회", "compliance", "audit trail"),
@@ -538,13 +528,26 @@ def _signal_corpus(value):
 
 
 def conditional_perspective_signals(seed):
-    """조건부 관점 신호: {perspective: [걸린 키워드]}."""
+    """조건부 관점 신호: {perspective: [걸린 키워드]}.
+
+    디자인 관점은 키워드 외에 제품 방향 형태가 화면 있는 형태
+    (SCREEN_FORMS: web/mobile-app/desktop)여도 신호다 — UX 인터뷰를
+    진행하고 perspective_reviews에 design 기록을 남겨야 한다.
+    화면 없는 형태(api/batch/cli/library)는 형태만으로 신호가 되지
+    않으며, 건너뛴 사유는 not_applicable 기록으로 남길 수 있다.
+    """
     corpus = _signal_corpus(seed).lower()
     out = {}
     for perspective, keywords in CONDITIONAL_SIGNALS.items():
         hit = [kw for kw in keywords if kw.lower() in corpus]
         if hit:
             out[perspective] = hit
+    if isinstance(seed, dict):
+        form = normalize_product_direction(
+            seed.get("product_direction"))["form"]
+        if form in SCREEN_FORMS:
+            out.setdefault("design", []).append(
+                f"제품 방향 형태 {form} (화면 있는 형태)")
     return out
 
 
@@ -701,6 +704,9 @@ if __name__ == "__main__":
 
 PRODUCT_FORMS = ("web", "mobile-app", "api", "batch", "cli", "library",
                  "desktop", "embedded", "other")
+# 화면 있는 형태: UX 디자인 담당 인터뷰 대상. embedded는 화면 유무가
+# 갈려 형태만으로는 신호로 보지 않는다 (키워드 신호·진행자 판단).
+SCREEN_FORMS = ("web", "mobile-app", "desktop")
 PRODUCT_ARCHITECTURES = ("monolith", "modular-monolith", "msa",
                          "serverless", "other")
 _FORM_ALIASES = {"웹": "web", "앱": "mobile-app", "모바일 앱": "mobile-app",

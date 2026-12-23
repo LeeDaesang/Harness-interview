@@ -26,7 +26,7 @@
    고위험(`project.risk: high|regulated|sensitive-data`)도 증거가 없으면
    거부하고, interviewer와 approver가 같으면 직무 분리 경고를 낸다.
    그 외 구성에서 `approval_evidence`가 없으면 WARN(doctor WARN)이다.
-   증거 검사는 참조 형식만 본다 — 실제 존재·승인 여부는 사람이 대조한다.
+   증거 검사는 참조 형식에 더해 오프라인 실존 확인(git 커밋·CODEOWNERS 파일)을 한다 — PR 실존·승인 여부는 사람이 대조한다.
 2-1-1. **YAML 입력 상한 (1.5.0)**: 모든 YAML 로딩 경로(validate/render/
    doctor/render_specs/req_check/ralph_loop, 생성 pm_report/sync_issues의
    내장 로더, create_pr 원장 리더·k8s 체커의 크기 검사)에 같은 상한을
@@ -147,8 +147,9 @@ protect_paths.py/stop_verify.sh가 이 경로에 생기고 `.codex/hooks.json`�
   codex review --uncommitted 읽기 전용, 수정 권한 없음, AGENTS.md/
   REVIEW.md와 스펙 기준 파일:줄·실패 시나리오·재현 테스트 리포트,
   P0/P1 수정-재리뷰 최대 2라운드(메인 세션 절차) 후 사람 확인,
-  codex 없으면 경고 후 사람 확인 + PR 요약에 교차 리뷰 미수행
-  표시)를 기록한다. 랄프에서는 최종 커밋·PR 전에 확정된 경우
+  확정된 교차 리뷰 미수행 시 랄프는 pending 유지+비정상 종료·
+  재실행 재시도, 메인 세션은 사람 확인 + PR 요약 미수행 표시)를
+  기록한다. 랄프에서는 최종 커밋·PR 전에 확정된 경우
   자동 실행 1회만 하고(범위는 루프 시작 SHA 기준 diff) P0/P1이면
   PR을 열지 않는다. off면
   사용 안 함으로 기록한다. 구버전 policy에 cross_review 키가 없어도
@@ -205,8 +206,19 @@ protect_paths.py/stop_verify.sh가 이 경로에 생기고 `.codex/hooks.json`�
   리뷰어를 제외하면 가드레일의 완료 전 리뷰어 판정 규칙도 함께 제외한다.
   각 파일 frontmatter에 역할/트리거를 명확히 하고, description은 발동 조건을
   "Use when ..." 형태로 적는다.
-- 에이전트 `model_tier`는 fast=haiku / standard=sonnet / deep=opus로 매핑해
-  frontmatter의 model에 적는다. 이름은 `^[a-z0-9][a-z0-9-]*$` 형식을 따라야 한다.
+- 서브에이전트와 reviewer의 기본 모델은 `model: inherit`다. 즉 사용자가
+  현재 쓰는 모델을 상속한다. `cost.model_policy: tiered`의 티어 구분
+  (fast=haiku / standard=sonnet / deep=opus)과
+  `cost.verification_model_tier: standard|deep`의 검증 역할 상향은
+  사용자가 지정한 모델보다 상위 모델을 쓸 수 있어, seed
+  `cost.model_upgrade_approval`에 명시 승인 기록이 있을 때만
+  frontmatter model에 반영한다. 승인 없으면 요청값을 유지한 채 실제
+  생성값은 `model: inherit`로 되돌리고 경고를 낸다.
+- 검증 상향 대상은 내장 reviewer와 `verification: true` 에이전트뿐이다.
+  현재 모델이 낮은 모델이면 reviewer 품질이 떨어질 수 있음을 생성 문서에
+  경고하되, 승인 없이 임의로 올리지 않는다. 구버전 `single`과
+  model_policy 미지정도 현재 모델 상속이다.
+- 이름은 `^[a-z0-9][a-z0-9-]*$` 형식을 따라야 한다.
 - 생성 후 트리거 평가(의도한 상황에서 발동하는지)를 최소 1회 확인한다.
 
 ### .mcp.json
@@ -276,6 +288,9 @@ seed `pr` 섹션(`automation`/`base_branch`/`branch_prefix`/`labels`/`reviewers`
   체크 실패 시 비정상 종료(non-zero)한다.
 - 자동 머지(`gh pr merge --auto`)는 3단계만 한다.
   1단계는 리뷰어 지정·체크 대기·머지를 절대 하지 않는다.
+- 3단계는 실행 전에 베이스 브랜치 보호·필수 승인 리뷰·필수 체크를
+  `gh api`로 확인해 미충족·확인 불가면 push 전에 중단한다. `--base`로
+  seed 결정과 다른 베이스를 지정할 수 없다.
 - 전제: `gh` 인증, 레포 push 권한. auto-merge는 레포 브랜치 보호 설정에서
   auto-merge 허용이 필요할 수 있다. 실제 gh/PR 실환경은 미검증이며
   dry-run·목(mock) 검증만 했다는 점을 사용자에게 숨기지 않는다.

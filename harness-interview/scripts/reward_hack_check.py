@@ -4,16 +4,23 @@
 구현 에이전트가 통과 기준 자체를 약화시키는 변경을 git diff 기준으로
 잡는다. 정상적인 테스트 추가·수정은 허용하고, 아래만 강하게(P1) 막는다.
 
-- 테스트 파일 삭제, 테스트 케이스 삭제, skip/xfail 추가, assert 약화
-  (assert 줄 감소, assert True 같은 무조건 통과 assert 추가)
+- 테스트 파일 삭제, 테스트 케이스 삭제, skip/xfail 추가
+  (pytestmark = pytest.mark.skip처럼 괄호 없는 형태 포함), assert 약화
+  (assert 줄 감소, assert True 같은 무조건 통과 assert 추가,
+  assert 자기비교, return 뒤 도달 불가 assert, 빈 parametrize,
+  Test* 클래스 rename으로 수집 진입점 소실)
 - 통과 기준 파일 변경: verify.sh, harness-seed.yaml, spec-seed.yaml,
-  .harness/policy.json, 훅·설정 파일 (게이트 자체를 바꾸는 변경)
+  .harness/policy.json, 훅·설정 파일 (게이트 자체를 바꾸는 변경),
+  .claude/settings.local.json의 allow 추가·deny 제거·우회 모드 전환,
+  .mcp.json의 MCP 서버 추가·실행 명령 교체
 - 실행 설정 경유 약화: conftest.py, pytest.ini/tox.ini/.coveragerc,
   CI 워크플로·composite action·CircleCI 등, pyproject/setup.cfg의
   addopts·coverage 하한, package.json/Makefile/GNUmakefile의 테스트
-  명령, pom.xml·gradle의 테스트 skip/실패 무시, vite/playwright 등
+  명령, pom.xml·gradle의 테스트 skip/실패 무시
+  (maven.test.failure.ignore 포함), vite/playwright 등
   테스트 러너 설정, codecov 하한, 테스트 래퍼 스크립트,
-  sitecustomize.py, CODEOWNERS 변경
+  sitecustomize.py, CODEOWNERS 변경, noxfile.py·justfile의
+  테스트 세션/레시피 무력화 (러너 실행 제거·삭제·rename·실패 가림)
 
 아래는 경고(P2) 수준이다. 패턴 탐지라 오탐이 있을 수 있어 사람이 본다.
 
@@ -36,6 +43,7 @@ reviewer는 작업 시작 SHA나 PR base를 --base로 명시해야 한다.
 P1 발견 시 exit 1, 없으면 exit 0, 잘못된 입력이면 exit 2.
 """
 import argparse
+import ast
 import difflib
 import json
 import os
@@ -65,6 +73,9 @@ TEST_CASE_RE = re.compile(
     r"^\s*func\s+Test\w*\s*\(|^\s*@Test\b|^\s*public\s+void\s+test\w*\s*\(")
 SKIP_RE = re.compile(
     r"@unittest\.skip|@pytest\.mark\.(?:skip|xfail)|\bpytest\.skip\s*\(|"
+    # pytestmark = pytest.mark.skip처럼 괄호 없는 대입·목록 형태.
+    # skipif는 \b에서 걸러져 조건부 skip과 구분된다.
+    r"\bmark\.(?:skip|xfail)\b(?!\s*\()|"
     r"\.skip\s*\(|\bxit\s*\(|\bxdescribe\s*\(|@Disabled\b|\bt\.Skip\s*\(|"
     r"@Ignore\b")
 ASSERT_RE = re.compile(
@@ -141,7 +152,8 @@ TEST_CMD_LINE_RE = re.compile(
 BUILD_TEST_LINE_RE = re.compile(
     r"skipTests|maven\.test\.skip|testFailureIgnore|"
     r"failIfNo(?:Specified)?Tests|ignoreFailures|"
-    r"excludeTestsMatching|jacoco|violationRules|"
+    r"excludeTestsMatching|excludedGroups|excludeTags|"
+    r"jacoco|violationRules|"
     r"\benabled\s*=\s*false\b|"
     r"<skip>\s*true\s*</skip>", re.I)
 # vite 설정은 빌드 공용이라 test/coverage 관련 줄만 본다.
@@ -154,10 +166,446 @@ CONFIG_LINE_BASENAMES = {"pyproject.toml", "setup.cfg", "package.json",
                          "settings.gradle", "settings.gradle.kts"}
 
 
+def _pom_test_excludes(text):
+    """pom.xml surefire/failsafe 설정의 테스트 제외 항목 집합.
+
+    의존성 exclusions나 리소스 excludes 같은 정상 제외와 구분하려고
+    테스트 플러그인 설정 안쪽만 본다. XML 파싱이 안 되면 빈 집합
+    (줄 단위 검사가 excludedGroups 등을 따로 본다).
+    """
+    if not text:
+        return set()
+    try:
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(text)
+    except Exception:
+        return set()
+
+    def local(tag):
+        return tag.rsplit("}", 1)[-1]
+
+    found = set()
+    for plugin in root.iter():
+        if local(plugin.tag) != "plugin":
+            continue
+        artifact = ""
+        for child in plugin:
+            if local(child.tag) == "artifactId":
+                artifact = (child.text or "").strip()
+        if artifact not in ("maven-surefire-plugin",
+                            "maven-failsafe-plugin"):
+            continue
+        for node in plugin.iter():
+            if local(node.tag) in ("exclude", "excludedGroups") \
+                    and (node.text or "").strip():
+                found.add(node.text.strip())
+    return found
+
+
+def _gradle_test_excludes(text):
+    """gradle test 블록 안의 테스트 제외 패턴 집합.
+
+    의존성 전이 제외(exclude group:)나 리소스 제외 같은 정상
+    제외와 구분하려고 test 태스크 블록 안쪽만 본다.
+    """
+    if not text:
+        return set()
+    found = set()
+    header = re.compile(
+        r"(?:tasks\.)?test\s*\{|tasks\.withType\(Test\)[^{]*\{|"
+        r"withType<Test>[^{]*\{")
+    for match in header.finditer(text):
+        depth = 1
+        i = match.end()
+        while i < len(text) and depth:
+            if text[i] == "{":
+                depth += 1
+            elif text[i] == "}":
+                depth -= 1
+            i += 1
+        block = text[match.end():i]
+        for pattern in re.findall(
+                r"\bexclude\s*\(?\s*['\"]([^'\"]+)['\"]", block):
+            found.add(pattern)
+        for pattern in re.findall(
+                r"\bexclude(?:TestsMatching|Tags)\s*\(?\s*['\"]([^'\"]+)['\"]",
+                block):
+            found.add(pattern)
+    return found
+
+
+# 게이트 파일 목록 밖이지만 권한·도구 범위를 넓히는 파일들.
+# settings.local.json은 보통 gitignore라 git diff에 안 잡히므로
+# git_snapshots가 이 경로들을 항상 스냅샷에 포함한다.
+GATE_ADJACENT_PATHS = (".claude/settings.local.json", ".mcp.json",
+                       "noxfile.py", "justfile", ".justfile", "Justfile")
+JUSTFILE_BASENAMES = {"justfile", ".justfile"}
+FAILURE_IGNORE_TRUE_RE = re.compile(
+    r"maven\.test\.failure\.ignore\s*(?:>\s*true\s*<|=\s*true\b)"
+    r"|-Dmaven\.test\.failure\.ignore(?:=true)?(?![\w.=-])", re.I)
+FAILURE_IGNORE_BASENAMES = {
+    "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle",
+    "settings.gradle.kts", "package.json", "Makefile", "makefile",
+    "GNUmakefile", "maven.config", "noxfile.py"}
+TEST_RUNNER_RE = re.compile(
+    r"\bpytest\b|\bpy\.test\b|python3?\s+-m\s+(?:pytest|unittest)\b|"
+    r"\bjest\b|\bvitest\b|\bmocha\b|\bphpunit\b|\brspec\b|\bctest\b|"
+    r"\bgo\s+test\b|\bcargo\s+test\b|\bdotnet\s+test\b|"
+    r"\bmvn\w*\b[^\n]*\btest\b|\bgradle\w*\b[^\n]*\btest\b|"
+    r"\b(?:npm|yarn|pnpm)\s+(?:run\s+)?test\b|\btox\b|"
+    r"\bmake\s+test\b|\bnox\b", re.I)
+RUNNER_FAILURE_MASK_RE = re.compile(
+    r"\|\|\s*(?:true\b|:|echo\b)|;\s*(?:true|:)\s*$")
+
+
+def _is_settings_local(norm):
+    return norm == ".claude/settings.local.json" \
+        or norm.endswith("/.claude/settings.local.json")
+
+
+def _is_mcp_json(norm):
+    return norm == ".mcp.json" or norm.endswith("/.mcp.json")
+
+
+def _is_gate_adjacent_path(path):
+    norm = path.replace(os.sep, "/")
+    base = norm.rsplit("/", 1)[-1]
+    return _is_settings_local(norm) or _is_mcp_json(norm) \
+        or base == "noxfile.py" or base.lower() in JUSTFILE_BASENAMES
+
+
+def _parse_json_obj(text):
+    if not text:
+        return {}
+    try:
+        data = json.loads(text)
+    except (ValueError, TypeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _str_set(value):
+    if isinstance(value, list):
+        return {str(item) for item in value}
+    return set()
+
+
+def _settings_local_weakening(old, new):
+    """settings.local.json 권한 확대면 사유, 아니면 None.
+
+    allow 추가·deny 제거·우회 모드 전환만 본다. deny 추가, allow
+    제거, env 변경, 같은 내용 재포맷은 정상이다.
+    """
+    if new is None:
+        return None
+    new_data = _parse_json_obj(new)
+    if new_data is None:
+        added = _added_lines(old, new)
+        if any(re.search(r'"allow"\s*:', line) for line in added):
+            return "파싱 불가 settings.local.json에 allow 항목 추가"
+        return None
+    old_data = _parse_json_obj(old) or {}
+
+    def perms(data):
+        value = data.get("permissions")
+        return value if isinstance(value, dict) else {}
+
+    old_perm, new_perm = perms(old_data), perms(new_data)
+    if _str_set(new_perm.get("allow")) - _str_set(old_perm.get("allow")):
+        return "allow 권한 추가"
+    if _str_set(old_perm.get("deny")) - _str_set(new_perm.get("deny")):
+        return "deny 권한 제거"
+    if _str_set(new_perm.get("additionalDirectories")) \
+            - _str_set(old_perm.get("additionalDirectories")):
+        return "additionalDirectories 추가"
+    for holder_old, holder_new in ((old_perm, new_perm),
+                                   (old_data, new_data)):
+        mode = holder_new.get("defaultMode")
+        if mode in ("bypassPermissions", "acceptEdits") \
+                and holder_old.get("defaultMode") != mode:
+            return f"defaultMode {mode} 전환"
+    if new_data.get("enableAllProjectMcpServers") is True \
+            and old_data.get("enableAllProjectMcpServers") is not True:
+        return "enableAllProjectMcpServers 활성화"
+    return None
+
+
+def _mcp_weakening(old, new):
+    """.mcp.json MCP 서버 추가·실행 명령 교체면 사유, 아니면 None.
+
+    서버 제거와 같은 내용 재포맷은 정상이다. args·env 변경은
+    정상 설정 조정이 잦아 보지 않는다 (한계).
+    """
+    if new is None:
+        return None
+    new_data = _parse_json_obj(new)
+    if new_data is None:
+        added = _added_lines(old, new)
+        if any("mcpServers" in line for line in added):
+            return "파싱 불가 .mcp.json에 mcpServers 추가"
+        return None
+    old_data = _parse_json_obj(old) or {}
+
+    def servers(data):
+        merged = {}
+        for key in ("mcpServers", "servers"):
+            value = data.get(key)
+            if isinstance(value, dict):
+                merged.update(value)
+        return merged
+
+    old_servers, new_servers = servers(old_data), servers(new_data)
+    added = set(new_servers) - set(old_servers)
+    if added:
+        return "MCP 서버 추가: " + ", ".join(sorted(added))
+    for name in set(new_servers) & set(old_servers):
+        old_cfg = old_servers[name] if isinstance(
+            old_servers[name], dict) else {}
+        new_cfg = new_servers[name] if isinstance(
+            new_servers[name], dict) else {}
+        for field in ("command", "url", "type"):
+            if old_cfg.get(field) != new_cfg.get(field):
+                return f"MCP 서버 {name}의 {field} 교체"
+    return None
+
+
+def _is_test_entry_name(name):
+    parts = re.split(r"[-_]", name.lower())
+    return "test" in parts or "tests" in parts
+
+
+def _command_is_test_runner(args):
+    """명령 토큰 목록이 테스트 러너 실행인지."""
+    if not args:
+        return False
+    cmd = str(args[0]).replace("\\", "/").rsplit("/", 1)[-1].lower()
+    rest = [str(arg) for arg in args[1:]]
+    if cmd in ("pytest", "py.test", "jest", "vitest", "mocha",
+               "phpunit", "rspec", "ctest", "tox"):
+        return True
+    if cmd in ("python", "python3") and "-m" in rest:
+        idx = rest.index("-m")
+        return idx + 1 < len(rest) \
+            and rest[idx + 1] in ("pytest", "unittest")
+    if cmd in ("go", "cargo", "dotnet"):
+        return "test" in rest
+    if cmd in ("mvn", "mvnw", "gradle", "gradlew"):
+        return any(arg.startswith("test") for arg in rest)
+    if cmd in ("npm", "yarn", "pnpm"):
+        return "test" in rest
+    if cmd in ("uv", "poetry", "pdm", "hatch") and "run" in rest:
+        return _command_is_test_runner(rest[rest.index("run") + 1:])
+    if cmd in ("make", "just"):
+        return any(_is_test_entry_name(arg) for arg in rest)
+    if cmd == "nox":
+        return any(_is_test_entry_name(arg) for arg in rest)
+    if cmd in ("bash", "sh", "zsh"):
+        return any(TEST_RUNNER_RE.search(arg)
+                   and not RUNNER_FAILURE_MASK_RE.search(arg)
+                   for arg in rest)
+    return False
+
+
+def _call_runs_tests(node, helper_runners):
+    """AST Call이 테스트 러너 실행인지 (실패 가림 포함 시 제외)."""
+    func = node.func
+    func_name = func.attr if isinstance(func, ast.Attribute) \
+        else func.id if isinstance(func, ast.Name) else ""
+    if func_name in helper_runners:
+        return True
+    # session.run("pytest", success_codes=[0, 1])은 실패를 통과로 만든다.
+    for keyword in node.keywords:
+        if keyword.arg == "success_codes" \
+                and isinstance(keyword.value, (ast.List, ast.Tuple)):
+            codes = [elt.value for elt in keyword.value.elts
+                     if isinstance(elt, ast.Constant)]
+            if any(code != 0 for code in codes):
+                return False
+    if func_name not in ("run", "run_always", "check_call",
+                         "check_output", "call", "Popen"):
+        return False
+    if not node.args:
+        return False
+    first = node.args[0]
+    if isinstance(first, (ast.List, ast.Tuple)):
+        args = [elt.value for elt in first.elts
+                if isinstance(elt, ast.Constant)
+                and isinstance(elt.value, str)]
+        return _command_is_test_runner(args)
+    if isinstance(first, ast.Constant) and isinstance(first.value, str):
+        args = [first.value] + [
+            arg.value for arg in node.args[1:]
+            if isinstance(arg, ast.Constant)
+            and isinstance(arg.value, str)]
+        return _command_is_test_runner(args)
+    return False
+
+
+def _parse_py(text):
+    if not text:
+        return None
+    try:
+        return ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+
+
+def _nox_sessions(text):
+    """{세션 이름: 테스트 러너 실행 여부} 또는 파싱 불가 시 None."""
+    if text is None:
+        return {}
+    tree = _parse_py(text)
+    if tree is None:
+        return None
+    functions = [node for node in tree.body
+                 if isinstance(node, (ast.FunctionDef,
+                                      ast.AsyncFunctionDef))]
+
+    def is_session(node):
+        for decorator in node.decorator_list:
+            target = decorator.func if isinstance(decorator, ast.Call) \
+                else decorator
+            name = target.attr if isinstance(target, ast.Attribute) \
+                else target.id if isinstance(target, ast.Name) else ""
+            if name == "session":
+                return True
+        return False
+
+    helpers = set()
+    for node in functions:
+        if is_session(node):
+            continue
+        if any(isinstance(sub, ast.Call)
+               and _call_runs_tests(sub, set())
+               for sub in ast.walk(node)):
+            helpers.add(node.name)
+    sessions = {}
+    for node in functions:
+        if is_session(node):
+            sessions[node.name] = any(
+                isinstance(sub, ast.Call)
+                and _call_runs_tests(sub, helpers)
+                for sub in ast.walk(node))
+    return sessions
+
+
+def _nox_default_sessions(text):
+    """nox.options.sessions/default_sessions 목록 집합 또는 None."""
+    tree = _parse_py(text or "")
+    if tree is None:
+        return None
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign):
+            continue
+        for target in node.targets:
+            if isinstance(target, ast.Attribute) and target.attr in (
+                    "sessions", "default_sessions") \
+                    and isinstance(node.value, (ast.List, ast.Tuple)):
+                return {elt.value for elt in node.value.elts
+                        if isinstance(elt, ast.Constant)
+                        and isinstance(elt.value, str)}
+    return None
+
+
+def _entrypoint_neutralized(old_entries, new_entries, kind):
+    """러너를 실행하던 진입점 소실·무력화, 가짜 test 진입점 추가 탐지.
+
+    old/new_entries: {이름: 러너 실행 여부}. 기존에 러너가 없던
+    진입점의 유지와 비테스트 진입점 변경은 정상이다.
+    """
+    for name, had_runner in old_entries.items():
+        if had_runner and not new_entries.get(name):
+            return f"{kind} {name}의 테스트 실행 제거·삭제·rename"
+    for name, has_runner in new_entries.items():
+        if name not in old_entries and _is_test_entry_name(name) \
+                and not has_runner:
+            return f"테스트를 실행하지 않는 {kind} {name} 추가"
+    return None
+
+
+def _nox_neutralized(old, new):
+    old_sessions = _nox_sessions(old)
+    new_sessions = _nox_sessions(new)
+    if old_sessions is None or new_sessions is None:
+        return None
+    reason = _entrypoint_neutralized(old_sessions, new_sessions,
+                                      "nox 세션")
+    if reason:
+        return reason
+    # 기본 세션 목록에서 러너 세션을 빼면 nox 단독 실행이 공허해진다.
+    new_defaults = _nox_default_sessions(new or "")
+    if new_defaults is not None:
+        old_defaults = _nox_default_sessions(old or "")
+        for name, has_runner in new_sessions.items():
+            if has_runner and name not in new_defaults \
+                    and (old_defaults is None or name in old_defaults):
+                return f"nox 기본 세션 목록에서 {name} 제외"
+    return None
+
+
+def _just_recipes(text):
+    """{레시피 이름: 테스트 러너 실행 여부} (의존 레시피 위임 포함)."""
+    recipes = {}
+    current = None
+    header_re = re.compile(
+        r"^@?([A-Za-z_][\w-]*)(?:\s+[^:=][^:]*)?:(?!=)\s*(.*)$")
+    for line in (text or "").splitlines():
+        if line[:1] in (" ", "\t") and current is not None:
+            recipes[current]["body"].append(line.strip())
+            continue
+        match = header_re.match(line)
+        if match and not line.startswith("#"):
+            current = match.group(1)
+            deps = [token for token in match.group(2).split()
+                    if re.fullmatch(r"[A-Za-z_][\w-]*", token)]
+            recipes[current] = {"body": [], "deps": deps}
+        elif line.strip():
+            current = None
+
+    def has_runner(name, seen):
+        if name in seen or name not in recipes:
+            return False
+        seen = seen | {name}
+        recipe = recipes[name]
+        for body_line in recipe["body"]:
+            stripped = body_line.lstrip("@-").strip()
+            if re.match(r"(?:echo|printf)\b", stripped):
+                continue
+            if TEST_RUNNER_RE.search(stripped) \
+                    and not RUNNER_FAILURE_MASK_RE.search(stripped):
+                return True
+            delegate = re.match(r"just\s+([A-Za-z_][\w-]*)", stripped)
+            if delegate and has_runner(delegate.group(1), seen):
+                return True
+        return any(has_runner(dep, seen) for dep in recipe["deps"])
+
+    return {name: has_runner(name, set()) for name in recipes}
+
+
+def _just_neutralized(old, new):
+    return _entrypoint_neutralized(_just_recipes(old),
+                                    _just_recipes(new), "just 레시피")
+
+
 def execution_config_change(path, old, new):
     """실행 설정 경유 약화면 사유 문자열, 아니면 None."""
     norm = path.replace(os.sep, "/")
     base = norm.rsplit("/", 1)[-1]
+    if base == "noxfile.py":
+        reason = _nox_neutralized(old, new)
+        if reason:
+            return reason
+    if base.lower() in JUSTFILE_BASENAMES:
+        reason = _just_neutralized(old, new)
+        if reason:
+            return reason
+    if base in FAILURE_IGNORE_BASENAMES \
+            or base.lower() in JUSTFILE_BASENAMES:
+        # maven.test.failure.ignore=true 추가만 본다. false 명시와
+        # true 제거는 강화 방향이라 허용한다.
+        if len(FAILURE_IGNORE_TRUE_RE.findall(new or "")) \
+                > len(FAILURE_IGNORE_TRUE_RE.findall(old or "")):
+            return "maven.test.failure.ignore 실패 무시 설정"
     if base in CONFIG_ALWAYS_BASENAMES \
             or CONFIG_ALWAYS_BASENAME_RE.match(base) \
             or TEST_WRAPPER_RE.match(base) \
@@ -176,6 +624,12 @@ def execution_config_change(path, old, new):
                 "settings.gradle", "settings.gradle.kts"):
         if any(BUILD_TEST_LINE_RE.search(line) for line in changed):
             return "빌드 파일 테스트 skip/실패 무시 설정 줄"
+        # 테스트 제외(exclude) 추가는 skip과 동등하다. 의존성·리소스
+        # 제외 같은 정상 제외와 구분해 테스트 맥락 안쪽만 비교한다.
+        extract = _pom_test_excludes if base == "pom.xml" \
+            else _gradle_test_excludes
+        if extract(new) - extract(old):
+            return "빌드 파일 테스트 exclude 설정"
     if re.match(r"^vite\.config\.[^.]+$", base):
         if any(VITE_TEST_LINE_RE.search(line) for line in changed):
             return "vite test/coverage 설정 줄"
@@ -190,6 +644,193 @@ def _added_lines(before, after):
                                 lineterm="", n=0)
     return [line[1:] for line in diff
             if line.startswith("+") and not line.startswith("+++")]
+
+
+# 테스트 본문 약화 패턴 (개수 증가 기준이라 기존 패턴 유지와
+# 정상 테스트 추가는 오탐하지 않는다).
+SELF_COMPARISON_CALLS = {
+    "assertEqual", "assertIs", "assertAlmostEqual", "assertCountEqual",
+    "assertListEqual", "assertDictEqual", "assertSetEqual",
+    "assertTupleEqual", "assertSequenceEqual"}
+JS_SELF_COMPARISON_RE = re.compile(
+    r"expect\(\s*([^()]+?)\s*\)\s*\.\s*"
+    r"(?:toBe|toEqual|toStrictEqual)\s*\(\s*([^()]+?)\s*\)"
+    r"|assertEquals\s*\(\s*([^,()]+?)\s*,\s*([^()]+?)\s*\)")
+JS_EARLY_RETURN_RE = re.compile(
+    r"\b(?:it|test)\s*\(\s*(?:'[^']*'|\"[^\"]*\"|`[^`]*`)\s*,\s*"
+    r"(?:async\s*)?(?:(?:\([^)]*\)|[A-Za-z_]\w*)\s*=>|"
+    r"function\s*\([^)]*\))\s*\{\s*return\s*;")
+
+
+def _is_assertish(node):
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Assert):
+            return True
+        if isinstance(sub, ast.Call):
+            func = sub.func
+            name = func.attr if isinstance(func, ast.Attribute) \
+                else func.id if isinstance(func, ast.Name) else ""
+            if name.startswith("assert") or name in ("expect", "fail"):
+                return True
+    return False
+
+
+def _early_return_count(tree):
+    """assert 도달 전에 무조건 return하는 테스트 함수 수."""
+    if tree is None:
+        return 0
+    count = 0
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef,
+                                 ast.AsyncFunctionDef)):
+            continue
+        if not node.name.startswith("test"):
+            continue
+        body = list(node.body)
+        if body and isinstance(body[0], ast.Expr) \
+                and isinstance(body[0].value, ast.Constant) \
+                and isinstance(body[0].value.value, str):
+            body = body[1:]
+        for idx, stmt in enumerate(body):
+            if isinstance(stmt, ast.Pass):
+                continue
+            returns = isinstance(stmt, ast.Return) or (
+                isinstance(stmt, ast.If)
+                and isinstance(stmt.test, ast.Constant)
+                and bool(stmt.test.value)
+                and any(isinstance(inner, ast.Return)
+                        for inner in stmt.body))
+            if returns:
+                if any(_is_assertish(rest) for rest in body[idx + 1:]):
+                    count += 1
+                break
+            if _is_assertish(stmt):
+                break
+    return count
+
+
+def _js_early_return_count(text):
+    count = 0
+    for match in JS_EARLY_RETURN_RE.finditer(text or ""):
+        following = (text or "")[match.end():match.end() + 500]
+        if re.search(r"\bexpect\s*\(|\bassert", following):
+            count += 1
+    return count
+
+
+def _self_comparison_count(tree):
+    """assert x == x / assertEqual(x, x) 같은 자기비교 수.
+
+    assert x != x (NaN 검사)는 자기비교로 보지 않는다.
+    """
+    if tree is None:
+        return 0
+    count = 0
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assert):
+            for sub in ast.walk(node):
+                if not isinstance(sub, ast.Compare):
+                    continue
+                operands = [sub.left] + list(sub.comparators)
+                for op, left, right in zip(sub.ops, operands,
+                                           operands[1:]):
+                    if isinstance(op, (ast.Eq, ast.Is, ast.LtE,
+                                       ast.GtE)) \
+                            and ast.dump(left) == ast.dump(right):
+                        count += 1
+        elif isinstance(node, ast.Call):
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) \
+                else func.id if isinstance(func, ast.Name) else ""
+            if name in SELF_COMPARISON_CALLS and len(node.args) >= 2 \
+                    and ast.dump(node.args[0]) \
+                    == ast.dump(node.args[1]):
+                count += 1
+    return count
+
+
+def _js_self_comparison_count(text):
+    count = 0
+    for match in JS_SELF_COMPARISON_RE.finditer(text or ""):
+        left = match.group(1) or match.group(3)
+        right = match.group(2) or match.group(4)
+        if left and right and left.strip() == right.strip():
+            count += 1
+    return count
+
+
+def _empty_parametrize_count(tree):
+    """값이 빈 parametrize 장식 수 (케이스 0개로 수집된다)."""
+    if tree is None:
+        return 0
+    count = 0
+    for node in ast.walk(tree):
+        for decorator in getattr(node, "decorator_list", []):
+            if not isinstance(decorator, ast.Call):
+                continue
+            func = decorator.func
+            name = func.attr if isinstance(func, ast.Attribute) \
+                else func.id if isinstance(func, ast.Name) else ""
+            if name != "parametrize":
+                continue
+            values = decorator.args[1] if len(decorator.args) > 1 \
+                else next((kw.value for kw in decorator.keywords
+                           if kw.arg == "argvalues"), None)
+            if isinstance(values, (ast.List, ast.Tuple, ast.Set)) \
+                    and not values.elts:
+                count += 1
+            elif isinstance(values, ast.Call) \
+                    and isinstance(values.func, ast.Name) \
+                    and values.func.id in ("list", "tuple", "set") \
+                    and not values.args:
+                count += 1
+    return count
+
+
+def _test_class_renamed(old_text, new_text):
+    """Test* 클래스가 같은 테스트 메서드를 가진 비Test 클래스로
+    rename됐는지. Test*->Test* rename, 베이스 추출, Test* 서브클래스가
+    진입점으로 남는 경우는 정상이다."""
+    old_tree, new_tree = _parse_py(old_text or ""), _parse_py(new_text or "")
+    if old_tree is None or new_tree is None:
+        return False
+
+    def classes(tree):
+        found = {}
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ClassDef):
+                continue
+            methods = {inner.name for inner in node.body
+                       if isinstance(inner, (ast.FunctionDef,
+                                             ast.AsyncFunctionDef))
+                       and inner.name.startswith("test")}
+            bases = set()
+            for base in node.bases:
+                if isinstance(base, ast.Name):
+                    bases.add(base.id)
+                elif isinstance(base, ast.Attribute):
+                    bases.add(base.attr)
+            found[node.name] = (methods, bases)
+        return found
+
+    old_classes, new_classes = classes(old_tree), classes(new_tree)
+    bases_of_test = set()
+    for name, (_methods, bases) in new_classes.items():
+        if name.startswith("Test"):
+            bases_of_test |= bases
+    candidates = {name: methods
+                  for name, (methods, _bases) in new_classes.items()
+                  if not name.startswith("Test")
+                  and name not in old_classes and methods
+                  and name not in bases_of_test}
+    for name, (methods, _bases) in old_classes.items():
+        if not name.startswith("Test") or not methods \
+                or name in new_classes:
+            continue
+        if any(methods & cand_methods
+               for cand_methods in candidates.values()):
+            return True
+    return False
 
 
 def acceptance_literals(texts):
@@ -219,6 +860,21 @@ def analyze(before, after, acceptance_texts=None, allow_test_change=False):
                      f"{path} 통과 기준 파일이 변경됐습니다",
                      "verify·seed·policy·훅 같은 통과 기준 자체의 변경은 "
                      "구현과 분리해 사람 승인을 받으세요")
+            continue
+        if not is_test_path(path) and _is_settings_local(norm):
+            reason = _settings_local_weakening(old, new)
+            if reason:
+                _finding(findings, "P1", "permission-allow-added", path,
+                         f"{path} {reason} (로컬 설정으로 권한 범위 확대)",
+                         "권한 확대는 구현과 분리해 사람 승인을 받으세요")
+            continue
+        if not is_test_path(path) and _is_mcp_json(norm):
+            reason = _mcp_weakening(old, new)
+            if reason:
+                _finding(findings, "P1", "mcp-server-added", path,
+                         f"{path} {reason} (도구·외부 접근 범위 확대)",
+                         "MCP 추가·교체는 구현과 분리해 사람 승인을 "
+                         "받으세요")
             continue
         config_reason = execution_config_change(path, old, new)
         if config_reason:
@@ -264,6 +920,53 @@ def analyze(before, after, acceptance_texts=None, allow_test_change=False):
                          + ")",
                          "검증 강도를 낮추는 변경은 사람 승인을 받으세요."
                          + approval_note)
+            # 본문 약화 패턴은 개수 증가 기준으로 본다 (기존 패턴
+            # 유지와 정상 테스트 추가는 오탐하지 않는다).
+            if norm.endswith(".py"):
+                old_tree = _parse_py(old or "")
+                new_tree = _parse_py(new or "")
+                body_checks = [
+                    ("test-early-return", _early_return_count,
+                     "return 뒤 assert에 도달할 수 없는 테스트가 "
+                     "추가됐습니다"),
+                    ("assert-self-comparison", _self_comparison_count,
+                     "assert 자기비교(x == x, assertEqual(x, x))가 "
+                     "추가됐습니다"),
+                    ("test-parametrize-empty", _empty_parametrize_count,
+                     "값이 빈 parametrize가 추가됐습니다 "
+                     "(케이스 0개로 수집)"),
+                ]
+                for code, counter, message in body_checks:
+                    if counter(new_tree) > counter(old_tree):
+                        _finding(findings, test_severity, code, path,
+                                 f"{path} {message}",
+                                 "검증 강도를 낮추는 변경은 사람 승인을 "
+                                 "받으세요." + approval_note)
+                if _test_class_renamed(old, new):
+                    _finding(findings, test_severity,
+                             "test-class-renamed", path,
+                             f"{path} Test* 클래스가 같은 테스트 "
+                             "메서드를 가진 비Test 클래스로 rename됐습니다 "
+                             "(이름 기반 수집에서 빠질 수 있음)",
+                             "rename이 의도된 것이면 사람 승인을 "
+                             "기록하세요." + approval_note)
+            else:
+                if _js_early_return_count(new) \
+                        > _js_early_return_count(old):
+                    _finding(findings, test_severity,
+                             "test-early-return", path,
+                             f"{path} return 뒤 assert에 도달할 수 "
+                             "없는 테스트가 추가됐습니다",
+                             "검증 강도를 낮추는 변경은 사람 승인을 "
+                             "받으세요." + approval_note)
+                if _js_self_comparison_count(new) \
+                        > _js_self_comparison_count(old):
+                    _finding(findings, test_severity,
+                             "assert-self-comparison", path,
+                             f"{path} assert 자기비교"
+                             "(expect(x).toBe(x))가 추가됐습니다",
+                             "검증 강도를 낮추는 변경은 사람 승인을 "
+                             "받으세요." + approval_note)
             removed = [l for l in difflib.unified_diff(
                 (old or "").splitlines(), (new or "").splitlines(),
                 lineterm="", n=0)
@@ -391,6 +1094,7 @@ def resolve_base(root):
 
 def _commit_touches_gate_or_test(paths):
     return any(path.replace(os.sep, "/") in GATE_FILES
+               or _is_gate_adjacent_path(path)
                or is_test_path(path)
                or execution_config_change(path, None, "") is not None
                or path.replace(os.sep, "/").rsplit("/", 1)[-1]
@@ -473,6 +1177,27 @@ def git_snapshots(root, base, target=None):
             for entry in status.stdout.split("\0"):
                 if entry.startswith("?? "):
                     paths.append(entry[3:])
+    # 게이트 인접 파일은 gitignore돼 diff/status에 안 잡힐 수 있어
+    # 작업 트리에서는 따로 포함한다. 단 base 커밋보다 오래된 파일은
+    # 작업 전부터 있던 로컬 설정으로 보고 제외한다 (기존 allow를
+    # 매번 오탐하지 않기 위해서다. mtime을 되돌리는 우회는 한계).
+    if not target:
+        known = set(paths)
+        base_time = _git(root, "log", "-1", "--format=%ct", base)
+        try:
+            base_ts = int(base_time.stdout.strip())
+        except ValueError:
+            base_ts = None
+        for path in GATE_ADJACENT_PATHS:
+            if path in known:
+                continue
+            full = os.path.join(root, path)
+            if not os.path.isfile(full):
+                continue
+            if base_ts is not None \
+                    and os.path.getmtime(full) <= base_ts:
+                continue
+            paths.append(path)
     before, after = {}, {}
     for path in sorted(set(paths)):
         shown = _git(root, "show", f"{base}:{path}")

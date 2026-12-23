@@ -21,7 +21,6 @@ PUBLIC_REGISTRIES = ("docker.io/", "ghcr.io/", "quay.io/", "registry.k8s.io/", "
                      "index.docker.io/", "registry-1.docker.io/")
 SKIP_DIRS = {".git", "reports", "node_modules", ".claude", ".harness", ".harness-backup"}
 MANIFEST_DIRS = {"k8s", "kubernetes", "helm", "charts", "manifests", "deploy", "deployment"}
-CONTAINER_KEYS = ("containers", "initContainers", "ephemeralContainers")
 MAX_YAML_BYTES = 1024 * 1024  # YAML 입력 상한과 동일 (1MiB)
 
 

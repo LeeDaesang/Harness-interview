@@ -4,6 +4,23 @@
 README와 SKILL.md 본문의 버전 표기는 이를 따른다.
 0.6.0부터 기록을 시작하며, 그 이전 버전의 이력은 소급해 적지 않는다.
 
+## 0.11.0 — 2026-12-23
+
+버전을 올린 이유: v0.10.0 안에서 누적된 기능이 세대 변화 수준이 됐다.
+실행 모니터링·에이전트 오피스·로컬 서버, 코드 지도(기본 꺼짐·수동·조언
+전용), UX 디자인 인터뷰, 서브에이전트 모델 상속과 상향 승인, 인터뷰
+쉬운/전문가 모드와 단계 전환 안내, 초보자 판단 보조와 초보자 프리셋
+(안전 기본값·비용 상한 강제·경고 자동 수정 범위표)까지 들어갔고,
+전수감사·rev3 선권고 하드닝(공허 verify·리워드 해킹 탐지 확장, 약한
+기획 차단, 상태 파일 보호, 보존 권한 세탁 방지, git 전역 옵션 경유
+검색 차단)도 반영됐다. 자동 테스트 797개, 체크리스트 I-2 470건.
+파일럿 단계 표기는 유지한다 — 실제 초보자 실측과 Windows·실세션
+검증이 끝나기 전에는 단독 사용 가능·조직 확산 가능이라고 말하지 않는다.
+- 표기 정리 (버전 유지): 외부 브랜드 계열 직접 표기는 0건임을 확인하고,
+  대체 표기였던 인터뷰 방식 명칭을 "심층 인터뷰"로 바꿨다.
+  기획 범위를 고르는 간이/심층(전체 기획) 인터뷰와는 다른 개념임을
+  SKILL·README에 명시했다.
+
 ## 0.10.0 — 2026-12-18
 
 버전을 올린 이유: AC 구조화 스키마 세대 교체. 수용 기준이 자유 텍스트
@@ -285,6 +302,195 @@ README와 SKILL.md 본문의 버전 표기는 이를 따른다.
   정규화를 _spec_schema 한 곳으로 모아 product 기획 REQ가 랄프
   구현 대상이 되지 않게 하고, 숫자 id는 문자열로 정규화해
   대시보드·서버 traceback을 없앴다. P2는 건드리지 않았다.
+- 클로드 코드 검증 수용 항목 반영 (버전 유지, 테스트 574개):
+  Windows에서 확장자 없는 codex 목이 실제 codex.CMD를 실행하던
+  테스트를 HARNESS_CODEX_CMD+fake_codex.py 방식으로 교체했다.
+  확정된 교차 리뷰를 수행하지 못하면(CLI 없음·실행 실패·타임아웃)
+  랄프가 완료로 선언하지 않고 후단 단계를 pending으로 남긴 채
+  비정상 종료해 재실행 때 재시도한다(미수행 사유는 cross_note
+  기록). Windows 임시 폴더 정리 경합(WinError 32)은 Python 3.8
+  호환 재시도 헬퍼로 흡수한다. create_pr 기본 본문에 교차 리뷰
+  섹션을 항상 넣고 원장 cross_note를 자동 연동하며, 없으면
+  미기록으로 표시하고 --cross-review로 명시할 수 있다.
+- 클로드 코드 검증 2차 수용 항목 반영 (버전 유지, 테스트 583개):
+  Windows에서 bash에 백슬래시 절대 경로를 넘기던 테스트 두 곳을
+  상대 경로 + resolve_verify_shell 재사용으로 고쳤다. 랄프 run()이
+  출력을 바이트로 캡처해 UTF-8→cp949 fallback 디코드하므로
+  cp949 교차 리뷰 판정 줄(P0/P1 있음/없음)을 놓치지 않으며,
+  빈 출력·판정 줄 없음은 완료로 선언하지 않고 pending으로
+  남겨 재실행 때 재시도한다(fail-closed).
+
+- UX 디자인 담당 인터뷰 추가 (버전 유지, 테스트 596개): 제품 방향
+  형태가 화면 있는 형태(web/mobile-app/desktop)이거나 화면 신호가
+  있으면 조건부 디자인 관점을 UX 인터뷰로 진행한다. 대표 질문
+  묶음(여정·상태별 화면·기기/접근성/디자인 시스템 재사용)에
+  형태별 분기 질문을 더한다 — 앱(오프라인·푸시·권한 요청 시점),
+  웹(반응형·SEO·브라우저), 관리자 화면(데이터 밀도·일괄 작업·
+  권한별 화면). 화면 없는 API·백엔드는 건너뛰고 사유를
+  not_applicable 기록으로 남긴다. 기록이 없으면 req_check P1이고,
+  상태별 화면은 BDD 판정 신호다. UX 파생 후보는 먼저 제안해
+  승인받은 것만 등록한다(derived_from 연결, 거절 사유 기록).
+- 클로드 코드 검증 3차 수용 항목 반영 (버전 유지, 테스트 606개):
+  Windows doctor broken shim 끝단 테스트에 .cmd 목을 병행
+  생성하고, 확장자 없는 PATH 목 재발 방지 정적 검사를
+  codex만이 아니라 python3/bash/gh 등 전반으로 넓혔다.
+  비git fallback 교차 리뷰는 비정상 출력(NUL·UTF-16·대체 문자
+  과다·제어문자 과다)을 fail-closed로 pending 처리하고, 정상
+  출력 통과 시 비고에 fallback(판정 줄 없음, P0/P1 토큰 검사만)
+  으로 보장 수준을 구분해 기록한다. 문서 정책 문구에도 이
+  예외를 명시했다.
+
+- 서브에이전트 모델 상속·상향 승인 (버전 유지, 테스트 620개):
+  기본값을 현재 사용자가 쓰는 모델 상속(`model_policy: inherit`,
+  Claude 에이전트/reviewer `model: inherit`)으로 바꿨다. 인터뷰에서
+  상속(선권고)과 티어 구분 중 선택하게 하고, 현재 모델이 낮은
+  모델이면 reviewer 같은 검증 품질이 떨어질 수 있음을 경고한다.
+  검증 역할만 `verification_model_tier: standard|deep`로 올릴 수
+  있지만, 티어 구분과 검증 상향 모두 사용자가 지정한 모델보다 상위
+  모델을 쓸 수 있어 `cost.model_upgrade_approval`
+  ({approved, scope, approver, approved_at, reason}) 명시 승인 기록이
+  있을 때만 적용한다. 승인 없거나 기록이 불완전하면 요청값을 남긴 채
+  실제 생성값은 inherit로 되돌리고 경고한다. 구버전 `single`과
+  model_policy 미지정도 현재 모델 상속으로 읽어 sonnet 고정을
+  제거했다. Codex AGENTS.md에도 현재 모델 사용과 승인 규칙을
+  명시하고, doctor가 reviewer 포함 model frontmatter와 승인 없는
+  상향 폴백을 검사한다.
+
+- 코덱스 검토 권고 묶음 + 파일럿 전 예방 항목 (버전 유지, 테스트 632개):
+  apply_patch 본문·파일 헤더를 찾을 수 없으면 fail-closed로 차단하고
+  input 등 후보 필드를 지원한다. auto-merge는 실행 전에 베이스 브랜치
+  보호·필수 승인 리뷰·필수 상태 체크를 gh api로 확인하고 미충족·확인
+  불가면 중단하며, --base로 seed 결정과 다른 베이스를 지정할 수 없다.
+  보존된 settings allow·MCP 설정 해시를 policy에 기록해 doctor가
+  광역 allow 상시 WARN과 보존 MCP command/url 변경을 탐지한다.
+  승인 증거는 오프라인으로 가능한 범위(git 커밋 실존, CODEOWNERS 파일
+  실존)를 doctor가 확인하고 PR은 확인 불가로 고지한다. clarity는
+  필수 결정 항목·evidence 기록과 파일럿 재질문 대조를 측정 지표로
+  명시했다. 문서 3층 핵심 규칙 동기화 검사 테스트와 OS·Python CI
+  매트릭스 설정(.github/workflows/ci.yml)을 추가하고, 닫히지 않은
+  파일 핸들(ResourceWarning)을 정리했다. 대형 스크립트 분리와 문서
+  대규모 축소는 하지 않았다.
+- 전체리뷰5 권고 묶음 (버전 유지, 테스트 642개): 공허 verify 단언형
+  fallback(`pytest || test -f README.md`·`grep -q` 단언 후속)과 정보
+  전용 명령(`--setup-only`·`--fixtures`·`--listTests`·`go test -list`·
+  `failIfNoTests=false` 등)을 거부한다. 같은 단언끼리의 대안과
+  `pytest && test -f coverage.xml` 같은 정상 조합은 허용한다.
+  리워드 해킹 검사는 pom surefire/failsafe `<excludes>`·
+  `<excludedGroups>`와 gradle test 블록 `exclude`·`excludeTags` 추가를
+  탐지하되 의존성·리소스 제외 같은 정상 제외는 오탐하지 않는다.
+  README·SKILL·references의 승인 증거(형식+오프라인 실존)와 auto-merge
+  사전 확인 서술을 가이드 수준으로 동기화하고, 체크리스트 H-2에 코덱스
+  묶음 실세션 항목을 추가했으며, 코드 지도 없음 안내 문구 잘림을 고쳤다.
+
+- 인터뷰 수준 모드 (버전 유지, 테스트 648개): 인터뷰 시작 때 쉬운
+  모드(easy, 기본 권고)와 전문가 모드(expert)를 선택해 seed
+  `interview.mode`와 interview-state에 기록하고 다음 세션에도 유지하며
+  중간 변경할 수 있다. 쉬운 모드는 비전문가도 이해하는 쉬운 말·예시·
+  결과 설명으로 묻고 묶음 질문+권고안 기본값으로 질문 수를 줄이며,
+  전문 용어는 첫 등장만 괄호 병기하고 내부 개념(clarity·frontier·차원)
+  노출을 없앤다. 전문가 모드는 전문 용어로 디테일하게 설정할 수 있고,
+  "전문가가 알아서 해"처럼 묶어서 위임하면 권고안으로 일괄 진행하며
+  위임 범위·근거를 결정 기록에 남긴다. 판정 기준·필수 결정 항목·
+  권한·검증 게이트는 모드와 무관하게 동일하고, 기록 단계에서는 전문
+  용어를 병기해 req_check 키워드 검사 경고 증가를 막는다. 한글 표기
+  (쉬운/전문가)는 읽을 때만 인정하고, policy.json에 interview_mode를
+  기록한다.
+
+- 인터뷰 모드 전환 안내 (버전 유지, 테스트 649개): 단계가 바뀔 때마다
+  한 줄로 "전문가 모드로 바꿔줘"/"쉬운 모드로 바꿔줘"라고 말하면 그
+  시점부터 질문 방식이 바뀌고 선택이 기록돼 다음 세션에도 유지된다고
+  안내한다. 매 질문마다는 아니며 단계 전환 시점에만 붙이고, 실제로
+  전환하면 한 번 확인한 뒤 기록을 갱신한다. SKILL·references·
+  가이드에 동기화했다.
+- 초보자 검토 선권고 (버전 유지, 테스트 653개): 가이드·README에 전제
+  수준을 명시했다 — Claude Code/Codex 기본 사용과 git·터미널 명령 복붙이
+  가능한 사람 대상이며, 개발을 전혀 모르면 설치·승인·경고 해소 지점에서
+  막힌다는 것을 솔직히 고지한다. 쉬운 모드에 판단 보조 층을 얹었다:
+  승인 시 diff 대신 쉬운 말 요약(무엇이 바뀌고 무엇이 안 바뀌는지),
+  말로 하는 되돌리기 안내, doctor FAIL·`.new` 등 경고의 쉬운 말 번역과
+  다음 행동, 토큰 비용 감각(일반 구현 기준 상대적 크기·확인 방법, 정확한
+  금액은 단정하지 않음). 훅 신뢰·권한 승인은 대행하지 않으며, 게이트
+  엄격함과 판정 기준은 모드와 무관하게 동일하게 유지했다.
+
+- 외부 리뷰 선권고 + 외부 브랜드 표기 제거 (버전 유지, 테스트 690개): doctor
+  중첩 git 거짓 FAIL 수정, 재렌더 interview-state mode 유지, init_seed
+  호출·재개 지시와 interactive 구현 순서 체크리스트, 랄프 최소
+  preflight(미확정 경고 + req_check P0/P1 기본 차단, --force-gate 우회
+  기록), Bash 재귀 grep/rg .env 노출 차단, network ask 전송 명령
+  ask 규칙·문구 정합, Grep 과차단 완화, arithmetic eval **·<< DoS
+  상한, 생성 CLAUDE.md/AGENTS.md 미확정 안내 중복 축소, 문서 불일치
+  (Grill Me 모드 절·게이트 번호·가이드 표·스크립트 지도·tests 트리·
+  eval 예시 분모·예제 topology 안내·쉬운 모드 용어 병기 표) 동기화.
+  외부 브랜드 표기를 심층 인터뷰로 바꾸고 설계 출처를
+  일반화했다(잔존 0건).
+- audit 재점검 선권고 (버전 유지, 테스트 705개): 랄프 preflight에
+  에이전트 CLI 실행 가능 여부 검사를 실제로 넣어 CLI가 없으면 시도
+  횟수를 소모하지 않고 시작 전에 중단한다(dry-run은 경고만).
+  `--force-gate` 차단·승인·기록 규칙을 SKILL·README·가이드 랄프 절에
+  명시해 사용자 승인 없는 우회를 금지하고, 미확정 플래그는 경고만
+  한다는 정책과 미확정 착수 이벤트 기록을 추가했다. 보호 훅은 래퍼
+  암묵 피연산자(find -exec {}·xargs stdin 목록)와 미등록 head
+  (git grep·ag·ack)까지 재귀 검색 범위 판정을 적용한다. sandbox
+  filesystem denyRead에 deny_paths를 렌더하고 doctor가 설정 반영을
+  검증한다(실제 강제는 플랫폼/세션 결정). 문서 소항목(spec-seed
+  interview.mode 검증, README 구조 트리 ci.yml, grill 모드 테스트
+  목록, SKILL 오타, 전송 명령 목록 플레이스홀더 주입, 생성물
+  라이선스 안내, 랄프 프롬프트 지정 항목 문구)을 동기화했다.
+
+- 전수감사 선권고 (버전 유지, 테스트 773개): 공허 verify 변형
+  (cd 존재 경로 fallback, 검사 명령 함수 재정의·alias, PYTEST_ADDOPTS
+  수집/제외, 복합 부정 -k, maven failure.ignore, 린터 --exit-zero,
+  필터 0건 러너(go -run·cargo/jest/vitest/mocha/dotnet/unittest 필터),
+  python -c 종료 코드 버리기, pip list·docker ps·find 정보 전용)을
+  차단하고 정상 조합은 허용한다. 리워드 해킹 탐지를 테스트 본문 조기
+  return·assert 자기비교·pytestmark skip(괄호 없음)·테스트 클래스
+  rename·빈 parametrize·pom failure.ignore·게이트 파일
+  (settings.local.json allow, .mcp.json 서버 추가, noxfile·justfile
+  test 레시피 무력화)까지 확장했다. 약한 기획은 kind 누락 시 기획
+  검사를 생략하지 않고 purpose·rationale·지표·not_applicable 채우기를
+  차단한다. Windows CRLF 클론에서 doctor 해시 비교를 줄바꿈 정규화해
+  거짓 FAIL을 없애고 .gitattributes를 생성물 전체로 확대했다.
+  network=ask 래퍼·복합 전송 명령은 승인 우회로 차단하고 직접 형태만
+  승인 요청을 받는다. 하네스 상태 파일 직접 편집·셸 쓰기를 차단하고
+  settings.local.json을 doctor·보존 기록 검사에 넣었으며, 보존
+  allow·MCP는 재렌더로 자동 승인되지 않고 --accept-preserved 명시
+  승인으로만 기록한다. 가이드 denyRead 현행 설명·점검 프롬프트 최신
+  기능·샘플 대시보드 재생성을 동기화했다.
+
+- rev3 검토 선권고 (버전 유지, 테스트 784개): git 전역 옵션
+  (`-C`·`--no-pager`·`--git-dir`·`-c` 등) 경유 `git grep` 우회를
+  차단하고 `-C` 누적 경로를 검색 범위에 반영해 `git -C src grep`은
+  허용한다. 공허 verify `cd` 판정에 표준 시스템 디렉터리
+  (/etc·/usr·/var 등)를 더했다. 정확 제외(`--exclude=.env`)는 스캔이
+  완전할 때만 대표 이름 검사를 빼서 허용하고, `.env.local`이 있으면
+  계속 차단한다. cp/install/ln/dd는 목적지가 상태 파일일 때만
+  차단해 백업 읽기를 허용하고, chmod는 허용하며 mv/rm 차단은
+  유지한다. 상대 하위 경로 `verify.sh`(services/x/verify.sh)는
+  루트 생성물이 아니라 허용한다.
+
+- 초보자 프리셋 B안 (버전 유지, 테스트 797개): 쉬운 질문 문안을
+  SKILL·질문 뱅크에 병기해 모델 번역 의존을 줄이고, 용어표를 확장해
+  SKILL 본문을 원본으로 옮겼다. 진행 문장은 쉬운 모드에서 내부 개념
+  (clarity·frontier·차원)을 노출하지 않는 예시로 바꿨고, 추천안 승인
+  인정 조건(요약 확인+명시 승인, 침묵·"모르겠어요" 불인정, 위험
+  수용·자동 머지·승인 증거 제외)을 명시했다. 가이드 첫 설치 절에
+  에이전트에게 맡기는 "설치해줘" 한 문장 프롬프트를 넣었다.
+  `interview.preset: beginner` 초보자 프리셋은 안전 기본값(gated·
+  샌드박스·네트워크 ask/deny·PR draft까지·PM basic까지·모델 상속)과
+  비용 상한(max_turns 30 이하, 랄프 반복 최대 5회·시도 최대 2회,
+  `require_cost_confirmation` 실행 전 `--confirm-cost` 확인)을
+  validate/render/랄프가 코드로 강제하며, CLI 값이 커도 seed 상한까지만
+  실행한다. 경고 자동 수정 범위표(에이전트가 바로 고치는 것/확인받고
+  고치는 것/사람이 눌러야 하는 것)를 SKILL·가이드·생성 가드레일에
+  넣었다. 게이트 하향·권한 승인 자동화는 하지 않으며, 실제 초보자
+  실측 전에는 단독 사용 가능이라고 말하지 않는다.
+
+- 미사용·예전 잔재 정리 (버전 유지, 테스트 797개): 옛 버전 이름의
+  테스트 파일 22개를 주제 이름으로 바꿨다(내용·건수 유지, 전부 현재
+  기능 회귀 테스트라 삭제하지 않음). 참조 없는 함수 4개
+  (`risk_acceptance_texts`·`test_display_texts`·`_segment_vacuous`·
+  `_cmd_outcomes`), 상수 6개, 미사용 import를 제거했다. 하위호환
+  경로(구버전 seed/policy 필드 무시·경고, 구형 문자열 정규화)는 유지한다.
 
 ## 0.9.8 — 2026-12-18
 

@@ -60,7 +60,7 @@ results: []
 #   host: "claude-code"        # 또는 "codex" — 호스트마다 항목을 따로 기록
 #   host_version: "2.x.x"
 #   install: "project (.claude/skills/)"   # Codex는 .agents/skills/, 전역은 ~/ 아래 같은 경로
-#   acceptance_pass: "10/10"
+#   acceptance_pass: "12/12"
 #   near_miss_pass: "9/10"
 #   failures:
 #     - case: "하네스 기술동향 조사해줘"

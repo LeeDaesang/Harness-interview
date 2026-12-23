@@ -44,6 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _yaml_guard import load_yaml_file  # noqa: E402
 import _spec_schema as schema  # noqa: E402
 import req_check  # noqa: E402
+from pathlib import Path
 from _gate import (SPEC_DIM_MIN, SPEC_WEIGHTS, check_write_path, due_date_text,
                    evaluate,
                    normalize_pm, normalize_status, render_pm_script,
@@ -561,6 +562,18 @@ def main(argv=None):
         interview = seed.get("interview") or {}
         if not isinstance(interview, dict):
             raise ValueError("spec-seed의 interview는 맵이어야 합니다")
+        # interview.mode 원본은 harness-seed지만 spec-seed에 적힌
+        # 경우에도 잘못된 값은 조용히 통과시키지 않는다 (R-3).
+        if "mode" in interview:
+            from _gate import _INTERVIEW_MODE_ALIASES
+            mode_value = interview.get("mode")
+            if not isinstance(mode_value, str) or \
+                    mode_value.strip().lower() not in \
+                    _INTERVIEW_MODE_ALIASES:
+                raise ValueError(
+                    "spec-seed interview.mode 값이 올바르지 않습니다: "
+                    f"{mode_value!r} (easy|expert 또는 쉬운/전문가만 "
+                    "허용. 모드 원본은 harness-seed interview.mode입니다)")
         # 선언 ambiguity를 믿지 않고 clarity×weight로 재계산해 판정한다.
         open_q = seed.get("open_questions") or interview.get("open_questions")
         ambiguity, gate_errors, gate_warnings = evaluate(
@@ -719,8 +732,7 @@ def main(argv=None):
                  "harness-interview가 .claude/hooks/execution_event.py로 생성",
                  pm["mode"] != "none")):
             stale = os.path.join(args.project_dir, rel)
-            if not needed and os.path.exists(stale) and marker in open(
-                    stale, encoding="utf-8", errors="ignore").read():
+            if not needed and os.path.exists(stale) and marker in Path(stale).read_text(encoding="utf-8", errors="ignore"):
                 if rel == "scripts/dashboard_on_start.py":
                     print("WARN: 대시보드 세션 시작 자동실행 잔존 감지: "
                           "기존 scripts/dashboard_on_start.py가 남아 "

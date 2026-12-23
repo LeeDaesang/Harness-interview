@@ -3,12 +3,15 @@
 
 생성 시 PR_AUTOMATION/PR_CONFIG 자리에 seed의 pr 결정이 내장된다.
 단계: draft(1)=push+Draft PR까지 / ready(2)=PR+리뷰어+라벨+CI 체크 대기 /
-auto-merge(3)=2단계+체크 통과 시 자동 머지. 각 단계는 상위 단계 동작을
+auto-merge(3)=2단계+베이스 브랜치 보호(필수 리뷰·필수 체크) 확인 후 자동 머지. 각 단계는 상위 단계 동작을
 절대 실행하지 않는다 (1단계에서 리뷰어 지정·체크 대기·머지 금지).
 전제: GitHub + gh CLI 인증 + push 권한. GitLab 미지원.
 원장(tasks.yaml/traceability.yaml)과 CODEOWNERS는 줄 단위로만 가볍게
 읽되, 파일 크기 상한 1MiB를 넘는 파일은 읽지 않고 건너뛴다 (YAML 입력
 상한과 같은 기준 — 거대 파일로 인한 지연 방지).
+기본 PR 본문에는 교차 리뷰 섹션이 항상 들어가며, 원장의
+ralph_post_steps.cross_note가 있으면 자동으로 실리고 없으면
+"미기록"으로 표시된다 (--cross-review로 명시 가능).
 """
 import argparse
 import json
@@ -18,6 +21,8 @@ import shlex
 import shutil
 import subprocess
 import sys
+import urllib.parse
+from pathlib import Path
 for _stream in (sys.stdout, sys.stderr):
     try:
         _stream.reconfigure(encoding="utf-8", errors="replace")
@@ -68,7 +73,7 @@ def codeowners_reviewers(root="."):
         except OSError:
             continue
         owners = []
-        for line in open(path, encoding="utf-8", errors="ignore"):
+        for line in Path(path).read_text(encoding="utf-8", errors="ignore").splitlines(True):
             line = line.split("#", 1)[0].strip()
             for token in line.split()[1:]:
                 if token.startswith("@") and token[1:] not in owners:
@@ -90,14 +95,14 @@ def ledger_entries(root="."):
         except OSError:
             continue
         current = {}
-        for line in open(path, encoding="utf-8", errors="ignore"):
+        for line in Path(path).read_text(encoding="utf-8", errors="ignore").splitlines(True):
             m = re.match(r"\s*-\s*id:\s*(\S+)", line)
             if m:
                 if current.get("id"):
                     entries.append(current)
                 current = {"id": m.group(1).strip("\"'")}
                 continue
-            m = re.match(r"\s+(title|status):\s*(.+)", line)
+            m = re.match(r"\s+(title|status|cross_note):\s*(.+)", line)
             if m and current:
                 current[m.group(1)] = m.group(2).strip().strip("\"'")[:500]
             if len(entries) >= MAX_LEDGER_ENTRIES:
@@ -107,6 +112,28 @@ def ledger_entries(root="."):
         if entries:
             break
     return entries
+
+
+def cross_review_text(args, entries):
+    """PR 본문 교차 리뷰 줄: --cross-review 명시 > 원장 cross_note >
+    미기록 표시. 미수행 사실이 조용히 빠지지 않게 기본값도 보인다."""
+    explicit = getattr(args, "cross_review", None)
+    if explicit:
+        value = str(explicit).strip()
+        if value in ("performed", "수행"):
+            return "교차 리뷰 수행"
+        if value in ("skipped", "미수행"):
+            return "교차 리뷰 미수행"
+        if value.startswith("skipped:"):
+            reason = value.split(":", 1)[1].strip()
+            return f"교차 리뷰 미수행 ({reason})" if reason \
+                else "교차 리뷰 미수행"
+        return value
+    notes = [e["cross_note"] for e in entries if e.get("cross_note")]
+    if notes:
+        return notes[-1]
+    return "미기록 — 교차 리뷰 수행/미수행 사유를 채우세요 " \
+           "(--cross-review performed|skipped:<사유>)"
 
 
 def resolve_title_body(args):
@@ -135,6 +162,8 @@ def resolve_title_body(args):
             lines.append(title)
         lines += ["", "## 검증", "",
                   f"- verify 결과: {args.verify_result}",
+                  "", "## 교차 리뷰", "",
+                  f"- {cross_review_text(args, entries)}",
                   "", "## 비고", "",
                   f"- PR 자동화 단계: {PR_AUTOMATION} "
                   "(harness-interview 생성 스크립트)"]
@@ -193,6 +222,65 @@ def recheck_policy(root="."):
     return problems
 
 
+def base_problem(args, level=None):
+    """auto-merge에서 --base로 seed 결정과 다른 베이스를 지정하면 거부.
+
+    보호 규칙을 확인한 베이스와 실제 머지 대상이 달라지는 경로를 막는다.
+    """
+    if (LEVEL if level is None else level) != 3:
+        return []
+    configured = PR_CONFIG.get("base_branch") or "main"
+    if getattr(args, "base", None) and args.base != configured:
+        return [f"auto-merge 베이스는 seed 결정({configured})으로 고정됩니다 "
+                f"(--base {args.base} 거부). 바꾸려면 seed pr.base_branch를 "
+                "고치고 재렌더하세요"]
+    return []
+
+
+def auto_merge_preflight(base, runner=None):
+    """브랜치 보호·필수 리뷰·필수 체크 확인. 문제 목록 반환.
+
+    확인 불가(API 실패·파싱 실패·저장소 확인 불가)도 문제로 본다 —
+    보호가 없으면 gh pr merge --auto가 사실상 즉시 머지이기 때문이다.
+    """
+    runner = runner or run
+    problems = []
+    r = runner(["gh", "repo", "view", "--json", "nameWithOwner",
+                "--jq", ".nameWithOwner"], capture=True)
+    slug = (r.stdout or "").strip() if r.returncode == 0 else ""
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", slug or ""):
+        return ["auto-merge 사전 확인 불가: gh repo view로 저장소를 "
+                "확인할 수 없습니다 (브랜치 보호 미확인 상태에서는 "
+                "auto-merge를 실행하지 않습니다)"]
+    api = f"repos/{slug}/branches/{urllib.parse.quote(base, safe='')}/protection"
+    r = runner(["gh", "api", api], capture=True)
+    if r.returncode != 0:
+        return [f"auto-merge 사전 확인 실패: {base} 브랜치 보호를 "
+                "확인할 수 없습니다 (보호 없음 또는 권한 부족). "
+                "브랜치 보호를 설정한 뒤 다시 실행하세요"]
+    try:
+        protection = json.loads(r.stdout or "")
+    except Exception:
+        return ["auto-merge 사전 확인 실패: 브랜치 보호 응답을 "
+                "해석할 수 없습니다"]
+    if not isinstance(protection, dict):
+        return ["auto-merge 사전 확인 실패: 브랜치 보호 응답 형식 오류"]
+    reviews = protection.get("required_pull_request_reviews") or {}
+    count = reviews.get("required_approving_review_count") or 0
+    if not isinstance(count, int) or count < 1:
+        problems.append(
+            f"{base} 브랜치 보호에 필수 승인 리뷰가 없습니다 "
+            "(required_approving_review_count >= 1 필요)")
+    checks = protection.get("required_status_checks") or {}
+    contexts = checks.get("contexts") or []
+    check_list = checks.get("checks") or []
+    if not contexts and not check_list:
+        problems.append(
+            f"{base} 브랜치 보호에 필수 상태 체크가 없습니다 "
+            "(required_status_checks 필요)")
+    return problems
+
+
 def build_commands(args, branch, title, reviewers):
     """단계별 실행 명령 목록. 상위 단계 명령은 하위 단계에 절대 포함되지 않는다."""
     base = args.base or PR_CONFIG.get("base_branch") or "main"
@@ -230,6 +318,10 @@ def main(argv=None):
     ap.add_argument("--body", help="PR 본문 (기본: 원장/커밋 기반 자동 작성)")
     ap.add_argument("--verify-result", default="미실행 — verify.sh 결과를 확인해 채우세요",
                     help="본문에 넣을 verify 결과")
+    ap.add_argument("--cross-review", default=None,
+                    metavar="performed|skipped:<사유>",
+                    help="본문 교차 리뷰 섹션 값 (기본: 원장 "
+                         "cross_note 자동 연동, 없으면 미기록 표시)")
     ap.add_argument("--branch", help="헤드 브랜치 (기본: 현재 브랜치)")
     ap.add_argument("--create-branch", metavar="SLUG",
                     help="branch_prefix+SLUG 브랜치를 새로 만들어 사용")
@@ -248,6 +340,12 @@ def main(argv=None):
         print("seed/policy 현재 결정과 스크립트 내장 단계가 다릅니다. "
               "재렌더해 스크립트를 현재 단계로 다시 생성하세요.",
               file=sys.stderr)
+        return 2
+
+    base_problems = base_problem(args)
+    if base_problems:
+        for problem in base_problems:
+            print(f"오류: {problem}", file=sys.stderr)
         return 2
 
     prefix = PR_CONFIG.get("branch_prefix") or "feature/"
@@ -277,7 +375,8 @@ def main(argv=None):
         elif LEVEL == 2:
             print("2단계(ready): 머지는 사람이 합니다.")
         else:
-            print("3단계(auto-merge): 체크 통과 시 자동 머지가 활성화됩니다.")
+            print("3단계(auto-merge): 실행 시 베이스 브랜치 보호·필수 리뷰·"
+                  "필수 체크를 먼저 확인하고, 미충족·확인 불가면 중단합니다.")
         return 0
 
     # --- 실제 실행 전제 확인 ---
@@ -304,6 +403,13 @@ def main(argv=None):
         print("오류: gh 인증이 안 돼 있습니다. `gh auth login` 후 다시 실행하세요.",
               file=sys.stderr)
         return 2
+
+    if LEVEL == 3:
+        preflight = auto_merge_preflight(base)
+        if preflight:
+            for problem in preflight:
+                print(f"오류: {problem}", file=sys.stderr)
+            return 2
 
     for cmd in commands[1:]:  # gh auth status는 위에서 확인 완료
         actual = [body if part == "<본문>" else part for part in cmd]

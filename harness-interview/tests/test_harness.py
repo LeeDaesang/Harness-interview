@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "scripts")
@@ -138,17 +139,16 @@ class HarnessTest(unittest.TestCase):
     def test_network_deny_reflected(self):
         text = self.seed_text.replace("network: ask", "network: deny")
         self.assertEqual(self.render(text).returncode, 0)
-        settings = json.load(open(os.path.join(
-            self.proj, ".claude", "settings.json"), encoding="utf-8"))
+        settings = json.loads(Path(os.path.join(
+            self.proj, ".claude", "settings.json")).read_text(encoding="utf-8"))
         deny = settings["permissions"]["deny"]
         self.assertTrue(any("WebFetch" in d for d in deny), deny)
 
     def test_agent_model_and_use_when(self):
         self.assertEqual(self.render().returncode, 0)
-        agent = open(os.path.join(
-            self.proj, ".claude", "agents", "contract-reviewer.md"),
-            encoding="utf-8").read()
-        self.assertIn("model: sonnet", agent)
+        agent = Path(os.path.join(
+            self.proj, ".claude", "agents", "contract-reviewer.md")).read_text(encoding="utf-8")
+        self.assertIn("model: inherit", agent)
         self.assertIn("Use when", agent)
 
     # --- P0: 병합/거부 --------------------------------------------------
@@ -159,8 +159,8 @@ class HarnessTest(unittest.TestCase):
                        "permissions": {"allow": ["Bash(ls)"]}}, f)
         r = self.render()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        settings = json.load(open(os.path.join(
-            self.proj, ".claude", "settings.json"), encoding="utf-8"))
+        settings = json.loads(Path(os.path.join(
+            self.proj, ".claude", "settings.json")).read_text(encoding="utf-8"))
         self.assertEqual(settings.get("model"), "opus")
         self.assertIn("Bash(ls)", settings["permissions"]["allow"])
 
@@ -251,8 +251,8 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertFalse(os.path.exists(
             os.path.join(self.proj, "scripts", "create_pr.py")))
-        policy = json.load(open(os.path.join(
-            self.proj, ".harness", "policy.json"), encoding="utf-8"))
+        policy = json.loads(Path(os.path.join(
+            self.proj, ".harness", "policy.json")).read_text(encoding="utf-8"))
         self.assertEqual(policy["pr"]["automation"], "none")
         self.assertEqual(self.doctor().returncode, 0)
 
@@ -318,8 +318,8 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(self.render(self.seed_with_pr("draft")).returncode, 0)
         r = self.render(self.seed_with_pr("ready"))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        script = open(os.path.join(
-            self.proj, "scripts", "create_pr.py"), encoding="utf-8").read()
+        script = Path(os.path.join(
+            self.proj, "scripts", "create_pr.py")).read_text(encoding="utf-8")
         self.assertIn('PR_AUTOMATION = "ready"', script)
         self.assertFalse(os.path.exists(
             os.path.join(self.proj, "scripts", "create_pr.py.new")))
@@ -335,7 +335,7 @@ class HarnessTest(unittest.TestCase):
     def test_doctor_pr_stage_mismatch(self):
         self.assertEqual(self.render(self.seed_with_pr("draft")).returncode, 0)
         path = os.path.join(self.proj, "scripts", "create_pr.py")
-        body = open(path, encoding="utf-8").read().replace(
+        body = Path(path).read_text(encoding="utf-8").replace(
             'PR_AUTOMATION = "draft"', 'PR_AUTOMATION = "ready"')
         with open(path, "w", encoding="utf-8") as f:
             f.write(body)
@@ -379,8 +379,7 @@ class HarnessTest(unittest.TestCase):
         r = run("ralph_loop.py", "--project-dir", proj, "--pr", "--reviewer",
                 "--agent-cmd", f"{sys.executable} fake_agent.py")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        marker = open(os.path.join(proj, "pr-called.txt"),
-                      encoding="utf-8").read()
+        marker = Path(os.path.join(proj, "pr-called.txt")).read_text(encoding="utf-8")
         self.assertIn("REQ-1", marker)
 
     # --- 요구사항 PM ----------------------------------------------------
@@ -419,8 +418,8 @@ class HarnessTest(unittest.TestCase):
             os.path.join(self.proj, "scripts", "pm_report.py")))
         self.assertFalse(os.path.exists(
             os.path.join(self.proj, "scripts", "sync_issues.py")))
-        policy = json.load(open(os.path.join(
-            self.proj, ".harness", "policy.json"), encoding="utf-8"))
+        policy = json.loads(Path(os.path.join(
+            self.proj, ".harness", "policy.json")).read_text(encoding="utf-8"))
         self.assertEqual(policy["pm"]["mode"], "none")
         self.assertEqual(self.doctor().returncode, 0)
 
@@ -544,8 +543,7 @@ class HarnessTest(unittest.TestCase):
     def test_spec_pm_fields_tasks_and_snapshot(self):
         r = self.render_specs(self.spec_text(), "--tasks")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        tasks = open(os.path.join(self.proj, "tasks.yaml"),
-                     encoding="utf-8").read()
+        tasks = Path(os.path.join(self.proj, "tasks.yaml")).read_text(encoding="utf-8")
         for needle in ('owner: "team-a"', 'due: "2027-01-15"',
                        'milestone: "M1"', 'priority: "must"',
                        "status: in-progress", "status: todo", "estimate: 5"):
@@ -554,8 +552,7 @@ class HarnessTest(unittest.TestCase):
             os.path.join(self.proj, "scripts", "pm_report.py")))
         self.assertTrue(os.path.exists(os.path.join(
             self.proj, ".harness", "spec-snapshot.yaml")))
-        srs = open(os.path.join(self.proj, "docs", "srs.md"),
-                   encoding="utf-8").read()
+        srs = Path(os.path.join(self.proj, "docs", "srs.md")).read_text(encoding="utf-8")
         self.assertIn("담당: team-a", srs)
 
     def test_spec_pm_must_missing_warns_not_rejects(self):
@@ -580,8 +577,7 @@ class HarnessTest(unittest.TestCase):
                                           "status: pending")
         r = self.render_specs(legacy, "--tasks")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        tasks = open(os.path.join(self.proj, "tasks.yaml"),
-                     encoding="utf-8").read()
+        tasks = Path(os.path.join(self.proj, "tasks.yaml")).read_text(encoding="utf-8")
         self.assertIn("status: todo", tasks)
         self.assertNotIn("status: pending", tasks)
 
@@ -713,16 +709,16 @@ class HarnessTest(unittest.TestCase):
         env["PATH"] = bin_dir + os.pathsep + env.get("PATH", "")
         r = self.sync_issues("--execute", env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        issue_map = open(os.path.join(
-            self.proj, ".harness", "issue-map.yaml"), encoding="utf-8").read()
+        issue_map = Path(os.path.join(
+            self.proj, ".harness", "issue-map.yaml")).read_text(encoding="utf-8")
         self.assertIn('"REQ-001": 101', issue_map)
         self.assertIn('"REQ-002": 101', issue_map)
         # 다시 실행하면 전부 건너뛰어 gh를 부르지 않는다
-        before = open(calls, encoding="utf-8").read()
+        before = Path(calls).read_text(encoding="utf-8")
         r = self.sync_issues("--execute", env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("생성 0건", r.stdout)
-        self.assertEqual(open(calls, encoding="utf-8").read(), before)
+        self.assertEqual(Path(calls).read_text(encoding="utf-8"), before)
 
     def test_ralph_preserves_pm_fields(self):
         proj = os.path.join(self.tmp.name, "ralph-pm")
@@ -745,7 +741,7 @@ class HarnessTest(unittest.TestCase):
         r = run("ralph_loop.py", "--project-dir", proj,
                 "--max-iterations", "1",
                 "--agent-cmd", f"{sys.executable} fake_agent.py")
-        tasks = open(os.path.join(proj, "tasks.yaml"), encoding="utf-8").read()
+        tasks = Path(os.path.join(proj, "tasks.yaml")).read_text(encoding="utf-8")
         self.assertIn('owner: "alice"', tasks)
         self.assertIn('due: "2027-01-15"', tasks)
         self.assertIn('milestone: "M1"', tasks)
@@ -784,7 +780,7 @@ class HarnessTest(unittest.TestCase):
         self.assertTrue(os.path.exists(dash))
         self.assertTrue(os.path.exists(
             os.path.join(self.proj, "docs", "pm-report.md")))  # --write 동시 사용
-        body = open(dash, encoding="utf-8").read()
+        body = Path(dash).read_text(encoding="utf-8")
         self.assertIn("25.0%", body)          # 건수 완료율 1/4
         self.assertIn("33.3%", body)          # 가중 완료율 3/9
         self.assertIn("기한 초과", body)
@@ -817,8 +813,7 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(self.render(self.seed_with_pm("basic")).returncode, 0)
         r = self.pm_report("--today", "2027-01-20", "--html")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        body = open(os.path.join(self.proj, "docs", "pm-dashboard.html"),
-                    encoding="utf-8").read()
+        body = Path(os.path.join(self.proj, "docs", "pm-dashboard.html")).read_text(encoding="utf-8")
         self.assertIn("전체 0건", body)
         self.assertIn("없음", body)
 
@@ -834,8 +829,7 @@ class HarnessTest(unittest.TestCase):
                 f)
 
         def settings_text():
-            return open(os.path.join(self.proj, ".claude", "settings.json"),
-                        encoding="utf-8").read()
+            return Path(os.path.join(self.proj, ".claude", "settings.json")).read_text(encoding="utf-8")
 
         for on_start in (None, "update-open", "update", "off", "banana"):
             r = self.render(self.seed_with_pm("basic", on_start=on_start))
@@ -844,8 +838,8 @@ class HarnessTest(unittest.TestCase):
             self.assertIn("echo user-hook", settings_text())
             self.assertFalse(os.path.exists(
                 os.path.join(self.proj, "scripts", "dashboard_on_start.py")))
-            policy = json.load(open(os.path.join(
-                self.proj, ".harness", "policy.json"), encoding="utf-8"))
+            policy = json.loads(Path(os.path.join(
+                self.proj, ".harness", "policy.json")).read_text(encoding="utf-8"))
             self.assertNotIn("dashboard_on_start", policy["pm"])
             if on_start is not None:
                 self.assertIn("무시", r.stdout)
@@ -1184,7 +1178,7 @@ class HarnessTest(unittest.TestCase):
 
     def test_skill_md_host_neutral(self):
         skill = self.read_pkg("SKILL.md")
-        self.assertIn("버전: 0.10.0", skill)
+        self.assertIn("버전: 0.11.0", skill)
         # 양쪽 설치 경로 병기
         self.assertIn(".claude/skills/harness-interview", skill)
         self.assertIn(".agents/skills/harness-interview", skill)
@@ -1463,7 +1457,7 @@ class HarnessTest(unittest.TestCase):
         skill = read_pkg("SKILL.md")
         for needle in ("신규 요구사항", "requirement-create.md",
                        "requirement-grill.md", "적합성 점검", "req_check.py",
-                       "버전: 0.10.0"):
+                       "버전: 0.11.0"):
             self.assertIn(needle, skill)
         readme = read_pkg("README.md")
         for needle in ("1.1.0", "req_check.py", "Interview Me", "Grill Me",

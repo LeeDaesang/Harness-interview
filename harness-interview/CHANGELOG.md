@@ -13,9 +13,167 @@ README와 SKILL.md 본문의 버전 표기는 이를 따른다.
 (안전 기본값·비용 상한 강제·경고 자동 수정 범위표)까지 들어갔고,
 전수감사·rev3 선권고 하드닝(공허 verify·리워드 해킹 탐지 확장, 약한
 기획 차단, 상태 파일 보호, 보존 권한 세탁 방지, git 전역 옵션 경유
-검색 차단)도 반영됐다. 자동 테스트 797개, 체크리스트 I-2 470건.
+검색 차단)도 반영됐다. 자동 테스트 878개, 체크리스트 I-2 549건.
 파일럿 단계 표기는 유지한다 — 실제 초보자 실측과 Windows·실세션
 검증이 끝나기 전에는 단독 사용 가능·조직 확산 가능이라고 말하지 않는다.
+- r4 선권고 R-1 (버전 유지, 테스트 878개): 패치 유발 옵션을
+  명령별로 분류해 차단한다. --binary는 log/show/diff/stash 모두
+  stat·앞선 --no-patch를 덮는 명시 패치로, --cc/-c/--remerge-diff는
+  log 단독에서만 패치를 켜는 약한 유발로 판정한다. stash show는
+  안전 목록(stat 계열·name-only·check·--no-patch·--quiet·
+  include-untracked) 밖 옵션이 붙으면 암묵 패치가 켜지므로
+  --word-diff·-W·-w·-b·--color-words·--ignore-*·--output 등을
+  열거가 아닌 안전 목록 방식으로 막는다. --name-only/--check
+  억제 조합, 경로 축소, log --word-diff 단독은 허용을 유지하고
+  --quiet는 diff/stash에서만 억제로 본다.
+- 잔재 제거 (버전 유지, 테스트 874개): 참조 없는
+  resolve_base_with_warning, 테스트만 쓰던 doctor hook_python_problems
+  호환 래퍼(테스트는 hook_command_problems 직접 호출로 교체), 미사용
+  import 2건·지역 변수 1건, 과잉 빈 줄, 낡은 커버리지 수치(0.9.2
+  81.9%) 표기를 제거했다. DASHBOARD_DEFAULT_PORT는 지우는 대신
+  argparse 기본값·비교에 실제로 쓰게 했다. 구버전 seed/policy
+  하위호환 경로와 보안·게이트 코드는 제거하지 않았다.
+- 불필요 테스트 제거 (버전 유지, 테스트 874개): 중복 버전 동기화
+  테스트 9건(기준 1건 유지), CHANGELOG·README 트리·오타·가이드 언급만
+  단언하던 테스트 8건을 제거했다. 보안·게이트·차단/허용 쌍 테스트는
+  제거하지 않았고, 다른 클래스와 이름이 겹치던 UX 정책 테스트
+  1건은 이름을 구분했다. 제거한 테스트는 문서를 읽어 단언만
+  하므로 scripts/ 실행 커버리지는 변하지 않는다.
+- r3 선권고 (버전 유지, 테스트 891개): git --stat 계열
+  메타 옵션이 명시 패치를 덮지 않게 고쳤다 — show/log/diff/stash의
+  --stat -p·--summary -p 등은 패치 병행 출력이라 차단하고,
+  --name-only/--name-status/--check -p처럼 패치를 억제하는 조합은
+  허용을 유지한다. stash/archive/format-patch 차단 안내문 예시를
+  실제 실행 가능한 형태(git diff 'stash@{0}^' 'stash@{0}' -- src,
+  git archive HEAD -- src, git format-patch -1 -- src)로 교체하고,
+  generation-rules에 precompact_handoff.py·reports/.gitkeep·
+  docs/adr/README.md 생성 규칙을 보완했다.
+- 다이어트 2차 안전 묶음 (버전 유지, 테스트 887개): 동작·기본값·
+  선택지는 바꾸지 않고 문서만 줄였다 — SKILL.md Phase 4 생성 상세와
+  요구사항 증분 상세를 references 진입 포인터로 축소(SKILL 1027→842줄,
+  절대 규칙·Phase 1·한계는 유지, 빠진 상세는 generation-rules·
+  requirement-create가 원본으로 보유). OpenCode에 "실험적 — 실세션
+  미검증" 표기와 라벨 제거 조건(실세션 .env·.env.local 차단 +
+  session.created 서버 자동 실행 확인)을 SKILL·README·가이드·
+  체크리스트·점검 프롬프트에 명시했다. pm_report/sync_issues 템플릿의
+  YAML 파서 두 사본은 통합하지 않고 상한·파서 구간 동일성 테스트를
+  추가해 드리프트를 막는다. 대시보드 서버 기본값·선택지 축소·탭
+  숨기기 확대·파서 통합은 파일럿 실측 뒤로 미뤘다.
+- r2 선권고 (버전 유지, 테스트 881개): git 제외 pathspec 판정을
+  경로 기준으로 고쳤다 — ':!.env*'는 루트만 제외하므로 중첩
+  .env가 있으면 log/show/diff/grep/archive를 막고, 차단 안내문은
+  ':!.env*' ':!**/.env*'를 함께 권한다. 보안 잔여 3종(git stash
+  show -p·git archive·git format-patch)도 같은 기준으로 막고,
+  미추적 .env만 있는 일상 명령과 메타데이터 출력은 허용한다.
+  references/easy-mode.md를 README 트리와 가이드에 반영하고,
+  doctor 오타와 미사용 resolve_base를 정리했다.
+- 다이어트 (버전 유지, 테스트 877개): 지금 빠져도 문제 없는 것만
+  제거했다 — 커버리지 측정 도구와 트리거 평가 세트는 개발 자산이라
+  패키지에서 빼고, 미사용 함수 2개를 지우고, 서브에이전트 이벤트
+  훅은 기본 생성하지 않는다(템플릿은 수동 생성용으로 유지, 구버전
+  생성본은 WARN만). SKILL.md 쉬운 모드 상세(쉬운 질문 문안·용어표·
+  추천안 승인·판단 보조·경고 자동 수정)를 references/easy-mode.md로
+  분리해 쉬운 모드/초보자 프리셋에서만 읽게 했고(SKILL 1137→1027줄),
+  디자인 스킬 참고 2종과 product_kind 세부는 상세 UX·전문가
+  모드에서만 묻고 간단 UX·쉬운 모드에서는 기본값으로 접는다.
+  대시보드는 기록 없는 탭(검증·변경이력·에이전트·그래프)을 숨기고
+  기록이 생기면 다시 표시한다. 7탭·서버 자동 실행·OpenCode는 유지.
+- 통합 점검 선권고 5건 (버전 유지, 테스트 868개): OpenCode
+  permission에 `*.env`·`*.env.*` 패턴을 넣어 플러그인 미로드 시에도
+  `.env.local`·하위 `.env`가 deny되고 예시 파일만 허용한다. 보호 훅
+  git 패치 차단을 명령별 기준으로 바꿔 미추적·gitignore된 `.env`만
+  있으면 `git diff`·`git show`·`git log -p`를 막지 않고, diff/show는
+  인덱스·비교 트리, log는 과거 커밋 이력에 보호 파일이 추적돼 있을
+  때만 차단하며 안내문을 `git diff -- <경로>` 예시로 교체했다.
+  node/bun이 없으면 OpenCode 플러그인 실행 테스트가 error가 아니라
+  skip된다. 랄프 비용 확인·상한은 seed 파일이 없어도 policy.json
+  기록만으로 강제한다(seed/policy 중 엄격한 쪽). reviewer 지침에
+  `$SKILL_DIR` 설치 경로 탐색 한 줄을 넣었다.
+- OpenCode 호스트 지원 (버전 유지, 테스트 861개): seed `targets`에
+  `opencode`를 추가해 claude-code/codex와 조합할 수 있다. 공식 문서로
+  확인한 형식만 생성한다 — AGENTS.md(Codex와 공유), opencode.json
+  (V1 permission 패턴 규칙, deny를 뒤에 두어 마지막 매칭 우선, MCP
+  local/remote 변환, 기존 파일은 .new 제안), .opencode/skills,
+  .opencode/agents(mode: subagent, 모델 고정 없음),
+  .opencode/plugins/harness.js(V1 named export+V2 default export,
+  보호 훅 protect_paths.py 위임, session.created 잔소리·대시보드
+  서버 자동 실행, session.idle Stop verify). doctor가 permission/MCP
+  대조와 플러그인 배선 마커를 검사하고, 랄프는 `--agent opencode`
+  (`opencode run`)를 받는다. 한계: 플러그인 이중 export의 실제
+  V1/V2 로드와 도구 차단은 실세션 미검증(로드 안 되면 permission
+  규칙만 남음), 샌드박스 격리는 OpenCode 설정으로 강제되지 않음,
+  patch 도구 입력은 위임 대상 아님, 경로 스코프 규칙 파일 미생성.
+- 대시보드 로컬 서버 자동 실행 (버전 유지, 테스트 852개):
+  `pm.dashboard_server: auto`(기본)/`off`를 추가했다. basic/full에서
+  auto면 SessionStart 훅이 `pm_report.py --ensure-server`로 로컬
+  서버(127.0.0.1)를 자동 실행해 접속 주소만 콘솔에 출력하고
+  브라우저는 열지 않는다. 신원(`/api/health` 프로젝트 식별자·pid·포트,
+  `.harness/dashboard-server.json`)이 확인된 서버가 이미 떠 있으면
+  중복 실행하지 않고, 다른 프로젝트/프로그램이 기본 포트를 쓰면 실제
+  bind 시도로 다음 포트를 찾는다. `off`면 자동 실행하지 않으며 수동
+  `--serve`만 쓰고, pm.mode=none이면 서버도 없다.
+  `--server-status`/`--stop-server`로 상태 확인과 이 프로젝트 서버만
+  종료할 수 있다. 구 자동 열기(`dashboard_on_start`) 잔존 감지는 유지.
+- 대시보드 탭 재구성 (버전 유지, 테스트 845개): 탭을
+  개요/요구사항/진척율/검증/변경이력/에이전트/그래프로 바꿨다.
+  개요는 현재 진행 단계·진척율 요약·에이전트 상태 요약·오늘 할 일,
+  요구사항은 목록·담당자 필터·상세, 진척율은 상태별 건수·완료율·
+  담당자별·마일스톤·차단, 검증은 verify 결과·게이트·리워드 해킹
+  검사 기록(없으면 기록 없음)과 REQ별 검증 상태, 변경이력은
+  원장·스펙 스냅샷 대비 변경, 에이전트는 에이전트별 상태(맡은
+  요구사항·마지막 이벤트)·오피스·타임라인, 그래프는 요구사항
+  관계도다. 기존 역할 탭(개발/PM/품질/실행) 내용은 위 탭으로
+  재배치했고 상세 패널·polling·스냅샷 표시는 유지한다.
+- 대시보드 상단 진행 현황 (버전 유지, 테스트 843개): 첫 화면 상단에
+  현재 진행 단계(state `stage` 기록만, 없으면 기록 없음 — 추정 안 함)·
+  요구사항 구현 진척율(완료/전체·상태별 건수)·에이전트 상태(실행 이벤트
+  원장 기준 작업 중/대기/완료/차단, 맡은 요구사항, 마지막 이벤트 시각,
+  이벤트 없으면 기록 없음)를 표시한다. 단계는 seed `interview.stage`와
+  state `stage`에 함께 기록한다. 마크다운·JSON 보고에도 같은 값을 싣는다.
+- 파일럿 전 보안 묶음 + 프리셋 디자인 선택 접기 (버전 유지,
+  테스트 837개): 비용 확인(`require_cost_confirmation`)을 반복
+  상한 유무와 무관하게 강제하고, 보호 훅이 상태 파일·보호 경로를
+  정규화(`./`·`//`·`..`·백슬래시) 후 비교하게 했다. git 검색은
+  `-C`/`--work-tree` 변수·치환 기준 경로와 rev 인자를
+  fail-closed로 막고, `git log -p`/pickaxe·`show`·`diff` 패치
+  출력도 경로 제한이 없으면 범위 안 보호 파일 기준으로 차단하며
+  find/xargs 하위 git 검색도 같은 범위 판정을 적용한다. 공허
+  verify의 `cd` fallback은 목적지와 무관하게 공허로 본다.
+  초보자 프리셋에서는 형태·종류만 묻고 종류 세부·UX 깊이(간단
+  UX 고정)·디자인 스킬 참고(auto 고정)는 묻지 않으며 벗어난
+  값은 거부한다. 가이드 `--faint` 대비를 AA 수준으로 올렸다.
+- 디자인 스킬 참고 + 형태·종류 단계 선택 (버전 유지, 테스트
+  819개): 간단/상세 UX 선택 때 UX 설계 스킬 참고
+  (`interview.ux_design_skill`, auto 선권고 — 설치된 스킬(예:
+  ui-ux-pro-max)의 스타일·팔레트·폰트·UX 규칙을 근거로 상세 UX
+  파생 후보 제안·간단 UX 답변 대조, 없으면 내장 질문 폴백)와
+  구현 단계 화면 구성 스킬 참고
+  (`interview.frontend_design_skill`, auto 선권고 — 생성 하네스
+  규칙에 명시, 없으면 내장 규칙 폴백)를 함께 고르게 한다. 두
+  스킬 모두 동봉·복사하지 않고 참고한 이름만 seed·state·policy와
+  design 기록 `skill`에 남기며, 없어도 인터뷰·구현이 막히지
+  않는다. 형태·종류는 1단계 형태 → 2단계 종류
+  (`interview.product_kind`: 게임/정보 관리/쇼핑·결제/콘텐츠·
+  미디어/업무 도구/커뮤니티·소셜/교육/직접 입력) → 3단계
+  종류별 세부(`product_kind_detail`)로 단계별로 좁혀 묻고 각
+  단계 선권고·예시를 붙이며 모르겠으면 추천으로 진행해 가정으로
+  기록한다. 종류에 따라 UX 인터뷰 질문과 파생 후보가 달라진다.
+- 간단/상세 UX 인터뷰 (버전 유지, 테스트 819개): 화면 있는
+  형태·화면 신호가 있으면 구성 단계에서 간단 UX(선권고, 화면
+  흐름·빈 화면/오류/로딩·기기 대응 대표 질문 2~3개, 최소 질문
+  필수)와 상세 UX(접근성·디자인 시스템 재사용·형태별 질문까지) 중
+  고르게 하고 선택을 seed `interview.ux_depth`·state·policy에
+  기록한다. 화면 없는 형태는 `not_applicable`+사유 기록을 유지하고,
+  깊이를 골랐는데 design 기록(depth 포함)이 없거나 어긋나면
+  req_check가 P1로 잡는다.
+- 스킬 백신 점검 후속 (버전 유지, 테스트 819개): SKILL 설명의
+  옛 인터뷰 방식 명칭 잔재를 심층 인터뷰(in-depth interview)로
+  교체하고, MCP 무핀 경고에 공급망 위험과 registry 고정을 명시했으며,
+  랄프 프롬프트 임시 파일은 덮어쓴 뒤 지우고 비정상 종료 대비
+  atexit 정리도 등록한다. 한계: MCP npx 실행 시점 다운로드는
+  opt-in 설계라 경고·핀·사내 미러로 줄일 뿐 없앨 수 없고, 강제
+  종료(SIGKILL) 시 임시 파일 잔존 가능성은 남는다. 훅 자동 실행·
+  랄프 반복 실행·샌드박스 끄기 선택지는 승인 게이트 뒤 opt-in이다.
 - 표기 정리 (버전 유지): 외부 브랜드 계열 직접 표기는 0건임을 확인하고,
   대체 표기였던 인터뷰 방식 명칭을 "심층 인터뷰"로 바꿨다.
   기획 범위를 고르는 간이/심층(전체 기획) 인터뷰와는 다른 개념임을
@@ -486,7 +644,7 @@ README와 SKILL.md 본문의 버전 표기는 이를 따른다.
   실측 전에는 단독 사용 가능이라고 말하지 않는다.
 
 - 미사용·예전 잔재 정리 (버전 유지, 테스트 797개): 옛 버전 이름의
-  테스트 파일 22개를 주제 이름으로 바꿨다(내용·건수 유지, 전부 현재
+  테스트 파일 53개를 주제 이름으로 바꿨다(내용·건수 유지, 전부 현재
   기능 회귀 테스트라 삭제하지 않음). 참조 없는 함수 4개
   (`risk_acceptance_texts`·`test_display_texts`·`_segment_vacuous`·
   `_cmd_outcomes`), 상수 6개, 미사용 import를 제거했다. 하위호환

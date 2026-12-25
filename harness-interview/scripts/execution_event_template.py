@@ -4,7 +4,7 @@
 harness-interview가 .claude/hooks/execution_event.py로 생성한다
 (pm.mode basic/full일 때). Claude Code와 Codex 모두 공식 훅
 SubagentStart/SubagentStop을 제공하지만, 이 훅은 기본으로
-배선하지 않는다. 일반 세션 서브에이전트를 대시보드 실행 탭에
+배선하지 않는다. 일반 세션 서브에이전트를 대시보드 에이전트 탭에
 표시하려면 사용자가 직접 .claude/settings.json 또는
 .codex/hooks.json에 SubagentStart/SubagentStop으로 이 스크립트를
 배선해야 한다 (가이드의 선택 연동 절 참조). 실제 세션 표시는

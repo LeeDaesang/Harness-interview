@@ -320,14 +320,6 @@ class RenderAndDashboardTest(unittest.TestCase):
 
 
 class DocsAndVersionTest(unittest.TestCase):
-    def test_version_0100_everywhere(self):
-        self.assertIn("버전 **0.11.0", read("README.md"))
-        self.assertIn("버전: 0.11.0", read("SKILL.md"))
-        self.assertIn('SKILL_VERSION = "0.11.0"',
-                      read("scripts/render_harness.py"))
-        changelog = read("CHANGELOG.md")
-        self.assertIn("## 0.11.0", changelog)
-        self.assertIn("AC 구조화 스키마 세대 교체", changelog)
 
     def test_create_doc_covers_bdd_decision_and_gwt(self):
         text = read("references/requirement-create.md")

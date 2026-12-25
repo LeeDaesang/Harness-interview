@@ -174,7 +174,6 @@ def _yaml_check_value(value):
     return value
 
 
-
 _ANCHOR_TOKEN_RE = re.compile(
     r"(?:^|[\s:\[{\-,])(?:&|\*)[A-Za-z0-9_-]+(?:\s|$|[\]}\-,])"
     r"|<<\s*:")
@@ -477,7 +476,6 @@ def req_items(data, key):
     items = data.get(key) or []
     return [i for i in items if isinstance(i, dict) and i.get("id")] \
         if isinstance(items, list) else []
-
 
 
 def _check_write_path(root, dest, label="쓰기 경로"):

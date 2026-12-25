@@ -1,6 +1,6 @@
 ---
 name: harness-interview
-description: Interview the user in a mixed-mode interview (gate dimensions one question at a time, independent dimensions in frontier rounds; weakest-dimension targeting, ambiguity scoring with a hard gate) to discover what agent harness their project needs, freeze the decisions into harness-seed.yaml (including target hosts: Claude Code, Codex, or both), then generate the project harness deterministically with diff preview and no overwrites — for Claude Code (CLAUDE.md, .claude/settings.json, rules, agents, skills, hooks wiring, .mcp.json) and/or Codex (AGENTS.md, .codex/config.toml, .codex/hooks.json, .agents/skills), plus shared verify.sh, traceability, and — only if the interview opts in — a PR automation script and file-based requirements PM report/issue-sync scripts. Use when the user asks to set up/configure/build a harness for a project, says "하네스 구성해줘", or wants a project-specific Claude Code or Codex setup decided through questions rather than guessed from a one-line request. Also use when the user asks to add/create a single new requirement to an existing spec ("신규 요구사항 추가해줘", Interview Me style with recommendations first) or to check whether existing requirements are still fit and what is missing ("요구사항 적합성 점검해줘", "grill me", Grill Me style adversarial review). If the project has no source and no spec, first ask whether to interview for the spec (requirements/SRS/architecture) before the harness.
+description: Interview the user in an in-depth interview (gate dimensions one question at a time, independent dimensions in frontier rounds; weakest-dimension targeting, ambiguity scoring with a hard gate) to discover what agent harness their project needs, freeze the decisions into harness-seed.yaml (including target hosts: Claude Code, Codex, OpenCode, or any combination), then generate the project harness deterministically with diff preview and no overwrites — for Claude Code (CLAUDE.md, .claude/settings.json, rules, agents, skills, hooks wiring, .mcp.json) and/or Codex (AGENTS.md, .codex/config.toml, .codex/hooks.json, .agents/skills) and/or OpenCode (AGENTS.md, opencode.json, .opencode/skills, .opencode/agents, .opencode/plugins/harness.js), plus shared verify.sh, traceability, and — only if the interview opts in — a PR automation script and file-based requirements PM report/issue-sync scripts. Use when the user asks to set up/configure/build a harness for a project, says "하네스 구성해줘", or wants a project-specific Claude Code, Codex, or OpenCode setup decided through questions rather than guessed from a one-line request. Also use when the user asks to add/create a single new requirement to an existing spec ("신규 요구사항 추가해줘", Interview Me style with recommendations first) or to check whether existing requirements are still fit and what is missing ("요구사항 적합성 점검해줘", "grill me", Grill Me style adversarial review). If the project has no source and no spec, first ask whether to interview for the spec (requirements/SRS/architecture) before the harness.
 ---
 
 # Harness Interview — 인터뷰로 하네스를 구성하는 메타 스킬
@@ -15,12 +15,13 @@ Windows에서는 생성 훅용 `python3` 별칭이 실제 Python 3.8+로 실행�
 
 방법론 관계: SDD(설계·스펙 먼저)가 뼈대이고, TDD는 모드 선택, ATDD는 수용 기준, BDD는 선택, DDD는 경계·계약 수준이며, FDD는 REQ 단위와 겹쳐 별도 절차가 없다. Interview Me에서 정하는 수용 기준이 곧 합격 기준(ATDD)이고, Grill Me·`req_check`·리뷰가 그 기준으로 판정한다. v0.10.0부터 수용 기준은 구조화 AC 목록(id·format·scenario_type·Given-When-Then 또는 체크리스트·verifies·verification)이 기본형이고, 정책(POL-)·지표(MET-)·예외(EXC-)·테스트(TEST-) ID로 연결해 req_check가 끊긴 참조를 검사한다. BDD는 REQ별 판정이다: 권한·상태 전이·업무 규칙·사용자 흐름 신호가 있는 개발 REQ만 bdd 판정(required/recommended/not_applicable)+한 줄 근거를 기록하고, required면 정상·예외·권한·경계·상태 범주마다 시나리오 또는 해당 없음+이유가 있어야 한다(누락 P1). 신호 없는 REQ와 간이 기획 경로는 무기록이 기본값이다. 실행 가능한 BDD 도구는 선택적으로 붙일 수 있으나 강제·기본 설치는 하지 않습니다. 구형 문자열 acceptance는 읽을 때 구조화 AC로 정규화해 호환을 유지하되 마이그레이션 안내(P2)가 뜬다.
 
-## 스크립트 경로 찾기 (Claude Code / Codex 공통)
+## 스크립트 경로 찾기 (Claude Code / Codex / OpenCode 공통)
 
-이 스킬은 Claude Code와 Codex 양쪽에서 동작한다. 설치 위치는 호스트마다 다르다.
+이 스킬은 Claude Code·Codex·OpenCode에서 동작한다. 설치 위치는 호스트마다 다르다.
 
 - Claude Code: 프로젝트 `.claude/skills/harness-interview` 또는 전역 `~/.claude/skills/harness-interview`
 - Codex: 프로젝트 `.agents/skills/harness-interview` 또는 전역 `~/.agents/skills/harness-interview`
+- OpenCode: 프로젝트 `.opencode/skills/harness-interview` 또는 전역 `~/.config/opencode/skills/harness-interview`
 
 아래 명령의 `$SKILL_DIR`는 이 스킬 폴더의 경로다. 실행 전에 먼저 정한다.
 
@@ -29,7 +30,8 @@ Windows에서는 생성 훅용 `python3` 별칭이 실제 Python 3.8+로 실행�
 - 변수가 없거나 Codex에서는 스킬 폴더를 찾아 절대 경로로 지정한다. 예:
   `SKILL_DIR="$PWD/.agents/skills/harness-interview"` (Codex 프로젝트 설치),
   `SKILL_DIR="$HOME/.agents/skills/harness-interview"` (Codex 전역 설치),
-  `SKILL_DIR="$PWD/.claude/skills/harness-interview"` (Claude Code 프로젝트 설치).
+  `SKILL_DIR="$PWD/.claude/skills/harness-interview"` (Claude Code 프로젝트 설치),
+  `SKILL_DIR="$PWD/.opencode/skills/harness-interview"` (OpenCode 프로젝트 설치).
 - 어느 경우든 프로젝트 루트에서 스크립트를 찾지 않는다. 전역 설치 시에도
   `$SKILL_DIR/scripts/...`로 실행한다.
 
@@ -65,12 +67,17 @@ Windows에서는 생성 훅용 `python3` 별칭이 실제 Python 3.8+로 실행�
    증거가 부족하므로, 승인 시점에 외부 증거 참조를 함께 확정해 기록한다.
    검사는 참조 형식에 더해 오프라인 실존 확인(git 커밋·CODEOWNERS 파일)을 하고,
    PR 실존과 승인자의 실제 승인은 사람이 대조해야 한다고 고지한다.
-   대시보드는 세션 시작 시 자동으로 최신화·열리지 않는다 (v0.9.7 자동실행
-   제거 — `pm_report.py --html` 정적 파일 수동 생성, 또는 같은 대시보드를
-   `pm_report.py --serve`로 로컬 서버(127.0.0.1 전용, 주소만 출력·자동
-   열기 없음, 종료 Ctrl+C)에 띄워 접속). 실행 탭은
-   `reports/execution-events.jsonl` 원장을 보여준다. 인터뷰에서 대시보드 동작을
-   묻지 않으며, 구버전 seed의 `pm.dashboard_on_start`·
+   대시보드 브라우저는 세션 시작 시 자동으로 최신화·열리지 않는다
+   (v0.9.7 자동 열기 제거 — `pm_report.py --html` 정적 파일 수동 생성).
+   대신 basic/full에서 `pm.dashboard_server: auto`(기본)면 SessionStart
+   훅이 로컬 서버(127.0.0.1 전용)를 자동 실행해 접속 주소만 콘솔에
+   출력한다. 이미 떠 있으면 중복 실행하지 않고, 다른 프로젝트가 기본
+   포트를 쓰면 다음 포트를 쓴다. `off`면 자동 실행하지 않으며 수동
+   `pm_report.py --serve`만 쓴다. 상태·종료는 `--server-status`/
+   `--stop-server`다. 에이전트 탭은
+   `reports/execution-events.jsonl` 원장을 보여준다. 인터뷰에서 대시보드
+   서버 자동 실행(auto 선권고/off)을 PM 모드와 함께 묻고, 구버전 seed의
+   `pm.dashboard_on_start`·
    `dashboard_on_start_consent`는 무시하고 정리하라고 안내한다.
    세션 시작 잔소리(`pm.nag_on_start`: off/summary/detail, 선권고 summary)는
    따로 묻는다. 텍스트 출력만이라 동의 게이트가 필요 없고,
@@ -96,8 +103,13 @@ Windows에서는 생성 훅용 `python3` 별칭이 실제 Python 3.8+로 실행�
    `^[a-z0-9][a-z0-9-]*$` 형식을 따라야 한다.
 6. **생성 전 승인 게이트**: seed 요약 + 생성 파일 목록 + diff 미리보기를 보여주고 승인받는다.
    쉬운 모드에서는 diff 대신 쉬운 말 요약(무엇이 바뀌고 무엇이 안 바뀌는지)을
-   먼저 보여 주고, 말로 하는 되돌리기 안내를 함께 붙인다(아래 판단 보조 참고).
+   먼저 보여 주고, 말로 하는 되돌리기 안내를 함께 붙인다(`references/easy-mode.md` 판단 보조 참고).
 7. 인터뷰 상태는 `.harness/interview-state.yaml`에 저장해 중단 후 재개할 수 있게 한다.
+   현재 진행 단계는 seed `interview.stage`와 state `stage`에 함께 기록한다
+   (`interview` 인터뷰|`spec` 스펙 확정|`implementation` 구현|
+   `verification` 검증|`done` 완료). 단계가 바뀔 때마다 갱신하고,
+   대시보드 상단은 이 기록만 읽는다 — 기록이 없으면 원장 상태로
+   추정하지 않고 "기록 없음"으로 표시한다.
 
 ## 인터뷰 수준 모드 — 시작 때 한 번 선택 (쉬운 모드 기본 권고)
 
@@ -147,7 +159,7 @@ Windows에서는 생성 훅용 `python3` 별칭이 실제 Python 3.8+로 실행�
 초보자 프리셋은 새 모드가 아니라 쉬운 모드 위에 얹는 안전 묶음이다.
 seed `interview.preset: beginner`와 state `preset: beginner`에 기록해
 다음 세션에도 유지한다. 프리셋을 고르면 개발 결정은 아래 안전 기본값
-묶음으로 한 번에 보여주고 추천안 승인(아래 인정 조건)으로 확정하며,
+묶음으로 한 번에 보여주고 추천안 승인(`references/easy-mode.md` 인정 조건)으로 확정하며,
 질문은 기획 중심(무엇을·누구를 위해·다 됐다고 판단하는 기준·이번에는
 안 만들 것)과 예외 확인으로 축소한다. 항목마다 개발 선택지를 묻지
 않는다. 단 필수 결정 기록과 게이트 기준은 그대로다 — 프리셋은 질문을
@@ -165,6 +177,7 @@ seed `interview.preset: beginner`와 state `preset: beginner`에 기록해
 | 비용 상한 | `max_turns` 30 이하, 랄프 반복 최대 5회, 항목당 시도 최대 2회 |
 | 비용 확인 | `require_cost_confirmation: true` — 랄프 실행 전 `--confirm-cost` 확인 강제 |
 | 오케스트레이션 | 순차 또는 끔. 외부 오케스트레이터 금지 |
+| 디자인 선택 | 형태·종류만 묻고 종류 세부·UX 깊이(간단 UX 고정)·디자인 스킬 참고(auto 고정)는 묻지 않음 |
 
 위 값을 벗어난 seed는 validate/render가 "초보자 프리셋 위반"으로
 거부한다. 프리셋에서 벗어나고 싶으면 사용자가 명시적으로 말할 때만
@@ -174,93 +187,123 @@ seed `interview.preset: beginner`와 state `preset: beginner`에 기록해
 1명 이상이 설치부터 첫 구현까지 혼자 진행하는 실측 전에는 "초보자
 단독 사용 가능"이라고 말하지 않는다(체크리스트 실측 항목).
 
-### 쉬운 질문 문안 — 핵심 질문은 번역에 맡기지 않는다
+### 형태·종류 단계 선택
 
-쉬운 모드와 초보자 프리셋에서는 아래 문안을 그대로 쓰거나 프로젝트
-맥락만 바꿔 쓴다. 질문 뱅크의 전문가 문안을 즉석에서 번역하지 않는다.
+형태·종류는 한 번에 다 묻지 않고 단계별로 좁혀 고르게 한다.
+각 단계마다 선권고와 예시를 붙이고, 모르겠으면 추천안으로
+진행하되 가정(assumptions)으로 기록해 나중에 바꿀 수 있게 한다.
+이미 답이 읽히면 그 단계는 건너뛰고 기록만 한다.
 
-- 목적: "이걸로 무엇을 만들고 싶으세요? 누가 주로 쓰나요?"
-- 성공 기준: "잘 됐다는 걸 어떤 숫자나 모습으로 확인하면 좋을까요?"
-- 제외 범위: "이번에는 안 만들 것은요? 예: 결제 취소는 다음으로 미루기"
-- 자율성: "제가 어디까지 먼저 해도 될까요? 위험한 일(삭제·배포)은
-  꼭 물어보고 할게요. 그대로 갈까요?"
-- 격리 실행: "격리된 공간에서만 실행하게 할까요(샌드박스)? 실수로
-  프로젝트 밖 파일을 건드리는 일을 막아 줍니다."
-- 건드리면 안 되는 곳: "비밀번호가 든 파일처럼 절대 건드리면 안 되는
-  곳이 있나요? 없으면 기본 목록으로 막아 둘게요."
-- 네트워크: "인터넷에서 자료를 가져오거나 패키지를 설치할 때, 매번
-  물어보고 할까요?"
-- 완료 검사: "완료 검사를 한 번에 실행하는 파일(verify.sh)을 만들까요?
-  다 됐다고 말하기 전에 이 검사를 통과해야 합니다."
-- PR: "작업이 끝나면 초안까지만 맡기기(draft PR)로 할까요? 최종
-  합치기는 사람이 확인하고 합니다."
-- 비용: "반복 실행은 비용이 커질 수 있어 최대 5회로 막아 둘게요.
-  상한에 닿으면 멈추고 보고합니다. 그대로 갈까요?"
-- 승인: "이렇게 만들게요: (무엇이 생기고 무엇이 안 바뀌는지).
-  그대로 갈까요, 바꿀까요? 잘못됐으면 '방금 만든 것 취소해줘'라고
-  말하면 되돌립니다."
+- **1단계 형태**: 웹/모바일 앱/데스크톱/API·백엔드/배치/라이브러리
+  중 고른다. 예: "브라우저에서 쓰는 화면이면 웹, 설치해서 쓰는
+  앱이면 모바일 앱을 권합니다."
+- **2단계 종류** (`interview.product_kind`): 게임(game), 정보
+  관리(data-management), 쇼핑/결제(commerce), 콘텐츠/미디어
+  (content), 업무 도구(work-tool), 커뮤니티/소셜(community),
+  교육(education), 직접 입력(custom) 중 고른다. 예: "주문·재고를
+  관리하는 화면이면 정보 관리, 물건을 팔고 결제받으면 쇼핑/결제를
+  권합니다. 목록에 없으면 직접 입력으로 적어 주세요."
+- **3단계 종류별 세부** (`interview.product_kind_detail`): 종류에
+  맞는 세부만 묻는다 — 게임이면 장르(퍼즐/액션/시뮬레이션 등),
+  정보 관리면 대상 데이터(주문/회원/재고 등), 쇼핑/결제면 판매
+  대상과 결제 방식, 콘텐츠/미디어면 콘텐츠 형태(글/영상/음악),
+  업무 도구면 업무 영역, 커뮤니티면 모임 성격, 교육이면 대상과
+  과목. custom이면 직접 입력한 종류 자체를 detail에 적는다.
 
-### 쉬운 모드 용어표 — 처음 한 번만 병기
+선택한 종류·세부는 seed·state·policy에 기록하고, UX 인터뷰 질문과
+파생 후보는 종류별 분기를 따른다
+(`references/perspective-expansion.md` 종류별 분기 표).
+초보자 프리셋에서는 1·2단계(형태·종류)만 묻고 3단계 세부
+(`product_kind_detail`)는 묻지 않는다 — 직접 입력(custom) 종류명만
+예외로 적는다. 세부 값이 있으면 validate/render가 거부한다.
+프리셋이 아니어도 간단 UX·쉬운 모드이면 아래 선택지 접기 규칙으로
+세부를 묻지 않고 생략해 기록한다.
 
-전문 용어가 처음 나올 때는 "쉬운 말(전문 용어)"로 한 번만 병기하고
-이후에는 쉬운 말만 쓴다. 기록 단계에서는 전문 용어를 병기해 남긴다.
-이 표가 원본이며 다른 참조 문서는 여기를 가리킨다.
+### UX 인터뷰 깊이 — 간단 UX(선권고) / 상세 UX
 
-| 쉬운 말 (처음 한 번 병기) | 이후 표현 | 기록 표기 |
-|---|---|---|
-| 다 됐다고 판단하는 기준(수용 기준) | 다 됐다고 판단하는 기준 | 수용 기준, acceptance/AC |
-| 이번에는 안 만들 것(제외 범위) | 이번에는 안 만들 것 | scope_out |
-| 꼭 지켜야 할 예외 상황(예외 조건) | 예외 상황 | exceptions |
-| 격리 실행(샌드박스) | 격리 실행 | sandbox |
-| 건드리면 안 되는 곳(금지 경로) | 건드리면 안 되는 곳 | deny_paths |
-| 초안까지만 맡기기(draft PR) | 초안까지만 맡기기 | pr.automation: draft |
-| 권한이 없을 때 화면(권한 없음 상태) | 권한이 없을 때 화면 | 권한 없음 상태 |
-| 되돌리기(롤백) | 되돌리기 | rollback |
-| 작업 목록 원장(tasks.yaml) | 작업 목록 | tasks.yaml |
-| 완료 검사(verify) | 완료 검사 | verify.sh |
-| 아직 정해지지 않은 부분(미결 질문) | 아직 정해지지 않은 부분 | open_questions |
-| 누가 맡는지(담당자) | 누가 맡는지 | owner |
-| 설정 기록(seed) | 설정 기록 | harness-seed.yaml / spec-seed.yaml |
-| 설정 파일 만들기(render) | 설정 파일 만들기 | render_harness.py / render_specs.py |
-| 점검 도구(doctor) | 점검 도구 | doctor.py |
-| 생성 파일 목록 기록(manifest) | 생성 파일 목록 기록 | .harness/manifest.yaml |
-| 자동 검사 장치(hook) | 자동 검사 장치 | hook |
-| 통과 기준(gate) | 통과 기준 | gate |
-| 확실한 정도(clarity) | 확실한 정도 | clarity (진행 문장에서는 노출하지 않음) |
-| 다음에 물을 묶음(frontier) | 다음 질문 묶음 | frontier (노출하지 않음) |
-| 합치기 요청(PR) | 합치기 요청 | PR |
-| 본 가지에 합치기(머지) | 합치기 | merge |
-| 외부 도구 연결(MCP) | 외부 도구 연결 | MCP |
-| 테스트 먼저 쓰기(TDD) | 테스트 먼저 쓰기 | TDD |
-| 상황별 예시로 정하기(BDD) | 상황별 예시 | BDD |
-| 요구사항 번호(REQ) | 요구사항 번호 | REQ |
-| 반복 자동 실행(랄프 루프) | 반복 자동 실행 | ralph |
-| 사용량 단위(토큰) | 사용량 | token |
-| 기록장(원장) | 기록장 | ledger / tasks.yaml |
-| 먼저 제안하는 안(선권고) | 추천안 | 선권고 |
-| 바뀐 부분(diff) | 바뀐 부분 | diff |
-| 새 제안 파일(.new) | 새 제안 파일 | .new |
-| 실행 없이 미리 보기(dry-run) | 미리 보기 | dry-run |
-| 안전 기본값 묶음(초보자 프리셋) | 안전 기본값 묶음 | interview.preset: beginner |
-| 비용 상한 | 비용 상한 | ralph_max_iterations / ralph_max_attempts |
+화면 있는 형태(web/mobile-app/desktop)이거나 화면 신호(사용자 흐름·
+상태별 화면·접근성·반응형·관리자 화면 등)가 있으면, 구성 단계에서
+**간단 UX**와 **상세 UX** 중 하나를 고르게 한다. 기본 선권고는
+간단 UX다. 단 초보자 프리셋에서는 깊이를 묻지 않고 간단 UX로
+고정한다(미지정은 simple로 기록, detailed는 거부 — 상세 UX가
+필요하면 프리셋을 풀고 고른다). 화면 없는 형태는 프리셋에서도
+`not_applicable`과 사유를 남긴다. 선택은 seed `interview.ux_depth`
+(`simple`|`detailed`)와 state `ux_depth`, policy `ux_depth`에 기록해
+다음 세션에도 유지하고, 이미 기록이 있으면 다시 묻지 않는다.
+화면 없는 형태(api/batch/cli/library)는 묻지 않고
+`ux_depth: not_applicable`과 건너뛴 사유를
+`perspective_reviews` design `not_applicable` 기록으로 남긴다.
+단 관리자 화면이 함께 있으면 그 화면만 UX 인터뷰 대상이다.
 
-### 추천안 승인 인정 조건
+- **간단 UX(simple)**: 대표 질문 2~3개만 묻는다 — ① 화면 흐름
+  (핵심 사용자가 어떤 순서로 화면을 이동하는가), ② 빈 화면·오류·
+  로딩·권한 없음일 때 무엇을 보여주는가, ③ 기기 대응(모바일·
+  데스크톱 중 어디까지). 최소 질문은 반드시 거친다. 간단으로
+  골랐다고 디자인 질문 자체를 건너뛰지 않는다.
+- **상세 UX(detailed)**: 기존 UX 인터뷰 전체를 진행한다 — 여정·
+  상태별 화면·기기/접근성/디자인 시스템 재사용 대표 질문에
+  형태별 분기(앱 오프라인·푸시·권한 요청 시점, 웹 반응형·브라우저·
+  SEO, 데스크톱 창·단축키, 관리자 데이터 밀도·일괄 작업·권한별
+  화면)까지 묻는다 (`references/perspective-expansion.md`).
 
-"추천안으로 갈게요" 승인은 아래를 모두 만족할 때만 확정으로 인정한다.
+기록은 `perspective_reviews` design 항목에
+`{perspective: design, status: reviewed, depth: simple|detailed,
+requirements}`로 남긴다. 깊이를 골랐는데 design 기록이 없거나
+not_applicable이면 req_check가 P1로 잡는다.
 
-- 추천안 내용, 이유, 선택하면 생기는 일과 안 생기는 일을 쉬운 말로
-  먼저 보여줬다.
-- 사용자가 "그대로", "추천안으로", "좋아요"처럼 명시적으로 승인했다.
-  침묵은 승인으로 보지 않는다. "모르겠어요"만으로는 승인이 아니다 —
-  추천안 요약을 다시 보여주고 명시 승인을 받는다.
-- 채택한 추천안과 기각한 대안, 승인 사실을 결정 기록에 남긴다.
-- 권한·검증처럼 통과 기준에 걸린 결정은 추천안 묶음을 보여주고
-  명시 승인받은 경우에만 확정으로 채점할 수 있다. 요약을 보지 않은
-  "알아서 해"는 가정으로 기록하고 확실한 정도 상한 0.7을 적용해,
-  게이트 차원 최소 기준을 통과한 것으로 보지 않는다.
-- 위험 수용·자동 머지·승인 증거는 추천안 승인으로 대신할 수 없다.
-  그 항목은 위험과 승인자를 따로 확정해야 한다.
-- 권한·훅 신뢰 승인은 추천안 승인과 별개로 본인이 눌러야 한다.
+간단/상세 선택 때 **디자인 스킬 참고**도 함께 고르게 한다. 단
+간단 UX·쉬운 모드이면 아래 선택지 접기 규칙으로 묻지 않고 `auto`로
+기록한다. 초보자 프리셋에서는 두 스킬 참고 모두 묻지 않고 `auto`로
+고정한다(미지정은 auto로 기록, `none`은 거부). 두 스킬
+모두 하네스에 동봉·복사하지 않고, 설치된 외부 스킬을 참고하는
+연결만 만든다. 없으면 폴백해 인터뷰·구현이 막히지 않는다.
+
+- **UX 설계 스킬** (`interview.ux_design_skill`): 인터뷰 단계 연결.
+  `auto`(선권고 — 설치된 UX 설계 스킬(예: ui-ux-pro-max)이 있으면
+  스타일·팔레트·폰트·UX 규칙을 근거로 참고, 없으면 내장 질문으로
+  폴백) | `none`(내장 질문만). 상세 UX에서는 설계 규칙을 근거로
+  파생 후보를 제안하고, 간단 UX에서는 최소 질문 답변을 설계 규칙과
+  대조해 어긋나는 지점만 짚는다. 실제로 참고한 스킬 이름은
+  `interview.ux_design_skill_name`과 design 기록 `skill`에 남긴다.
+  폴백했으면 이름은 빈 값으로 둔다(차단 아님).
+- **화면 구성 스킬** (`interview.frontend_design_skill`): 구현 단계
+  연결. `auto`(선권고 — 화면을 만들 때 설치된 화면 구성 스킬(예:
+  frontend-design)을 참고, 없으면 내장 규칙으로 폴백) |
+  `none`(참고 안 함). 선택은 생성되는 하네스 규칙(CLAUDE.md/
+  AGENTS.md 공통 본문 "디자인 스킬 참고" 절)에 명시돼 구현
+  에이전트가 따른다. 참고한 이름은
+  `interview.frontend_design_skill_name`에 남긴다.
+
+두 선택과 이름은 seed·state(`ux_design_skill`(_name),
+`frontend_design_skill`(_name))·policy에 기록해 다음 세션에도
+유지한다. 이미 기록이 있으면 다시 묻지 않는다.
+
+### 선택지 접기 — 간단 UX·쉬운 모드에서는 묻지 않고 기본값으로 기록
+
+디자인 스킬 참고 2종(`interview.ux_design_skill`,
+`interview.frontend_design_skill`)과 종류 세부
+(`interview.product_kind_detail`)는 **상세 UX이거나 전문가 모드일
+때만 묻는다**. 간단 UX이면서 쉬운 모드이면 묻지 않고 기본값으로
+기록한다: 두 스킬 참고는 `auto`(설치돼 있으면 참고, 없으면 내장
+질문·규칙 폴백), 종류 세부는 생략(빈 값)이다. 접을지 정하려면 UX
+깊이가 먼저 정해져야 하므로 순서는 형태·종류(1·2단계) → UX 깊이
+선택 → (상세 UX·전문가 모드일 때만) 종류 세부·디자인 스킬 참고
+질문이다. 직접 입력(custom) 종류명은 세부 생략의 예외로 그대로
+적는다. 이미 기록된 값이 있으면 접기 조건이어도 지우지 않고 다시
+묻지 않으며, 사용자가 먼저 말한 값(`none`·세부 등)도 그대로
+기록한다 — 접기는 질문을 줄이는 문서 규칙이지 코드 거부가 아니다.
+초보자 프리셋은 이보다 강하다: 간단 UX·`auto`·세부 없음으로
+고정되고 벗어난 값은 validate/render가 거부한다(위 프리셋 절).
+화면 없는 형태(`ux_depth: not_applicable`)에서는 UX 깊이 자체를
+묻지 않으므로, 쉬운 모드이면 디자인 스킬 참고와 종류 세부도 같은
+기본값으로 기록하고 전문가 모드에서만 묻는다.
+
+### 쉬운 모드 상세 — `references/easy-mode.md`를 읽고 진행
+
+쉬운 모드/초보자 프리셋이면 `references/easy-mode.md`를 읽고
+진행한다 — 쉬운 질문 문안, 용어표, 추천안 승인 인정 조건, 판단
+보조(승인 요약·말로 하는 되돌리기·경고 번역·비용 감각), 경고
+자동 수정 범위가 거기 있다. 전문가 모드에서는 읽지 않아도 된다.
 
 ### seed·state 초기화와 모드 동기화 (init_seed.py 호출 시점)
 
@@ -280,57 +323,6 @@ seed `interview.preset: beginner`와 state `preset: beginner`에 기록해
   경우(init_seed가 기본 `easy`로 만든 경우 포함)에는 있는 쪽 값을
   다른 쪽에 복사해 맞춘다. 재렌더 때도 interview-state의 `mode`와
   `preset`은 seed 값으로 유지·동기화되며 사라지지 않는다.
-
-### 쉬운 모드 판단 보조 — 승인·경고·비용·되돌리기
-
-쉬운 모드는 질문의 말만 쉽게 바꾸는 데서 끝나지 않는다. 승인·경고·비용처럼
-판단이 필요한 지점에서는 아래 보조를 함께 보여 준다. 단 **판정 기준은 모드와
-무관하게 동일**하다 — 보조는 이해를 돕는 층일 뿐, 게이트를 낮추거나 필수
-확정을 생략하지 않는다.
-
-- **승인 요약**: 생성 전 승인에서는 diff 대신 쉬운 말 요약을 먼저 보여 준다.
-  "새 파일 N개를 만듭니다. 기존 파일은 건드리지 않고, 겹치는 것은 `.new`
-  제안으로 따로 둡니다"처럼 무엇이 바뀌고 무엇이 안 바뀌는지, 승인하면 다음에
-  무엇이 실행되는지를 한눈에 보이게 한다. diff와 파일 목록 원문은 사용자가
-  요청할 때나 전문가 모드에서 보여 준다.
-- **말로 하는 되돌리기**: 승인 전후에 되돌리는 법을 함께 안내한다 —
-  "잘못됐으면 '방금 만든 것 취소해줘'라고 말하세요. 백업(`.harness-backup/`
-  최근 5개)에서 되돌려 드립니다." 거부한 `.new` 제안도 말로 되돌릴 수 있게
-  안내하고, 사용자가 직접 YAML이나 명령을 만지게 하지 않는다. 단 승인·위험
-  수용 기록 자체는 되돌리기로 지우지 않고, 취소도 새 기록으로 남긴다.
-- **경고의 쉬운 말 번역**: doctor FAIL/WARN, req_check P1/P2, 미적용 `.new`
-  제안, manifest 해시 불일치 같은 출력은 원문만 던지지 않는다. 쉬운 모드에서는
-  "무엇이 문제인지 / 그대로 두면 어떻게 되는지 / 고치려면 뭐라고 말하면
-  되는지" 세 줄로 번역해 보여 주고, 조치는 에이전트가 대행하겠다고 제안한다
-  (사용자가 명령을 직접 칠 필요는 없다). 단 훅 신뢰·권한 승인은 대행하지
-  않는다 — 그 승인은 본인이 내용을 확인하고 눌러야 하며, 무엇을 허용하는
-  결정인지 쉬운 말로 먼저 설명한다.
-- **토큰 비용 감각**: 비용이 드는 선택지에는 상대적 크기를 붙인다. 일반
-  구현을 기준 1로 두면, 교차 리뷰는 리뷰 1회분이 추가되고, 서브에이전트·
-  리뷰어를 여럿 띄우면 그만큼 늘며, 랄프 루프는 반복마다 에이전트를 새로
-  실행해 몇 배에서 수십 배까지 커질 수 있고 구독 한도를 소진할 수 있다.
-  정확한 금액은 단정하지 않는다 — 모델·구독·작업 크기에 따라 달라지기
-  때문이다. 대신 시작 전 예상 소모·보고 주기·중단 방법을 안내하고, 실제
-  사용량은 호스트의 사용량 확인 화면에서 볼 수 있음을 알려 준다.
-
-### 경고 자동 수정 범위 — 누가 고치는가
-
-경고가 나오면 아래 표대로 나눠 안내한다. 에이전트가 바로 고치는 것은
-사용자 명령 입력을 요구하지 않고, 사람이 눌러야 하는 것은 쉬운 말로
-무엇을 허용하는 결정인지 먼저 설명한다.
-
-| 구분 | 예 | 처리 |
-|---|---|---|
-| 에이전트가 바로 고치는 것 | doctor FAIL 중 생성물 누락·낡음, `.new` 제안 적용/거부, manifest 해시 불일치 재렌더, req_check P2 문구 보완, 대시보드 재생성 | 쉬운 말로 알리고 에이전트가 고친 뒤 결과만 보고 |
-| 확인받고 고치는 것 | seed 결정 변경, 프리셋 해제, 비용 상한 상향, `.new`로 기존 파일 교체 | 바뀔 내용과 되돌리는 법을 보여주고 명시 승인 후 진행 |
-| 사람이 눌러야 하는 것 | 권한 승인, 훅 신뢰 승인, 프로젝트 신뢰, 외부 서비스 가입·결제, 위험 수용·자동 머지 승인 | 대행 금지. 무엇을 허용하는지 쉬운 말로 설명하고 본인이 누르게 안내 |
-
-비용 상한은 안내로 끝나지 않는다. 초보자 프리셋과
-`cost.require_cost_confirmation: true`에서는 랄프 실제 실행 전에
-상한(반복 최대 5회·항목당 시도 최대 2회)을 보여주고 확인받은 뒤에만
-`--confirm-cost`를 붙인다. CLI로 더 큰 값을 줘도 seed 상한까지만
-실행하고 상한에 닿으면 멈추고 보고한다. 이 상한은 반복 횟수 상한이지
-토큰 금액 상한이 아니라고 함께 말한다.
 
 ## Phase 0 — Profiler (묻기 전에 읽기)
 
@@ -379,69 +371,25 @@ full 모드면 승인자·승인 시각을 `approval`에 기록한 뒤에야 렌
 전체 스펙 인터뷰(Phase 0.5)와 구분한다.
 
 - **신규 요구사항 추가/생성** ("신규 요구사항 추가해줘", "REQ 하나 만들어줘"):
-  `references/requirement-create.md`의 Interview Me 절차로 진행한다.
-  가장 먼저 기획 요구사항인지 개발 요구사항인지 선권고로 정한다
-  (기능·사용자 경험·정책 결정이면 기획, 기술 구현·제약이면 개발).
-  기획/간이 인터뷰는 기존 스펙이 없는 경우에 한다.
-  기존 스펙이 있으면 기획 의도는 스펙에서 읽고,
-  부족한 부분만 대표 질문으로 보완한 뒤
-  개발 요구사항으로 이어간다. 기존 스펙이 있어도 기획 의도가 명확하지
-  않으면 간이 인터뷰와 심층(전체 기획) 인터뷰 중 선택하게 하고,
-  스펙에서 읽힌 부분은 다시 묻지 말고 불명확한 부분만 질문한다.
-  선택지와 선권고를 제시하되 가정으로 넘어가는 경로는 없다.
-  기존 스펙이 없으면 개발로 시작했더라도
-  기획 의도가 없거나 약하면(왜 만드는지, 누구를
-  위한 것인지, 성공 기준) 바로 개발 인터뷰로 가지 말고 전체 기획
-  인터뷰와 간이 기획 인터뷰 중 둘 중 하나를 고르게 한다. 간이 기획
-  인터뷰는 왜/누구/성공 기준만 대표 질문 2~3개로 짧게 묻고, 결과는
-  목적·성공 지표·제외 범위만 채운 경량 기획 REQ로 기록해 개발 REQ에
-  연결한다. 아무것도 안 하고 가정으로 넘어가는 경로는 두지 않는다. 기획 요구사항이면 문제 정의, 대상
-  사용자, 사용자 여정·시나리오, 핵심 가치와 성공 지표, 정책·예외 규칙,
-  화면·흐름, 우선순위와 범위 제외, 이해관계자 승인을 대표 질문으로
-  확정하고, 기획 항목마다 개발 REQ 후보를 제안해 승인받아 등록한다.
-  기획 REQ는 구현 대상이 아니다: tasks 원장·랄프 실행에 넣지 않고,
-  생애주기는 기획 승인 → 개발 REQ 파생 → 개발 REQ만 실행이다.
-  개발 REQ에는 `source_requirements`와 `derived_from`에 근거 기획 REQ
-  ID를 기록한다. 시작 전 `scripts/req_check.py`와 기존 REQ 대조로
-  중복·충돌(scope_out 포함)을 확인하고, 질문마다 권고안·대안·이유를
-  먼저 제시해 승인/수정/거절로 확정한다.
-  기획/개발자/설계자/인프라/품질/보안 여섯 관점의 대표 질문(관점별 1~2개, 총
-  6~12개)만 frontier로 묻고, 답변에서 파생 후보를 만들어 묶음으로 먼저
-  제안해 승인/수정/거절로 확정한다 (`references/perspective-expansion.md`).
-  전부 하나씩 묻지 않는다. 디자인/감리/데이터/운영 조건부 관점은 신호가
-  있을 때만 대표 질문 1~2개를 묻고 `perspective_reviews` 최소형으로
-  기록한다. 디자인 관점은 제품 방향 형태가 화면 있는 형태
-  (web/mobile-app/desktop)이거나 화면 신호가 있으면 UX 인터뷰로
-  진행한다 — 디자인 담당 관점 대표 질문 묶음(여정·상태별
-  화면·기기/접근성/디자인 시스템 재사용)을 선권고로 묻고, UX 파생
-  후보는 먼저 제안해 승인받은 것만 등록한다. 화면 없는 형태는
-  건너뛰고 사유를 not_applicable 기록으로 남긴다. 기록이 없으면
-  req_check P1이다. 최소형은 {perspective, status, reason,
-  requirements}이며 reviewer는 금지다.
-  핵심 여섯 관점 기록은 강제하지 않는다. 단 고위험(project.risk
-  high/regulated/sensitive-data)이면 감리 기록은 신호와 무관하게 필수다
-  (P1, not_applicable+이유 인정). 관점 간 충돌·고비용 결정은
-  `decisions` 결정 로그(선택지·결정·근거·결정권자·반대 의견)에 남긴다.
-  승인된 파생 REQ는 `derived_from`, 거절 후보는
-  `rejected_suggestions`에 기록한다. 문제·사용자·범위·수용 기준이
-  확정되기 전에는 REQ를 쓰지 않는다.
-  확정 후 spec-seed에 REQ를 추가하고 req_check 재실행, render_specs 재렌더로
-  tasks/스냅샷 변경 이력까지 연결한다. traceability 원장은 사람이 행을
-  채우는 구조라 새 REQ 행을 자동 등록하지 않는다 (불일치는 doctor/req_check 경고).
-- **기존 요구사항 적합성 점검** ("요구사항 점검해줘", "적합한지 검증해줘",
-  "grill me", "추가할 항목 없는지 봐줘"): `references/requirement-grill.md`의
-  Grill Me 절차로 진행한다. 요구사항이 틀렸다고 가정하고 기획/개발자/설계자/
-  인프라/품질/보안 여섯 관점에서 반박하며, 먼저 `scripts/req_check.py`로
-  휴리스틱 신호(관점 커버리지와 기획-개발 연결 누락 포함)를 수집한다.
-  대응 개발 REQ가 없는 기획 REQ, 근거 없는 개발 REQ, 기획 의도 부재를
-  반드시 지적한다.
-  발견 항목마다 심각도 P0/P1/P2와 근거 위치, 추가·수정 권고안을 내고,
-  REQ별 판정(적합/보완 필요/재검토)과 추가 항목 목록을 따로 산출한다.
-  점검만으로 문서를 고치지 않으며, P0/P1과 추가 항목은 Interview Me 절차로
+  진입 시 `references/requirement-create.md`를 읽고 진행한다 (참고가 아니라
+  진입 조건이다). 가장 먼저 기획 요구사항인지 개발 요구사항인지 선권고로
+  정한다. 기획 의도가 없거나 약하면 바로 개발 인터뷰로 가지 말고
+  간이 기획 인터뷰와 심층(전체 기획) 인터뷰 중 하나를 고르게 하며,
+  가정으로 넘어가는 경로는 두지 않는다.
+  기존 스펙이 있으면 기획 의도는 스펙에서 읽고 부족한 부분만 묻고,
+  기존 스펙이 없으면 간이 인터뷰와 심층(전체 기획) 인터뷰 중 선택하게 한다. 개발 REQ에는
+  `source_requirements`와 `derived_from`에 근거 기획 REQ ID를 기록한다. 기획/개발자/설계자/인프라/품질/보안 여섯 관점 대표 질문과 파생 후보
+  제안은 `references/perspective-expansion.md`를 따른다. 화면 있는
+  형태·화면 신호가 있으면 구성 단계에서 간단 UX(선권고)/상세 UX를 골라
+  UX 인터뷰를 진행하고, 기록이 없으면 req_check P1이다.
+- **기존 요구사항 적합성 점검** ("요구사항 점검해줘", "grill me"):
+  진입 시 `references/requirement-grill.md`를 읽고 진행한다 (참고가 아니라
+  진입 조건이다). 먼저 `scripts/req_check.py`로 휴리스틱 신호를 수집하고,
+  발견 항목마다 심각도 P0/P1/P2와 근거·권고안을 내며, 점검만으로
+  문서를 고치지 않는다. P0/P1과 추가 항목은 Interview Me 절차로
   승인한 것만 반영한다.
-- 역할 구분: `audit_spec.py`는 구조 누락(섹션·TBD·수용 기준 존재) 점검,
-  `req_check.py`와 Grill Me는 내용 적합성 점검이다. req_check는 휴리스틱이라
-  판정은 사람이 확정한다.
+- 역할 구분: `audit_spec.py`는 구조 누락 점검, `req_check.py`와 Grill Me는
+  내용 적합성 점검이다. req_check는 휴리스틱이라 판정은 사람이 확정한다.
 
 ## Phase 1 — 심층 인터뷰 (질문 방식)
 
@@ -472,10 +420,15 @@ full 모드면 승인자·승인 시각을 `approval`에 기록한 뒤에야 렌
   open_questions를 채워도 진행할 수 없다 — 그 두 차원은 인터뷰로 확정해야 한다.
 
 대상 호스트(targets)도 새 차원을 만들지 않고 autonomy/team frontier 라운드에서
-함께 묻는다. 선택지는 claude-code / codex / both이고 선권고는 both다
-(공통 파일은 한 벌만 생기고 호스트별 파일만 갈라지므로, 나중에 다른 호스트를
-추가하는 비용보다 처음부터 양쪽을 만드는 비용이 작다). 한쪽만 쓰는 팀이면
-그쪽만 골라도 된다. 결정은 seed에 `targets: [claude-code, codex]`처럼 목록으로
+함께 묻는다. 선택지는 claude-code / codex / opencode(실험적 — 실세션 미검증) 조합이고 선권고는
+both(claude-code+codex)다 (공통 파일은 한 벌만 생기고 호스트별 파일만
+갈라지므로, 나중에 다른 호스트를 추가하는 비용보다 처음부터 만드는 비용이
+작다). OpenCode를 쓰는 팀이면 opencode를 더하거나 그쪽만 골라도 된다.
+OpenCode는 실험적 — 실세션 미검증임을 고지한다. 샌드박스 격리가
+permission 설정으로 강제되지 않고 플러그인 로드(V1/V2)가 미검증이다.
+라벨 제거 조건: 실제 OpenCode 세션에서 `.env`·`.env.local` 읽기 차단과
+session.created 대시보드 서버 자동 실행이 확인되면 그때 표기를 제거한다. 결정은 seed에
+`targets: [claude-code, codex]`처럼 목록으로
 기록한다 (both라는 값 자체는 쓰지 않는다). 구버전 seed에 targets가 없으면
 claude-code만으로 간주한다.
 
@@ -544,7 +497,7 @@ REQ와 공유 라이브러리 등 간접 의존은 잡히지 않으므로 목록
 tests[].path와 code_paths의 파일 실재도 P2로 검사한다 (차단 아님).
 render_specs 재검사는 프로젝트 폴더를 아니까 자동으로 돌려 WARN으로
 출력한다. done인데 links.pr·verify 기록이 모두 없으면 증거 없음(P2)이고
-품질 탭에도 그렇게 표시된다.
+검증 탭에도 그렇게 표시된다.
 코드 지도(`scripts/code_map.py`): 기본 꺼짐·수동 생성·조언 전용이다.
 인터뷰 선택지·자동 생성이 없고, 사람이 generate를 실행한 프로젝트에만
 `.harness/code-map.json`(gitignore)이 생긴다. 모듈·파일·import 관계만
@@ -648,14 +601,16 @@ PR 자동화 단계는 새 차원을 만들지 않고 autonomy/team frontier 라
 모드 차이(none/basic/full — 표는 `references/generation-rules.md`의
 요구사항 PM 절 참고)와 한계를 제시하고 질문 시점에 고지한다: 파일 기반
 보고이며 정적 대시보드는 생성 시점 스냅샷이고 실시간은 `--serve`
-서버 접속(127.0.0.1, 자동 열기 없음, 종료 Ctrl+C)의 실행 탭뿐이며,
+서버 접속(127.0.0.1, 브라우저 자동 열기 없음)의 에이전트 탭과 개요 요약뿐이며,
 full의 GitHub Issues
 연동은 GitHub + `gh` CLI 전제이며 GitLab/Jira는 지원하지 않는다. 모드를
 정하면 report_path와 기한 임박 기준(overdue_warn_days)을 확인하고,
 basic/full이면 세션 시작 잔소리
 (`pm.nag_on_start`: summary 선권고/detail/off — 기한 초과·장기 차단·담당
-미정·기한 임박을 텍스트로 상기, 항목 없으면 무출력)도 함께 묻는다.
-대시보드 동작은 묻지 않는다 (자동실행 없음, 수동 `--html`/`--serve`). full이면
+미정·기한 임박을 텍스트로 상기, 항목 없으면 무출력)와 대시보드 로컬
+서버 자동 실행(`pm.dashboard_server`: auto 선권고/off — 세션 시작 시
+127.0.0.1 서버 자동 실행+주소 출력, 브라우저는 열지 않음, 중복 실행
+없음)도 함께 묻는다. full이면
 승인 게이트(승인 기록과 승인 외부 증거 없이는 스펙 렌더 거부)를 함께 확정한다.
 MCP 서버를 고르면 사내 미러 유무도 묻는다: 있으면 `mcp.registry`에 https
 URL을 기록하고, 없으면 npx 자동 설치·무결성 미검증을 고지한다.
@@ -670,7 +625,15 @@ spec-seed `product_direction: {form, architecture, deployment:
 {environment, runtime, managed_services, existing_integration},
 rationale}`와 `decisions` 로그(topic에 "제품 방향" 포함)에 기록한다.
 이미 정해진 프로젝트는 다시 묻지 않고 기록만 한다. 방향이나 배포
-환경이 비어 있으면 req_check가 P2로 경고한다(차단 아님).
+환경이 비어 있으면 req_check가 P2로 경고한다(차단 아님). 형태가
+화면 있는 형태이거나 화면 신호가 있으면 구성 단계에서 간단 UX
+(선권고)/상세 UX 중 골라 `interview.ux_depth`에 기록하고, 기획
+인터뷰 뒤에 그 깊이로 UX 인터뷰를 진행한다. UX 설계 스킬 참고
+(`interview.ux_design_skill`)와 화면 구성 스킬 참고
+(`interview.frontend_design_skill`)도 이때 함께 고른다(둘 다 auto
+선권고, 없으면 폴백, 동봉 없음. 간단 UX·쉬운 모드이면 선택지 접기로
+묻지 않고 둘 다 `auto`로 기록한다). 스펙 인터뷰를
+건너뛰어도 선택 기록은 남아 다음 단계에서 이어받는다.
 Round 0 (토폴로지 확정): 제품 방향이 MSA이거나 다중 프로젝트/MSA가
 감지되면 다른 차원보다 먼저 서비스 인벤토리, 소유권, 계약 경계를
 확정한다. 토폴로지가 틀리면 나머지 결정이 전부 흔들린다.
@@ -727,8 +690,12 @@ PR 실존과 승인자의 실제 승인은 사람이 대조해야 한다.
 
 ## Phase 4 — 생성 (결정적 렌더)
 
+Phase 4 진입 시 `references/generation-rules.md`를 읽고 진행한다
+(참고가 아니라 진입 조건이다 — 생성 범위·파일별 규칙·병합·호스트별
+생성물의 원본은 그 문서다).
+
 `python3 "$SKILL_DIR/scripts/render_harness.py" harness-seed.yaml --project-dir . --dry-run --diff` 로 먼저 미리보고,
-승인 후 `--dry-run` 없이 실행한다. 생성 규칙은 `references/generation-rules.md`.
+승인 후 `--dry-run` 없이 실행한다.
 렌더러 자체가 모호성 게이트와 결정 근거를 검사해 미달 시 거부한다.
 `--force`는 사용자가 명시적으로 강제 진행을 승인한 경우에만 쓴다.
 적용하지 않을 `.new` 제안은 지우지 말고
@@ -736,118 +703,13 @@ PR 실존과 승인자의 실제 승인은 사람이 대조해야 한다.
 기록은 `.harness/rejected.yaml`에 경로+제안 해시로 저장돼, 같은 제안은 재렌더해도
 다시 생기지 않고 제안 내용이 바뀔 때만 다시 제안된다.
 적용 시 원본 백업(`.harness-backup/<시각>/`)은 최근 5개까지만 유지된다.
-
-생성 범위 (seed targets와 결정에 따라 포함/제외):
-
-공통 (targets와 무관하게 한 벌만):
-
-- `verify.sh` — 단일 검증 진입점 (테스트/lint/계약 검사를 한곳에).
-  실행 결과·시각·커밋을 `.harness/last-verify.json`에 남겨 품질 탭
-  신선도(기록 없음/오래됨 경고)의 기준이 된다
-  `verification.verify_script: false`면 만들지 않고 Stop 훅도 배선하지 않는다
-- `.github/workflows/harness-verify.yml` — `verification.ci_gate: true`일 때만.
-  verify.sh를 호출하므로 `verify_script: true`와 함께 쓰는 것을 권장한다
-- `.claude/hooks/protect_paths.py`, `.claude/hooks/stop_verify.sh` — 공통 훅
-  스크립트. 위치는 `.claude/hooks/`로 고정한다 (codex만인 프로젝트에도 이
-  경로에 생기고 `.codex/hooks.json`이 이를 가리킨다). 보호 훅은 Claude 입력
-  (Read/Edit/Write/NotebookEdit/MultiEdit의 file_path, Grep/Glob 검색, Bash)과 Codex 입력(apply_patch
-  패치 본문의 파일 헤더, Bash)을 모두 검사한다
-- `scripts/create_pr.py` — `pr.automation`이 `none`이 아닐 때만 생성되는 PR 자동화
-  스크립트 (seed의 pr 설정 내장, 단계 표기). `none`이면 만들지 않는다.
-  단계 표와 동작 규칙은 `references/generation-rules.md`의 PR 자동화 절 참고.
-  단계를 바꿔 재렌더하면 생성 스크립트가 새 설정으로 갱신되고, `none`으로 바꾸면
-  기존 생성 스크립트를 자동 삭제하지 않고 경고하며 doctor가 FAIL을 낸다 (수동 삭제 안내).
-- `scripts/pm_report.py` — `pm.mode`가 `none`이 아닐 때만 생성되는 PM
-  진행현황 보고 스크립트 (seed의 pm 설정 내장, 모드 표기). `--html`로
-  단일 파일 HTML 대시보드(`docs/pm-dashboard.html`)를 생성한다. 대시보드는
-  개요/개발/PM/품질/변경 이력/실행/그래프 탭으로 나뉘어 담당자별 필터·
-  오늘 할 일, 마일스톤 남은 가중치·잔여 일수·차단 기간, REQ별 검증
-  상태(마지막 verify 실행 신선도, 수용 기준·테스트·verify 연결·완료
-  증거 없음·TDD 증거), 변경 이력(수용 기준·정책·예외 변경은 건수+해시
-  요약), REQ·마일스톤·담당자
-  관계 그래프(인라인 SVG, 드래그·줌·검색·필터·선택 상세, 연결 없는
-  REQ는 추적 끊김 표시)와 실행 탭(오피스/카드/타임라인 —
-  `reports/execution-events.jsonl` 원장)을 보여준다. `--serve`는 별도
-  대시보드가 아니라 같은 대시보드를 로컬 서버 하나로 127.0.0.1에만
-  띄우는 수동 모드다 (주소만 출력, 자동으로 열지 않음, 종료 Ctrl+C,
-  실행 탭 polling 갱신). 정적 `--html`은 생성 시점 스냅샷이다.
-  일반 세션 서브에이전트는 `.claude/hooks/execution_event.py`를
-  SubagentStart/SubagentStop에 직접 배선한 경우에만 표시되는 선택
-  연동이다 (기본 배선 없음, 실세션 미검증). 랄프 에이전트는 별도
-  CLI 세션이다. 모든 탭(개요·개발·PM·품질·변경 이력·실행·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/개발 REQ·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
-  외부 참조 없는 단일 파일 원칙을 유지해 인라인 CSS/JS로 구현한다 (CDN 금지).
-  대시보드 자동실행 스크립트는 생성·배선되지 않는다.
-  `pm.nag_on_start`가 `off`가 아니면 `scripts/nag_on_start.py`도 생성되고
-  SessionStart 훅 경로에 배선돼 잔소리 요약을 출력한다.
-  `pm.mode=full`이면 `scripts/sync_issues.py`(GitHub Issues 연동, 기본
-  dry-run)도 생성된다. 모드 표와 동작 규칙은
-  `references/generation-rules.md`의 요구사항 PM 절 참고.
-  모드를 바꿔 재렌더하면 생성 스크립트가 새 설정으로 갱신되고, 모드를
-  낮추면 기존 생성 스크립트를 자동 삭제하지 않고 경고하며 doctor가 FAIL을
-  낸다 (수동 삭제 안내).
-- `.harness/policy.json` — targets·codex 매핑·pr·pm 결정을 기록해 doctor가
-  seed·생성물과 대조한다
-- `.gitignore` — 필요한 제외 항목을 기존 줄에 병합 (기존 줄 보존, 중복 없음)
-- `traceability.yaml` — REQ→설계→코드→테스트 연결 원장 (요구사항 추적이 켜진 경우, 행은 사람이 채움)
-- `docs/adr/` — 결정 기록 시작점
-- `.harness/` — interview-state.yaml, manifest.yaml (드리프트·미적용 제안 기록)
-- `reports/.gitkeep`, 정책 체커 복사본(AKS/VM 프리셋)
-
-Claude Code 타깃일 때만 (`targets`에 claude-code 포함):
-
-- `CLAUDE.md` — 프로젝트 지침 (공통 본문 + Claude Code 호스트 절)
-- `.claude/settings.json` — permissions(deny baseline), sandbox, hooks 배선.
-  기존 파일은 deep merge해 기존 allow·model을 보존하고, 양립 불가한 충돌 시 `.new` 제안
-  하네스 상태 파일(settings·settings.local.json·훅·verify.sh·
-  .harness/policy.json·manifest.yaml·.mcp.json·.codex 설정)은 보호 훅이
-  직접 편집과 셸 쓰기를 차단한다(읽기 허용). 변경은 seed를 고쳐
-  재렌더하는 경로로만 한다. 보존 allow·MCP는 재렌더로 자동 승인되지
-  않는다 — 렌더 이후 새로 생긴 항목은 사용자 승인 후
-  `--accept-preserved`로 재렌더할 때만 보존 기록에 넣고, 모델이
-  승인 없이 이 플래그를 임의로 쓰지 않는다. network=ask에서는 전송
-  명령 직접 형태만 승인 요청이 걸리고 래퍼·복합 형태는 훅이 차단한다
-- `.claude/rules/` — 경로 스코프 규칙
-- `.claude/agents/` — seed에서 결정한 전문가 에이전트 + 검증 리뷰어(reviewer, 기본 포함;
-  `verification.reviewer: false`면 제외) (그 외 과잉 생성 금지).
-  서브에이전트와 reviewer는 기본 `model: inherit`로 현재 사용자가 쓰는
-  모델을 상속한다. 티어 구분(fast=haiku / standard=sonnet / deep=opus)과
-  reviewer 등 검증 역할 상향은 상위 모델 사용 승인 기록
-  (`cost.model_upgrade_approval`)이 있을 때만 매핑하고, 승인 없으면
-  inherit로 되돌린다. 현재 모델이 낮은 모델이면 reviewer 품질이 떨어질
-  수 있음을 인터뷰에서 경고하고 검증 역할만 상향할지 묻는다.
-  description에는 발동 조건을 "Use when ..." 형태로 적는다
-- `.claude/skills/` — 프로젝트 전용 스킬 (description에 "Use when ..." 발동 조건 포함)
-- `.mcp.json` — 승인된 MCP allowlist만, additive (기존 항목 보존)
-- `.claude/hooks/precompact_handoff.py` — PreCompact 핸드오프 훅
-- `.harness/managed-settings.json` + `.harness/managed-settings.README.md` —
-  `team.managed_settings: true`일 때 조직 배포용 설정과 배포 안내를 생성한다.
-  실제 배포는 안내에 따라 수동으로 하며, 남은 수동 작업으로 보고한다
-- 서비스별 override(MSA): 서비스 `CLAUDE.md` + `.claude/settings.json`
-
-Codex 타깃일 때만 (`targets`에 codex 포함):
-
-- `AGENTS.md` — 프로젝트 지침. CLAUDE.md와 같은 공통 본문(같은 렌더 소스)에
-  Codex 호스트 절만 다르다. reviewer/전문가 역할은 본문의 에이전트 역할 절에
-  기술한다 (Codex 에이전트·규칙 파일 형식은 공식 확인하지 못해 생성하지 않는다)
-- `.codex/config.toml` — autonomy→approval_policy(ask/gated→on-request,
-  auto→never 단 bypass forbidden이면 on-request로 제한),
-  permission.sandbox→sandbox_mode(켜짐 workspace-write, 꺼짐 danger-full-access),
-  network→network_access(deny/ask→false, allow→true) 매핑과. `network: ask`는 호스트마다 다르게 표현된다 — Claude Code는 WebFetch/WebSearch를 permissions `ask`로 두어 확인 후 허용하지만, Codex는 ask를 표현할 확인된 키가 없어 `network_access=false`로 차단 쪽으로 제한하고 config.toml 주석으로 안내한다. "확인 후 허용"이 양쪽 공통 동작이 아님을 인터뷰에서 고지한다. MCP 변환은
-  MCP allowlist의 `[mcp_servers.<name>]` command/args 변환(context7 버전 핀 유지).
-  확인된 키만 쓴다. 기존 config.toml이 다르면 덮어쓰지 않고 `.new`로 제안한다
-- `.codex/hooks.json` — SessionStart 잔소리, PreToolUse 보호 훅
-  (Bash|apply_patch 매처), Stop verify 훅. 기존 파일은 deep merge로 사용자
-  훅을 보존하고 구조 충돌 시 `.new`로 제안한다. 훅 명령 경로는 git 루트
-  기준(`$(git rev-parse --show-toplevel ...)`)으로 만든다 — Codex가 훅을
-  어느 cwd에서 실행하는지 확인하지 못해 상대 경로에 의존하지 않는다
-- `.agents/skills/` — 프로젝트 전용 스킬 (Claude 쪽과 같은 SKILL.md 내용)
-- 서비스별 override(MSA): 서비스 `AGENTS.md`
-
-both면 양쪽 모두 생성하고 공통 파일은 한 벌만 만든다. targets를 바꿔
-재렌더하면 이전 호스트 잔존 파일은 자동 삭제하지 않고 경고하며 doctor가
-WARN을 낸다 (필요 없으면 수동 삭제).
-
+조합이면 해당 호스트 생성물을 모두 만들고 공통 파일은 한 벌만 만든다.
+targets를 바꿔 재렌더하면 이전 호스트 잔존 파일은 자동 삭제하지 않고
+경고하며 doctor가 WARN을 낸다 (필요 없으면 수동 삭제).
 모델이 자유 작성하는 것은 도메인 특화 문구뿐이다. settings/hooks/verify는 템플릿 렌더로 만든다.
+핵심 규칙은 생성 상세와 무관하게 유지한다 — 서브에이전트·reviewer 기본
+`model: inherit`(상향은 승인 기록 있을 때만), apply_patch 등 보호 훅
+입력 형식이 깨지면 fail-closed 차단.
 
 ## Phase 5 — 사후 검증 (Doctor)
 
@@ -858,7 +720,7 @@ manifest 부재는 FAIL, manifest의 seed 해시와 현재 seed 대조, 드리�
 결과와 함께 아래를 보고한다:
 
 - 모든 JSON/YAML 파싱 가능 여부
-- 호스트별 검사: claude-code면 settings의 hook 경로·CLAUDE.md·에이전트, codex면 AGENTS.md·.codex/config.toml(TOML 파싱·매핑)·.codex/hooks.json(파싱·훅 배선). 한쪽만 선택했는데 다른 쪽 잔존 파일이 있으면 WARN (자동 삭제 대상 아님)
+- 호스트별 검사: claude-code면 settings의 hook 경로·CLAUDE.md·에이전트, codex면 AGENTS.md·.codex/config.toml(TOML 파싱·매핑)·.codex/hooks.json(파싱·훅 배선), opencode면 AGENTS.md·opencode.json(파싱·permission/MCP 대조)·.opencode/plugins/harness.js(배선 마커). 선택하지 않은 호스트 잔존 파일이 있으면 WARN (자동 삭제 대상 아님)
 - `verify.sh` 실행 가능 여부 (dry-run 또는 실제 실행 결과)
 - seed 결정과 생성 파일의 일치 여부 (누락/과잉). PR 자동화는 `.harness/policy.json`의
   pr 결정과 `scripts/create_pr.py`의 존재·단계를 대조한다. `automation: none`인데
@@ -868,7 +730,7 @@ manifest 부재는 FAIL, manifest의 seed 해시와 현재 seed 대조, 드리�
   `dashboard_on_start.py`·배선 잔존, full 모드 승인
   기록을 대조한다 (구조 불일치는 FAIL, 기한 초과는 WARN).
   PM이 켜져 있으면 `scripts/pm_report.py`로 진행현황을 한 번 보여준다
-- 남은 수동 작업 목록 (예: managed settings 배포, MCP 인증, Codex 프로젝트 신뢰와 `/hooks` 훅 신뢰 승인 — 승인 전에는 Codex 훅이 동작하지 않는다)
+- 남은 수동 작업 목록 (예: managed settings 배포, MCP 인증, Codex 프로젝트 신뢰와 `/hooks` 훅 신뢰 승인 — 승인 전에는 Codex 훅이 동작하지 않는다, OpenCode 플러그인 로드 확인 — `.env` 읽기가 실제로 차단되는지 실세션에서 확인)
 - doctor가 미적용 `.new` 제안으로 FAIL을 내면 해소 절차를 안내한다:
   각 `.new`를 원본과 diff로 비교 → 적용할 것은 원본 교체(백업은 `.harness-backup/`, 최근 5개 유지),
   적용하지 않을 것은 `--reject <상대경로>`로 거부 기록(그냥 지우면 재렌더 시 다시 생긴다) →
@@ -883,7 +745,7 @@ manifest 부재는 FAIL, manifest의 seed 해시와 현재 seed 대조, 드리�
   랄프를 골랐으면 작업 원장이 있을 때 `scripts/ralph_loop.py`로 실행하며, 반복을 시작하기 전에 preflight로 작업 원장 형식·`verify.sh` 존재·verify 셸·에이전트 CLI 실행 가능 여부(`--pr`이면 `scripts/create_pr.py` 존재까지)를 먼저 확인해 하나라도 없으면 반복·시도 횟수를 소모하지 않고 시작 전에 중단한다(`--dry-run`은 경고만).
   preflight는 seed 미확정 플래그(구현 방식/TDD/교차 리뷰/오케스트레이션)를 경고만 하고(하드 차단 아님) 미확정 착수 사실을 실행 이벤트 원장에 기록하며, `spec-seed.yaml`이 있으면 req_check를 돌려 P0/P1이 있을 때 기본 차단한다(P2는 차단 아님, `--dry-run`은 비차단 안내만).
   우회는 `--force-gate` 명시로만 가능하고 우회 사실이 로그와 실행 이벤트 원장에 남는다. **사용자 승인 없이 모델이 임의로 `--force-gate`를 써서 우회해서는 안 된다** — 차단되면 P0/P1 항목을 사용자에게 보고하고, 우회할지는 사용자가 정한다.
-  `--agent claude|codex`로 실행 호스트를 고른다 (기본은 seed targets 첫 항목). 프롬프트는 기본적으로 stdin으로 전달한다(codex는 `codex exec -`, claude는 `claude -p` stdin). Windows `.cmd` 래퍼의 `%*`가 여러 줄 argv를 잘라먹기 때문이며, 임시 파일 경로는 `HARNESS_PROMPT_FILE`로도 제공한다. `--prompt-mode file|argv`로 바꿀 수 있다. 스크립트 실행에는 Python 3.8 이상이 필요하다.
+  `--agent claude|codex|opencode`로 실행 호스트를 고른다 (기본은 seed targets 첫 항목). 프롬프트는 기본적으로 stdin으로 전달한다(codex는 `codex exec -`, claude는 `claude -p`, opencode는 `opencode run` stdin — 실세션 미검증). Windows `.cmd` 래퍼의 `%*`가 여러 줄 argv를 잘라먹기 때문이며, 임시 파일 경로는 `HARNESS_PROMPT_FILE`로도 제공한다. `--prompt-mode file|argv`로 바꿀 수 있다. 스크립트 실행에는 Python 3.8 이상이 필요하다.
   진행 상황 보고 주기는 게이트에서 물어 seed
   `implementation.ralph_report_interval`에 기록해 둔 값을
   `--report-every`에 반영한다 (시작 직전에 다시 묻지 않는다). 랄프는
@@ -905,7 +767,8 @@ manifest 부재는 FAIL, manifest의 seed 해시와 현재 seed 대조, 드리�
 
 새 버전 zip을 받으면 기존 스킬 폴더를 백업한 뒤 같은 위치
 (Claude Code: `.claude/skills/harness-interview` 또는 `~/.claude/skills/harness-interview`,
-Codex: `.agents/skills/harness-interview` 또는 `~/.agents/skills/harness-interview`)에
+Codex: `.agents/skills/harness-interview` 또는 `~/.agents/skills/harness-interview`,
+OpenCode: `.opencode/skills/harness-interview` 또는 `~/.config/opencode/skills/harness-interview`)에
 새 폴더로 교체하고 해당 호스트를 새 세션으로 다시 시작한다.
 프로젝트의 seed와 `.harness/` 기록은 건드리지 않는다.
 교체 후 `validate_seed.py` → `render_harness.py --dry-run --diff` → 재렌더 → `doctor.py` 순으로 확인한다.
@@ -918,7 +781,7 @@ Codex: `.agents/skills/harness-interview` 또는 `~/.agents/skills/harness-inter
 `dashboard_on_start.py`·SessionStart 배선 잔존은 직접 지운 뒤 재렌더한다.
 구버전 seed에 `targets`가 없으면 claude-code만으로, `pr` 섹션이 없으면
 `automation: none`으로, `pm` 섹션이 없으면 `mode: none`으로 취급돼 기존
-동작 그대로다. Codex까지 쓰려면 seed에 `targets: [claude-code, codex]`를
+동작 그대로다. Codex/OpenCode까지 쓰려면 seed `targets`에 codex/opencode를
 추가하고 재렌더한다. 구버전 작업 원장의 `pending`
 상태는 `todo`로 매핑해 읽는다.
 
@@ -941,9 +804,11 @@ Codex: `.agents/skills/harness-interview` 또는 `~/.agents/skills/harness-inter
   미충족·확인 불가면 중단하고, `--base`로 seed 결정과 다른 베이스를 지정할 수 없다.
   레포 브랜치 보호 설정에서 auto-merge 허용이 필요할 수 있다.
 - 요구사항 PM은 파일 기반 보고다. 정적 대시보드는 생성 시점 스냅샷이고,
-  `--serve` 서버 접속일 때만 실행 탭이 실시간 갱신된다 (127.0.0.1 전용,
-  자동 열기 없음, 종료 Ctrl+C). 외부 서비스 상시 연동은 아니며 세션
-  시작 자동 최신화/열기는 없다. 실행 이벤트 원장
+  `--serve` 서버 접속일 때만 에이전트 탭과 개요 요약이 실시간 갱신된다 (127.0.0.1 전용,
+  브라우저 자동 열기 없음). 외부 서비스 상시 연동은 아니며 세션 시작
+  자동 최신화/브라우저 열기는 없다. 로컬 서버 자동 실행은
+  `pm.dashboard_server: auto`(기본)일 때만 SessionStart 훅이 수행하고
+  `off`로 끌 수 있다. 실행 이벤트 원장
   (`reports/execution-events.jsonl`)에는 프롬프트 본문·비밀·파일 내용을
   기록하지 않는다.
   GitHub Issues 연동(full)은 GitHub + `gh` CLI 전제이며 GitLab/Jira는
@@ -951,7 +816,7 @@ Codex: `.agents/skills/harness-interview` 또는 `~/.agents/skills/harness-inter
   검증만 했으며, 라벨/마일스톤은 레포에 미리 있어야 한다. 사용 전
   `sync_issues.py`(기본 dry-run)로 실행될 명령을 먼저 본다.
 - 실제 Claude Code에서의 스킬 트리거와 deny 규칙 의미론은 아직 검증되지 않았다.
-  `evals/trigger-cases.yaml`의 수동 평가 기록이 쌓이기 전까지 발동 정확도를 단정하지 않는다.
+  수동 평가 기록이 쌓이기 전까지 발동 정확도를 단정하지 않는다.
 - 실제 Codex 세션에서의 동작도 아직 검증되지 않았다. config.toml/hooks.json/
   AGENTS.md 생성과 보호 훅의 apply_patch 입력 처리는 목(mock)·단위 테스트로만
   검증했다. 본문·파일 헤더를 찾을 수 없는 apply_patch 입력은 fail-closed로 차단한다. Codex 프로젝트 신뢰와 `/hooks` 훅 신뢰 승인을 받기 전에는 훅이
@@ -963,6 +828,15 @@ Codex: `.agents/skills/harness-interview` 또는 `~/.agents/skills/harness-inter
   config.toml에는 공식 확인된 키(approval_policy, sandbox_mode,
   network_access, mcp_servers command/args)만 쓴다. url 방식 MCP는 변환하지
   않고 주석으로 남기니 필요하면 수동 설정한다.
+- OpenCode는 실험적 — 실세션 미검증이다. 실제 OpenCode 세션에서의 동작도 아직 검증되지 않았다. opencode.json
+  permission, .opencode/skills·agents 배치, 플러그인(V1 named export와
+  V2 default export 동시 제공)의 로드와 tool.execute.before 차단,
+  session.created 잔소리·대시보드 서버 자동 실행, session.idle Stop
+  verify는 공식 문서 형식과 목·단위 테스트로만 검증했다. 플러그인이
+  로드되지 않으면 opencode.json permission 규칙만 남는다. 첫 세션에서
+  `.env` 읽기가 실제로 차단되는지 확인한다. permission.sandbox 격리는
+  OpenCode 설정으로 강제되지 않으며, patch 도구 입력 형식은 확인하지
+  못해 플러그인 위임 대상이 아니다(edit permission 규칙이 폴백).
 - TDD 모드(required 포함)는 테스트 선행 여부를 사후에 기계적으로 완전
   검증하지 못한다. 커밋 순서·실패→통과 기록과 reviewer 판정으로 보완하는
   것이며, 기록 자체를 꾸미면 잡을 수 없다.

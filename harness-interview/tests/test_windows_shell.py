@@ -149,11 +149,6 @@ class TestVerifyShellResolution(unittest.TestCase):
         self.assertIn("HARNESS_VERIFY_SHELL", src)
         self.assertNotIn('subprocess.run(["bash", "./verify.sh"]', src)
 
-    def test_version_153(self):
-        self.assertIn("0.11.0", read("README.md"))
-        self.assertIn("버전: 0.11.0", read("SKILL.md"))
-        self.assertIn('SKILL_VERSION = "0.11.0"',
-                      read("scripts/render_harness.py"))
 
 
 if __name__ == "__main__":

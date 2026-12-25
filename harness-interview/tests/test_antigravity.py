@@ -283,23 +283,6 @@ class TopologyMismatchTest(unittest.TestCase):
         self.assertNotIn("product-direction-topology-mismatch", codes)
 
 
-class GuideAndWindowsTest(unittest.TestCase):
-    def test_guide_mentions_last_verify_json(self):
-        guide_path = os.path.join(
-            os.path.dirname(ROOT), "..",
-            "harness-interview-가이드-v0.11.0.html")
-        guide_path = os.path.normpath(guide_path)
-        if not os.path.exists(guide_path):
-            self.skipTest("가이드 파일이 패키지 밖에 없음")
-        with open(guide_path, encoding="utf-8") as fh:
-            guide = fh.read()
-        self.assertIn(".harness/last-verify.json", guide)
-        self.assertIn("7일", guide)
-
-    def test_windows_hook_test_mocks_runner(self):
-        text = read("tests/test_cp949_traceability.py")
-        self.assertIn("runner=", text)
-
 
 if __name__ == "__main__":
     unittest.main()

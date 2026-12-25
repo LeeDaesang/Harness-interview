@@ -43,25 +43,26 @@
 
 ## 대상 호스트 (targets)
 
-seed `targets` 목록(claude-code/codex, both=[claude-code, codex], 선권고 both)이
-호스트별 생성물을 정한다. 없으면 구버전 seed로 보고 claude-code만 생성한다.
+seed `targets` 목록(claude-code/codex/opencode(실험적 — 실세션 미검증) 조합,
+both=[claude-code, codex], 선권고 both)이 호스트별 생성물을 정한다.
+없으면 구버전 seed로 보고 claude-code만 생성한다.
 빈 배열·알 수 없는 값·중복은 validate/render가 거부한다.
 
-| 항목 | Claude Code | Codex |
-|---|---|---|
-| 지침 파일 | `CLAUDE.md` | `AGENTS.md` (공통 본문 동일, 호스트 절만 다름) |
-| 설정 | `.claude/settings.json` (deep merge) | `.codex/config.toml` (병합 안 함, 다르면 `.new`) |
-| 훅 배선 | settings.json hooks | `.codex/hooks.json` (deep merge, 사용자 훅 보존) |
-| 스킬 경로 | `.claude/skills/` (전역 `~/.claude/skills/`) | `.agents/skills/` (전역 `~/.agents/skills/`) |
-| 에이전트/규칙 | `.claude/agents/`, `.claude/rules/` | 파일 형식 미확인 — AGENTS.md 역할·규칙 절로 기술 |
-| MCP | `.mcp.json` additive 병합 | config.toml `[mcp_servers.<name>]` command/args |
-| 파일 편집 훅 입력 | Edit/Write/Read/NotebookEdit/MultiEdit file_path, Grep/Glob 검색 | apply_patch 패치 본문 헤더 |
-| 적용 전제 | — | 프로젝트 신뢰 + `/hooks` 훅 신뢰 승인 |
+| 항목 | Claude Code | Codex | OpenCode |
+|---|---|---|---|
+| 지침 파일 | `CLAUDE.md` | `AGENTS.md` (공통 본문 동일, 호스트 절만 다름) | `AGENTS.md` (Codex와 공유, OpenCode 절 추가) |
+| 설정 | `.claude/settings.json` (deep merge) | `.codex/config.toml` (병합 안 함, 다르면 `.new`) | `opencode.json` (병합 안 함, 다르면 `.new`) |
+| 훅 배선 | settings.json hooks | `.codex/hooks.json` (deep merge, 사용자 훅 보존) | `.opencode/plugins/harness.js` 플러그인 |
+| 스킬 경로 | `.claude/skills/` (전역 `~/.claude/skills/`) | `.agents/skills/` (전역 `~/.agents/skills/`) | `.opencode/skills/` (전역 `~/.config/opencode/skills/`) |
+| 에이전트/규칙 | `.claude/agents/`, `.claude/rules/` | 파일 형식 미확인 — AGENTS.md 역할·규칙 절로 기술 | `.opencode/agents/` (mode: subagent), 규칙 파일은 미확인이라 본문 기술 |
+| MCP | `.mcp.json` additive 병합 | config.toml `[mcp_servers.<name>]` command/args | opencode.json `mcp` local/remote |
+| 파일 편집 훅 입력 | Edit/Write/Read/NotebookEdit/MultiEdit file_path, Grep/Glob 검색 | apply_patch 패치 본문 헤더 | 플러그인이 read/edit/write/bash/grep/glob를 변환해 위임 |
+| 적용 전제 | — | 프로젝트 신뢰 + `/hooks` 훅 신뢰 승인 | 플러그인 로드 실세션 확인 (V1/V2 미검증) |
 
 공통 파일(seed/policy/manifest/verify/pm/pr 스크립트)은 한 벌만 만든다.
-공통 훅 스크립트 위치는 `.claude/hooks/`다 — codex만인 프로젝트에도
-protect_paths.py/stop_verify.sh가 이 경로에 생기고 `.codex/hooks.json`이
-가리킨다. targets를 바꿔 재렌더하면 이전 호스트 잔존 파일은 자동 삭제하지
+공통 훅 스크립트 위치는 `.claude/hooks/`다 — codex/opencode만인
+프로젝트에도 protect_paths.py/stop_verify.sh가 이 경로에 생기고
+`.codex/hooks.json`과 OpenCode 플러그인이 가리킨다. targets를 바꿔 재렌더하면 이전 호스트 잔존 파일은 자동 삭제하지
 않고 경고하며 doctor가 WARN을 낸다.
 
 ### AGENTS.md
@@ -97,12 +98,43 @@ protect_paths.py/stop_verify.sh가 이 경로에 생기고 `.codex/hooks.json`�
 - 프로젝트 신뢰와 `/hooks` 훅 신뢰 승인이 있어야 동작한다. 승인 전에는
   보호 훅이 돌지 않으므로 생성 후 수동 작업으로 안내한다.
 
-### 보호 훅 입력 형식 (양쪽)
+### opencode.json / .opencode/plugins/harness.js
+- **OpenCode는 실험적 — 실세션 미검증**이다. 플러그인 로드(V1/V2)와
+  도구 차단·session.created 잔소리/서버 자동 실행·session.idle verify가
+  실제 OpenCode 세션에서 확인되기 전에는 Claude Code·Codex와 동등한
+  호스트로 표기하지 않는다. **라벨 제거 조건**: 실제 OpenCode 세션에서
+  `.env`·`.env.local` 읽기 차단과 session.created 대시보드 서버 자동
+  실행이 확인되면 그때 실험적 표기를 제거한다.
+- 공식 문서 확인 범위만 쓴다: 프로젝트 설정 `opencode.json`(V1 형식,
+  V2는 마이그레이션 정규화로 읽음), permission 패턴 규칙(마지막 매칭
+  규칙 우선이라 deny를 뒤에 둠), MCP `mcp` 아래 local(command 배열)/
+  remote(url), 스킬 `.opencode/skills/<name>/SKILL.md`, 에이전트
+  `.opencode/agents/<name>.md`(mode: subagent, 모델 고정 없음).
+- 매핑: autonomy ask→edit/bash ask, gated→edit allow·bash ask,
+  auto→bash allow(단 bypass forbidden이면 ask). deny_paths는 read/edit
+  deny, 상태 파일은 edit deny, deny_commands는 bash deny(정확 일치와
+  `명령 *` 둘 다), network는 webfetch/websearch와 전송 명령 bash
+  ask/deny, external_directory는 ask. permission.sandbox 격리는
+  OpenCode 설정으로 강제되지 않는다(policy에 sandbox_enforced: false).
+- 기존 opencode.json은 병합하지 않는다. 다르면 `.new`로 제안한다.
+- 플러그인은 V1(named export, tool.execute.before/event)과 V2(default
+  export id+setup, ctx.tool.hook/event.subscribe)를 한 파일에 담는다.
+  공식 문서는 V1 플러그인이 V2에서 실행되지 않는다고 밝히며, 이
+  이중 export가 양쪽에서 로드되는지는 실세션 미검증이다. 도구 실행 전
+  공통 protect_paths.py에 위임하고 차단 시 throw한다. session.created
+  에서 잔소리와 대시보드 서버 자동 실행(--ensure-server, 브라우저
+  열지 않음), session.idle에서 Stop verify를 돌린다. patch 도구 입력
+  형식은 확인하지 못해 위임하지 않는다(edit permission이 폴백).
+
+### 보호 훅 입력 형식 (호스트 공통)
 - Claude: Read/Edit/Write/NotebookEdit/MultiEdit의 file_path(notebook_path), Grep/Glob 검색 경로·패턴, Bash command. 입력 형식이 깨지면 fail-closed로 차단한다.
 - Codex: apply_patch의 tool_input.command 패치 본문에서
   `*** Add File:`/`Update File:`/`Delete File:`/`Move to:` 헤더 경로를
   추출해 검사하고, Bash는 Claude와 같은 규칙으로 검사한다.
-- .env* 차단은 양쪽에서 동작한다 (.env.example/.env.sample/.env.template 허용).
+- OpenCode: 플러그인이 read/edit/write/bash/grep/glob 입력을 공통
+  형식으로 변환해 protect_paths.py에 위임한다. 보호 스크립트가 없으면
+  fail-closed로 차단한다.
+- .env* 차단은 모든 호스트에서 동작한다 (.env.example/.env.sample/.env.template 허용).
 - Bash 검사는 명령 위치 기준이다 (1.5.0 보강): 따옴표/이스케이프 분할,
   서브셸·그룹·함수·케이스, 환경변수 경유(X=curl; $X, ${X}rl, curl${IFS}...),
   래퍼(sudo/env/command/exec/eval/timeout/nice/xargs/find -exec/busybox/
@@ -198,6 +230,20 @@ protect_paths.py/stop_verify.sh가 이 경로에 생기고 `.codex/hooks.json`�
   충돌하지 않는 설정은 보존하고 deny·sandbox·훅 배선을 병합한다.
   같은 키에 양립할 수 없는 값이 있어 병합이 불가능하면 원본을 유지하고 전체를 `.new`로 제안한다.
 
+- 하네스 상태 파일(settings·settings.local.json·훅·verify.sh·
+  .harness/policy.json·manifest.yaml·.mcp.json·.codex 설정·opencode.json)은
+  보호 훅이 직접 편집과 셸 쓰기를 차단한다(읽기 허용). 변경은 seed를
+  고쳐 재렌더하는 경로로만 한다.
+- 보존 allow·MCP는 재렌더로 자동 승인되지 않는다 — 렌더 이후 새로
+  생긴 항목은 사용자 승인 후 `--accept-preserved`로 재렌더할 때만
+  보존 기록에 넣고, 모델이 승인 없이 이 플래그를 임의로 쓰지 않는다.
+- `network: ask`는 호스트마다 다르게 표현된다 — Claude Code는
+  WebFetch/WebSearch를 permissions `ask`로 두어 확인 후 허용하고
+  전송 명령 직접 형태만 승인 요청이 걸리며 래퍼·복합 형태는 훅이
+  차단한다. Codex는 ask를 표현할 확인된 키가 없어
+  `network_access=false`로 차단 쪽으로 제한하고 config.toml 주석으로
+  안내한다. "확인 후 허용"이 양쪽 공통 동작이 아님을 인터뷰에서 고지한다.
+
 ### .claude/rules/
 - 경로 스코프(`paths:`)를 명시한 규칙만 만든다. 전역 규칙 남발 금지.
 
@@ -242,7 +288,7 @@ protect_paths.py/stop_verify.sh가 이 경로에 생기고 `.codex/hooks.json`�
 - 실행이 끝나면 결과·시각·커밋을 `.harness/last-verify.json`에 남긴다
   (EXIT trap, best-effort — 기록 실패가 결과를 바꾸지 않고 `.harness`가
   symlink면 건너뛴다. `.gitignore` 등록, Stop 훅 변경 서명에서 제외).
-  품질 탭 신선도 표시의 기준이며 기록이 없으면 "기록 없음"이다.
+  검증 탭 신선도 표시의 기준이며 기록이 없으면 "기록 없음"이다.
 - lint/test 명령이 비어 있고 프리셋 검사도 없거나, 명령이 공허하면
   (`true`, `echo ...`, `pytest || true`, `exit 0; pytest`,
   `pytest || cd .` 같은 항상 통과 꼬리·변형) verify.sh가
@@ -334,14 +380,16 @@ seed `pr` 섹션(`automation`/`base_branch`/`branch_prefix`/`labels`/`reviewers`
   포인터 한 줄을 알린다. 게이트·완료 판정 근거 사용과 code_paths
   자동 채움은 금지한다.
 
-### 요구사항 PM (`scripts/pm_report.py`, `scripts/nag_on_start.py`, `scripts/sync_issues.py`, `.claude/hooks/execution_event.py`, `.harness/policy.json`)
+### 요구사항 PM (`scripts/pm_report.py`, `scripts/nag_on_start.py`, `scripts/sync_issues.py`, `.harness/policy.json`)
 
-seed `pm` 섹션(`mode`/`report_path`/`overdue_warn_days`/`nag_on_start`)이
-결정한다. `pm` 섹션이 없거나 `mode: none`이면 기존 동작 그대로이며 생성
-스크립트를 만들지 않는다. 기본값: `mode: none`,
-`report_path: docs/pm-report.md`, `overdue_warn_days: 3`.
-대시보드 세션 시작 자동실행은 v0.9.7에서 제거됐다. 인터뷰에서 대시보드
-동작을 묻지 않으며, 구버전 seed/policy의 `pm.dashboard_on_start`·
+seed `pm` 섹션(`mode`/`report_path`/`overdue_warn_days`/
+`dashboard_server`/`nag_on_start`)이 결정한다. `pm` 섹션이 없거나
+`mode: none`이면 기존 동작 그대로이며 생성 스크립트를 만들지 않는다.
+기본값: `mode: none`, `report_path: docs/pm-report.md`,
+`overdue_warn_days: 3`, `dashboard_server: auto`.
+대시보드 세션 시작 자동 최신화/브라우저 열기는 v0.9.7에서 제거됐다.
+인터뷰에서 로컬 서버 자동 실행(auto 선권고/off)을 PM 모드와 함께
+묻고, 구버전 seed/policy의 `pm.dashboard_on_start`·
 `dashboard_on_start_consent`는 읽되 무시하고 경고 후 정리하게 한다
 (policy에 다시 기록하지 않음). 기존 프로젝트의
 `scripts/dashboard_on_start.py` 생성본과 SessionStart 배선 잔존은
@@ -357,7 +405,7 @@ PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed `pm.mode`
 | 모드 | 생성·자동 수행 | 하지 않는 것 |
 |---|---|---|
 | `none` (기본) | 없음. PM 스크립트 미생성 (기존 동작) | 담당·기한 추적 전부 사람 몫 |
-| `basic` (선권고) | `pm_report.py` 생성. REQ 담당·기한·마일스톤·상태 기록, 진행현황 보고, HTML 대시보드(실행 탭 포함), `--serve` 로컬 서버 | 정적 파일은 생성 시점 스냅샷. 실시간은 서버 접속의 실행 탭뿐. 원장 갱신은 파일로 |
+| `basic` (선권고) | `pm_report.py` 생성. REQ 담당·기한·마일스톤·상태 기록, 진행현황 보고, HTML 대시보드(에이전트 탭 포함), 로컬 서버(dashboard_server=auto면 세션 시작 자동 실행) | 정적 파일은 생성 시점 스냅샷. 실시간은 서버 접속의 에이전트 탭·개요 요약뿐. 원장 갱신은 파일로 |
 | `full` | basic 전부 + 승인 게이트 + `sync_issues.py` 생성 | 이슈 실제 생성은 `--execute` 명시 시에만 |
 
 요구사항 필드 (spec-seed `requirements`, 전부 선택):
@@ -378,16 +426,19 @@ PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed `pm.mode`
 
 렌더 규칙:
 
-- `mode != none`이면 프로젝트 `scripts/pm_report.py`와 선택 연동 훅
-  `.claude/hooks/execution_event.py`를, `full`이면
+- `mode != none`이면 프로젝트 `scripts/pm_report.py`를, `full`이면
   `scripts/sync_issues.py`도 생성한다 (render_harness/render_specs 모두).
-  실행 이벤트 훅은 생성만 하고 SubagentStart/SubagentStop에 기본
-  배선하지 않는다.
+  서브에이전트 선택 연동 훅(`.claude/hooks/execution_event.py`)은
+  기본 생성하지 않는다(다이어트). 구버전 생성본이 남아 있으면 자동
+  삭제 없이 WARN만 내고, 수동 배선은 재렌더가 걷어내지 않는다.
   `nag_on_start != off`이면 `scripts/nag_on_start.py`도
   생성하고, render_harness가 호스트별 SessionStart 훅으로 배선한다
-  (Claude: `.claude/settings.json`, Codex: `.codex/hooks.json`. deep merge
+  (Claude: `.claude/settings.json`, Codex: `.codex/hooks.json`,
+  OpenCode: 플러그인 session.created. deep merge
   규칙 유지, 다른 훅은 지우지 않음).
-  `off`거나 `mode: none`이면 훅을 배선하지 않는다 (기존 하네스 훅 그룹은
+  `dashboard_server == auto`(기본)면 같은 SessionStart에
+  `pm_report.py --ensure-server` 훅도 배선한다. `off`거나
+  `mode: none`이면 해당 훅을 배선하지 않는다 (기존 하네스 훅 그룹은
   재렌더 시 교체·제거된다).
   seed의 pm 설정을 스크립트에 내장하고 모드를 표기한다. 설정을 바꾸려면
   스크립트를 직접 편집하지 말고 seed를 바꿔 재렌더한다.
@@ -399,46 +450,64 @@ PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed `pm.mode`
 - render_specs는 `.harness/spec-snapshot.yaml`에 요구사항 스냅샷을 저장하고
   이전 스냅샷을 `spec-snapshot.prev.yaml`로 보관한다 (dry-run이면 저장 안 함).
 
-`pm_report.py` 실행 규칙 (파일 기반. 정적 파일은 생성 시점 스냅샷, 실시간은 `--serve` 서버 접속의 실행 탭뿐):
+`pm_report.py` 실행 규칙 (파일 기반. 정적 파일은 생성 시점 스냅샷, 실시간은 `--serve` 서버 접속의 에이전트 탭·개요 요약뿐):
 
 - tasks.yaml(상태 원본)/spec-seed.yaml(요구사항 원본)/traceability.yaml을
   읽어 (담당·기한 등 PM 필드는 spec-seed가, 상태는 작업 원장이 우선) 상태별·담당자별·마일스톤별 건수, 완료율(건수 + 우선순위 가중
   must=3/should=2/could=1), 기한 초과, 기한 임박(overdue_warn_days 이내),
-  차단, 담당/기한 미정 목록을 마크다운으로 출력한다.
+  차단, 담당/기한 미정 목록을 마크다운으로 출력한다. 현재 진행 단계
+  (state `stage` 기록만, 없으면 기록 없음 — 추정 안 함)·요구사항 구현
+  진척율(완료/전체)·에이전트 상태(실행 이벤트 원장 기준 작업 중/대기/
+  완료/차단, 맡은 요구사항, 마지막 이벤트 시각, 이벤트 없으면 기록
+  없음)도 함께 싣는다.
 - `--json` JSON 출력, `--today YYYY-MM-DD` 기준일 지정,
   `--write` report_path 저장, `--output PATH` 지정 경로 저장.
 - `--html [경로]`(기본 `docs/pm-dashboard.html`, `--write`와 동시 사용 가능)는
   단일 파일 자급자족 HTML 대시보드를 만든다: 외부 CDN/폰트/이미지/스크립트
   참조 금지, 인라인 CSS/JS만 사용 (React/Tailwind CDN 금지, 같은 시각
-  언어를 인라인으로 구현). 개요/개발/PM/품질/변경 이력/실행/그래프 탭으로 나누고
-  (기본 개요, 키보드 접근 가능) 상단 요약 숫자는 4개만 둔다. 무채색
+  언어를 인라인으로 구현). 개요/요구사항/진척율/검증/변경이력/에이전트/그래프 탭으로 나누고
+  (기본 개요, 키보드 접근 가능) 개요에 현재 진행 단계·구현 진척율
+  요약·에이전트 상태 요약과 오늘 할 일을 보여주고 요약 숫자는
+  4개만 둔다. 단계·에이전트 기록이 없으면 기록 없음으로
+  표시하고 추정하지 않는다. 무채색
   위주에 강조색 1개, 상태 표시 외 장식 색·그라데이션·과한 둥근 모서리·
   두꺼운 그림자·이모지 금지, 숫자는 tabular-nums, 빈 상태·스켈레톤·
-  긴 텍스트 말줄임을 포함한다. 개발 탭은 오늘 할 일과 담당자 필터,
-  PM 탭은 마일스톤 남은 가중치·잔여 일수·차단 기간, 품질 탭은 마지막
-  verify 실행 신선도(기록 없음/7일 초과 오래됨 경고)와 REQ별 검증 상태
-  (done 증거 없음 표시 포함)를, 그래프 탭은 REQ·마일스톤·담당자 노드와 소속·담당·
+  긴 텍스트 말줄임을 포함한다. 요구사항 탭은 전체 목록·담당자
+  필터·상세, 진척율 탭은 상태별 건수·완료율·담당자별 진척율·
+  마일스톤 남은 가중치·잔여 일수·차단 기간, 검증 탭은 마지막 verify
+  실행 신선도(기록 없음/7일 초과 오래됨 경고)와 verify·게이트·리워드
+  해킹 검사 기록(없으면 기록 없음), REQ별 검증 상태(done 증거 없음
+  표시 포함)를, 변경이력 탭은 원장·스펙 스냅샷 대비 변경을, 그래프 탭은 REQ·마일스톤·담당자 노드와 소속·담당·
   파생(derived_from 중 실제 REQ ID와 일치하는 것만) 엣지를 인라인
   SVG로 보여준다 (결정적 열 배치, 드래그·확대/축소·검색·타입 필터·
   호버 강조·선택 상세, 연결 없는 REQ는 추적 끊김으로 구분, 노드
   400개 상한 초과 시 잘라내고 경고, JS 꺼짐 시 그래프는 표시되고
-  상호작용만 비활성). 실행 탭은 `reports/execution-events.jsonl`
-  원장을 오피스(책상·캐릭터 인라인 SVG/CSS)/에이전트 카드/타임라인으로
+  상호작용만 비활성). 에이전트 탭은 에이전트별 상태 표(맡은
+  요구사항·마지막 이벤트)와 `reports/execution-events.jsonl` 원장의
+  오피스(책상·캐릭터 인라인 SVG/CSS)/에이전트 카드/타임라인으로
   보여주고 선택 시 작업·상태·마지막 이벤트·시도 횟수·경과를 표시한다.
-  모든 탭(개요·개발·PM·품질·변경 이력·실행·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/개발 REQ·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여준다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫으며, 상세 본문은 서버 렌더링 시 이스케이프한다.
+  모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/개발 REQ·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여준다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫으며, 상세 본문은 서버 렌더링 시 이스케이프한다.
   REQ 선택 필드 `links{doc,pr}`/`blocked_since`/`blocked_reason`/
   `tests`/`verify`/`tdd_evidence`는 없으면 표시하지 않으며 기존 파일과
   호환된다. 사용자 문자열은 전부 HTML 이스케이프하고, 링크는 http(s)와
   상대 경로만 허용한다. 출력 경로는 실경로 기준 프로젝트 안이어야 한다
   (밖 symlink면 거부). 라이트/다크 모드와 모바일 가로 스크롤을 지원한다.
-- 대시보드 자동실행 스크립트/훅은 생성하지 않는다. 구버전 잔존
+- 구 대시보드 자동 열기 스크립트/훅은 생성하지 않는다. 구버전 잔존
   (`scripts/dashboard_on_start.py`·SessionStart 배선)은 재렌더/doctor가
   감지해 안내한다 (자동 삭제 금지).
 - `--serve [--port N]`(기본 8765, 0이면 빈 포트 자동)는 별도
-  대시보드가 아니라 같은 대시보드(기존 탭+실행 탭)를 로컬 서버
-  프로세스 하나로 `127.0.0.1`에만 바인딩하는 수동 모드다. 주소만
-  출력하고 자동으로 열지 않으며 종료는 Ctrl+C다. `GET /`는 현재
-  파일 상태로 다시 렌더링하고 실행 탭은 `/api/execution-events`를
+  대시보드가 아니라 같은 대시보드를 로컬 서버
+  프로세스 하나로 `127.0.0.1`에만 바인딩한다. 주소만 출력하고
+  브라우저를 자동으로 열지 않으며 수동 실행 종료는 Ctrl+C다.
+  `pm.dashboard_server: auto`(기본)면 SessionStart 훅이
+  `--ensure-server`로 서버를 자동 실행해 주소를 출력한다. 신원
+  (`/api/health`의 프로젝트 식별자·pid·포트와
+  `.harness/dashboard-server.json`)이 확인된 서버가 이미 떠 있으면
+  중복 실행하지 않고, 다른 프로젝트/프로그램이 기본 포트를 쓰면
+  실제 bind 시도로 다음 포트를 찾는다. `off`면 자동 실행하지 않는다.
+  `--server-status`로 상태·주소·pid를 보고, `--stop-server`는 신원이
+  확인된 이 프로젝트 서버만 종료한다. `GET /`는 현재 파일 상태로 다시
+  렌더링하고 에이전트 탭·개요 요약은 `/api/execution-events`를
   2초마다 polling한다. 그 외 경로는 전부 404이며 디렉터리 목록·파일
   서빙은 없다. `--html`/`--write`/`--output`/`--json`과 동시 사용은
   거부한다. pm.mode=none이면 pm_report.py가 없어 서버도 없다.
@@ -453,7 +522,8 @@ PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed `pm.mode`
   실시간 렌더링에서는 textContent로만 넣는다 (XSS 방지).
 - 일반 세션 서브에이전트 선택 연동: Claude Code와 Codex 모두 공식
   `SubagentStart`/`SubagentStop` 훅이 있으나 기본 배선하지 않는다.
-  사용자가 `.claude/hooks/execution_event.py`를 직접 배선하면
+  사용자가 템플릿으로 `.claude/hooks/execution_event.py`를 수동
+  생성해 직접 배선하면
   agent_type과 시작/종료만 원장에 기록된다 (응답 본문·트랜스크립트
   경로·원본 세션 ID 미기록, agent_type 빈 내부 헬퍼 제외, 항상
   exit 0). 랄프 에이전트는 별도 CLI 세션이라 이 훅과 무관하게
@@ -472,7 +542,7 @@ PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed `pm.mode`
   스냅샷이 없으면 그 사실을 알린다.
   재렌더 전이면 미반영 변경을, 재렌더 후이면 마지막 렌더의 변경을 보여준다.
 - 정적 파일은 원장을 고친 뒤 다시 생성해야 최신 상태가 보인다.
-  서버 접속에서는 실행 탭만 실시간이고 다른 탭은 새로고침 시
+  서버 접속에서는 에이전트 탭·개요 요약만 실시간이고 다른 탭은 새로고침 시
   최신화된다. 외부 서비스 상시 연동이 아니다.
 
 승인 게이트와 `sync_issues.py` 실행 규칙 (full 모드):
@@ -499,6 +569,19 @@ PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed `pm.mode`
   어긋나면 doctor가 WARN, req_check가 P2로 알린다.
 - frontmatter가 원본이고 이 파일은 생성/검증 대상이라는 원칙을 헤더에 명시.
 
+### docs/adr/README.md
+- `traceability.enabled`일 때 `traceability.adr_dir`(기본 `docs/adr`) 아래에
+  결정 기록 시작점으로 생성한다. ADR 본문은 사람이 작성한다.
+
+### .claude/hooks/precompact_handoff.py
+- Claude Code 대상일 때만 생성하고 PreCompact 훅으로 배선한다.
+  컨텍스트 압축 전에 작업 상태를 `.harness/handoff.md`에 남긴다.
+  공통 보호 훅·Stop verify와 달리 Codex/OpenCode 전용 프로젝트에는 만들지 않는다.
+
+### reports/.gitkeep
+- `verification.verify_script`가 켜져 verify.sh와 Stop verify 훅을 만들 때
+  함께 생성한다. Stop 훅 로그 폴더(`reports/`)를 저장소에 남기기 위한 빈 파일이다.
+
 ## MSA 상위 하네스
 
 - topology.kind가 multi-repo-msa면: 공통 정책 seed를 상위에서 한 번 확정하고,
@@ -521,7 +604,7 @@ PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed `pm.mode`
   변경 서명(git status+diff를 hashlib로 해시; git이 없으면 파일 크기/mtime)이 같으면 verify를 건너뛰며, timeout은 python3로 걸어
   GNU timeout 없는 macOS에서도 동작한다.
 - `.mcp.json`은 기존 항목을 보존하는 additive 병합이다.
-- MSA면 서비스별 override를 렌더한다 (Claude: `CLAUDE.md`+`.claude/settings.json`, Codex: `AGENTS.md`).
+- MSA면 서비스별 override를 렌더한다 (Claude: `CLAUDE.md`+`.claude/settings.json`, Codex/OpenCode: `AGENTS.md`).
 - `presets`(private-aks/spring/python/vm-onprem/blank-pm, 복수 가능)가 있으면 해당 규칙 파일과
   실행 스킬 본문을 함께 생성한다.
 - 스크립트는 PyYAML이 없으면 내장 최소 파서로 동작한다. 어느 경로든 YAML
@@ -568,7 +651,7 @@ PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed `pm.mode`
 | `.harness/rejected.yaml` | 거부 기록 유지 | 재렌더·업그레이드에도 보존 |
 | `scripts/create_pr.py` | 생성 스크립트. 단계·설정 변경 재렌더 시 새 seed 설정으로 갱신 | `automation: none` 전환 시 자동 삭제 없이 경고 + doctor FAIL (수동 삭제) |
 | `scripts/pm_report.py`, `scripts/sync_issues.py`, `scripts/nag_on_start.py` | 생성 스크립트. 모드·설정 변경 재렌더 시 새 seed 설정으로 갱신 | 모드 하향 전환 시 자동 삭제 없이 경고 + doctor FAIL (수동 삭제) |
-| `.harness/policy.json` | targets·codex 매핑·tdd·pr·pm 결정 기록, 렌더마다 갱신 (doctor 대조용) | — |
+| `.harness/policy.json` | targets·codex/opencode 매핑·tdd·pr·pm 결정 기록, 렌더마다 갱신 (doctor 대조용) | — |
 | `.harness/spec-snapshot.yaml` | render_specs가 저장하는 요구사항 기준선 (이전본은 `.prev` 보관) | pm_report --changes 비교 기준 |
 
 ## .new 제안 거부 절차

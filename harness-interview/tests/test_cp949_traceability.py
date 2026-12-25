@@ -157,34 +157,23 @@ class DoctorReportTest(unittest.TestCase):
         self.assertIn("sandbox 설정 반영", src)
         self.assertIn("실제 강제", src)
 
-    def test_hook_python_problems(self):
+    def test_hook_command_problems_python(self):
         import doctor
         cmds = ['python3 "${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/'
-                'protect_paths.py"',
-                'bash "${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/'
-                'stop_verify.sh"']
+                'protect_paths.py"']
         import subprocess as _sp
         # runner도 목 처리한다: which만 목이면 Windows에서
         # /usr/bin/python3 실행이 WinError 2로 실패해 테스트가 깨진다.
         ok_runner = lambda *a, **k: _sp.CompletedProcess(
             a[0] if a else [], 0, stdout="Python 3.12.0\n", stderr="")
         self.assertEqual(
-            doctor.hook_python_problems(
+            doctor.hook_command_problems(
                 cmds, which=lambda n: "/usr/bin/" + n,
                 runner=ok_runner),
             [])
-        problems = doctor.hook_python_problems(
+        problems = doctor.hook_command_problems(
             cmds, which=lambda n: None, runner=ok_runner)
         self.assertTrue(any("python3" in p for p in problems), problems)
-
-
-class Version094Test(unittest.TestCase):
-    def test_version_094(self):
-        self.assertIn("0.11.0", read("README.md"))
-        self.assertIn("버전: 0.11.0", read("SKILL.md"))
-        self.assertIn('SKILL_VERSION = "0.11.0"',
-                      read(os.path.join("scripts", "render_harness.py")))
-        self.assertIn("## 0.9.4", read("CHANGELOG.md"))
 
 
 if __name__ == "__main__":

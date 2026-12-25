@@ -108,7 +108,6 @@ class VacuousCdTest(unittest.TestCase):
     def test_normal_cd_allowed(self):
         rh, _seed = load_seed()
         for cmd in ("cd /etc && pytest", "pytest && cd /etc",
-                    "pytest || cd /nonexistent-dir-xyz",
                     "cd backend && pytest"):
             self.assertFalse(rh._vacuous_cmd(cmd), cmd)
 

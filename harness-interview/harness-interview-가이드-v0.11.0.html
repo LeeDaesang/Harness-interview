@@ -8,7 +8,7 @@
 <title>harness-interview 가이드 — v0.11.0</title>
 <style>
 :root{
-  --bg:#ffffff; --ink:#1a1d21; --muted:#5c6470; --faint:#8a929e;
+  --bg:#ffffff; --ink:#1a1d21; --muted:#5c6470; --faint:#646e7a;
   --line:#e6e8eb; --line-soft:#eef0f2; --accent:#4f5bd5; --accent-soft:#eef0fc;
   --code-bg:#f7f8f9; --warn-bg:#fdf6ec; --warn-line:#ecd9b0; --warn-ink:#7a5a14;
   --radius:8px;
@@ -112,7 +112,7 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:v
 결정적으로 생성하는 메타 스킬입니다. Claude Code와 Codex 양쪽에서 동작합니다.</p>
 <div class="meta">
   <span>버전 <b>v0.11.0</b> (파일럿 단계)</span>
-  <span>자동 테스트 <b>797개</b> · 커버리지 <b>81.9%</b> (v0.9.2 기준)</span>
+  <span>자동 테스트 <b>878개</b></span>
   <span>Python <b>3.8 이상</b></span>
   <span>라이선스 <b>MIT</b></span>
 </div>
@@ -154,7 +154,7 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:v
 <ul>
   <li>이 도구는 <b>Claude Code/Codex 기본 사용이 가능하고, git·터미널 명령 복붙이 가능한 사람</b>을 전제로 합니다. "개발은 알지만 하네스 설계는 처음인 사람"용입니다.</li>
   <li><b>개발을 전혀 모르면</b> 아직 단독 사용을 보장하지 않습니다. <b>초보자 프리셋</b>이 안전 기본값 고정·기획 중심 질문 축소·비용 상한 강제·경고 자동 수정 범위 안내로 막히는 지점을 줄이지만, 설치·로그인·권한 승인과 실제 초보자 실측은 남아 있습니다.</li>
-  <li>쉬운 모드에서는 판단을 돕기 위해 승인 시 diff 대신 쉬운 말 요약(무엇이 바뀌고 무엇이 안 바뀌는지), 말로 하는 되돌리기 안내("방금 만든 것 취소해줘"), 경고의 쉬운 말 번역과 다음 행동, 토큰 비용 감각(일반 구현을 기준 1로 둔 상대적 크기·확인 방법)을 함께 보여 줍니다. 정확한 금액은 모델·구독·작업 크기에 따라 달라 단정하지 않습니다. 훅 신뢰·권한 승인은 대행하지 않으며, 판정 기준과 게이트 엄격함은 모드와 무관하게 동일합니다.</li>
+  <li>쉬운 모드에서는 판단을 돕기 위해 승인 시 diff 대신 쉬운 말 요약(무엇이 바뀌고 무엇이 안 바뀌는지), 말로 하는 되돌리기 안내("방금 만든 것 취소해줘"), 경고의 쉬운 말 번역과 다음 행동, 토큰 비용 감각(일반 구현을 기준 1로 둔 상대적 크기·확인 방법)을 함께 보여 줍니다. 정확한 금액은 모델·구독·작업 크기에 따라 달라 단정하지 않습니다. 훅 신뢰·권한 승인은 대행하지 않으며, 판정 기준과 게이트 엄격함은 모드와 무관하게 동일합니다. 쉬운 모드 상세(쉬운 질문 문안·용어표·판단 보조)는 <code>references/easy-mode.md</code>에 분리돼 있어 쉬운 모드/초보자 프리셋에서만 읽습니다.</li>
 </ul>
 
 <h2 id="g-prep">준비물</h2>
@@ -198,7 +198,7 @@ cp -r harness-interview .agents/skills/</code></pre></div>
   <tr><th>선택지</th><th>값</th><th>선권고</th></tr>
   <tr><td>인터뷰 수준</td><td class="wrap-cell">easy(쉬운 모드) / expert(전문가 모드)</td><td>easy</td></tr>
   <tr><td>초보자 프리셋</td><td class="wrap-cell">none / beginner(안전 기본값+질문 축소+비용 상한)</td><td>개발 처음이면 beginner</td></tr>
-  <tr><td>대상 호스트</td><td class="wrap-cell">claude-code / codex / both</td><td>both</td></tr>
+  <tr><td>대상 호스트</td><td class="wrap-cell">claude-code / codex / opencode(실험적 — 실세션 미검증) 조합</td><td>both(claude-code+codex)</td></tr>
   <tr><td>PR 자동화</td><td class="wrap-cell">none / draft / ready / auto-merge</td><td>draft</td></tr>
   <tr><td>PM 모드</td><td class="wrap-cell">none / basic / full</td><td>basic</td></tr>
   <tr><td>잔소리 모드</td><td class="wrap-cell">off / summary / detail</td><td>summary</td></tr>
@@ -207,7 +207,7 @@ cp -r harness-interview .agents/skills/</code></pre></div>
 <ul>
   <li><b>쉬운 모드</b>는 비전문가도 이해하는 쉬운 말·예시·결과 설명으로 묻고, 항목마다 묻지 않고 묶음 질문과 권고안 기본값으로 질문 수를 줄입니다. 전문 용어는 처음 한 번만 괄호로 병기하고 내부 개념은 노출하지 않습니다. 단 판정 기준과 필수 결정 항목은 그대로라 품질이 떨어지지 않습니다.</li>
   <li><b>모드 전환</b>은 인터뷰 중간에 "전문가 모드로 바꿔줘" 또는 "쉬운 모드로 바꿔줘"라고 말하면 됩니다. 그 시점부터 질문 방식이 바뀌고 선택이 기록돼 다음 세션에도 유지됩니다. 이 안내는 단계가 바뀔 때마다 한 줄로 안내하고 매 질문마다는 아니며, 실제로 전환하면 한 번 확인합니다.</li>
-  <li><b>초보자 프리셋</b>은 쉬운 모드 위에 안전 기본값(gated·격리 실행·네트워크 물어보기·PR 초안까지·현재 모델 상속)을 고정하고, 질문을 기획 중심으로 줄입니다. <b>비용 상한</b>은 랄프 반복 최대 5회·항목당 시도 최대 2회이며, 실행 전에 확인받은 뒤에만 <code>--confirm-cost</code>를 붙입니다. 안전값을 벗어난 설정은 생성이 거부됩니다. 게이트 기준은 낮추지 않고 권한 승인은 대행하지 않습니다.</li>
+  <li><b>초보자 프리셋</b>은 쉬운 모드 위에 안전 기본값(gated·격리 실행·네트워크 물어보기·PR 초안까지·현재 모델 상속)을 고정하고, 질문을 기획 중심으로 줄입니다. <b>비용 상한</b>은 랄프 반복 최대 5회·항목당 시도 최대 2회이며, 실행 전에 확인받은 뒤에만 <code>--confirm-cost</code>를 붙입니다. 디자인 선택은 형태·종류만 묻고 종류 세부·UX 깊이(간단 UX 고정)·디자인 스킬 참고(auto 고정)는 묻지 않습니다. 안전값을 벗어난 설정은 생성이 거부됩니다. 게이트 기준은 낮추지 않고 권한 승인은 대행하지 않습니다.</li>
   <li><b>추천안 승인</b>은 추천안 내용과 결과를 쉬운 말로 보고 명시 승인한 경우에만 확정으로 인정합니다. 침묵이나 "모르겠어요"만으로는 인정하지 않으며, 위험 수용·자동 머지·승인 증거는 추천안 승인으로 대신할 수 없습니다.</li>
   <li><b>경고 자동 수정 범위</b>: 생성물 누락·낡음, <code>.new</code> 제안, 점검 경고 문구 보완은 에이전트가 바로 고치고 결과만 보고합니다. 설정 변경·프리셋 해제·비용 상한 상향은 확인받고 고칩니다. 권한 승인·훅 신뢰 승인·외부 가입·결제는 본인이 눌러야 합니다.</li>
   <li><b>전문가 모드</b>는 전문 용어로 디테일하게 설정할 수 있습니다. "전문가가 알아서 해"처럼 묶어서 위임하면 권고안으로 일괄 진행하고 위임 범위와 근거를 결정 기록에 남깁니다. 권한·검증 게이트와 위험 수용·승인 기록은 위임으로 생략할 수 없습니다.</li>
@@ -227,9 +227,12 @@ cp -r harness-interview .agents/skills/</code></pre></div>
   있습니다. 다만 사용자가 지정한 모델보다 상위 모델을 쓰는 일이라, 티어
   구분과 검증 상향 모두 인터뷰에서 명시 승인받고 승인 기록을 seed에 남긴
   경우에만 적용합니다. 승인 없으면 현재 모델 상속으로 돌아갑니다.</li>
-  <li>대시보드는 세션 시작 자동실행이 없습니다(v0.9.7 제거, 수동 <code>--html</code> 생성).
-  구버전 seed의 대시보드 필드는 무시하고 경고합니다.
-  잔소리 필드가 없으면 summary가 기본입니다(텍스트 출력만이라 동의 게이트 없음).</li>
+  <li>대시보드 브라우저는 세션 시작 시 자동으로 열리지 않습니다(v0.9.7 자동 열기 제거,
+  정적 파일은 수동 <code>--html</code> 생성). 대신 basic/full에서
+  <code>pm.dashboard_server: auto</code>(기본)면 로컬 서버가 세션 시작 시
+  자동 실행돼 주소만 출력되고, 이미 떠 있으면 중복 실행하지 않습니다.
+  <code>off</code>면 자동 실행하지 않습니다. 구버전 seed의 대시보드 필드는
+  무시하고 경고합니다. 잔소리 필드가 없으면 summary가 기본입니다(텍스트 출력만이라 동의 게이트 없음).</li>
 </ul>
 <p class="small muted">각 값의 차이는 <a href="#d-usage">상세 설명 탭</a>을 보세요.</p>
 
@@ -241,11 +244,11 @@ cp -r harness-interview .agents/skills/</code></pre></div>
   <tr><th>시점</th><th>자동으로 도는 것</th><th>결과</th><th>끄기·조건</th></tr>
   <tr>
     <td>세션 시작<br><span class="small muted">SessionStart</span></td>
-    <td class="wrap-cell"><b>잔소리 상기</b> — 기한 초과·장기 차단(3일 이상)·담당 미정·기한 임박을 알려줍니다.
-    대시보드는 자동실행하지 않습니다(수동 <code>--html</code> 생성).</td>
-    <td class="wrap-cell"><b>출력만</b><br>해당 항목이 없으면 무출력, 실패해도 세션 시작을 막지 않음</td>
-    <td class="wrap-cell">PM basic/full에서만 배선. <code>pm.nag_on_start: off</code>로 끄고 재렌더.
-    <code>summary</code>/<code>detail</code>로 출력량 조절</td>
+    <td class="wrap-cell"><b>대시보드 로컬 서버 자동 실행</b> — 127.0.0.1 서버를 띄우고 접속 주소만 출력합니다(브라우저는 열지 않음, 이미 떠 있으면 중복 실행 없음).
+    <b>잔소리 상기</b> — 기한 초과·장기 차단(3일 이상)·담당 미정·기한 임박을 알려줍니다.</td>
+    <td class="wrap-cell"><b>서버 실행 + 주소 출력</b>, 잔소리는 <b>출력만</b><br>잔소리 해당 항목이 없으면 무출력, 실패해도 세션 시작을 막지 않음</td>
+    <td class="wrap-cell">PM basic/full에서만 배선. 서버는 <code>pm.dashboard_server: off</code>로, 잔소리는 <code>pm.nag_on_start: off</code>로 끄고 재렌더.
+    잔소리는 <code>summary</code>/<code>detail</code>로 출력량 조절</td>
   </tr>
   <tr>
     <td>도구 실행 전<br><span class="small muted">PreToolUse</span></td>
@@ -316,7 +319,7 @@ cp -r harness-interview .agents/skills/</code></pre></div>
   <li><b>기획 명확성 게이트</b>(v0.9.8): 문제·대상 사용자·여정·성공 지표·정책/예외·우선순위·제외 범위가 각각 구체 문장으로 확정되지 않으면 기획 REQ로 등록하지 않습니다. “대략”, “일반적으로” 같은 모호 표현이 남으면 대표 질문으로 되묻고 가정으로 넘기지 않습니다. 기획 REQ 필수 필드는 목적(<code>purpose</code> 한 문장)·성공 지표(<code>success_metrics</code>, 숫자/판정 기준 — “만족도 향상” 같은 방향 표현만 있으면 측정 불가)·제외 범위(<code>scope_out</code>, “없음” 단독이면 이유 필요)입니다. 여정(<code>journey</code>)·정책 규칙(<code>policy_rules</code>)·승인자(<code>approver</code>)도 기록합니다.</li>
   <li>개발 REQ 후보는 제목만이 아니라 수용 기준·제외 범위·예외/오류 조건(<code>exceptions</code> 목록, 없으면 “해당 없음 + 이유”)·기획 근거(<code>source_requirements</code>)를 함께 제안해 승인받고, 기획 성공 지표·정책이 개발 수용 기준으로 옮겨진 대응을 <code>planning_trace</code>로 남깁니다. 순서는 기획 인터뷰 → 개발 후보 번역 → 기획 외 5개 관점 대표 질문입니다.</li>
   <li><b>스펙 확정 게이트</b>: 구현 착수 전 req_check+Grill Me로 수용 기준·제외 범위·예외 조건·기획 근거 연결과 기획 명확성을 통과해야 구현을 시작합니다. 측정 불가 성공 지표, 예외 조건 누락, 열린 질문(<code>open_questions</code>) 잔존, <code>depends_on</code> 참조·순환 오류는 req_check P1로 막힙니다. 통과 못 하면 간이/심층 인터뷰로 되돌리고, TDD 모드와 구현 방식(일반 구현 선권고 / 랄프 루프, 랄프는 토큰 소모 경고 표시) 선택은 이 게이트에서 묻습니다.</li>
-  <li>기획/개발자/설계자/인프라/품질/보안 여섯 관점의 대표 질문 6~12개만 묻고, 파생 후보를 제안해 승인한 것만 등록합니다. 문제·사용자·범위·수용 기준(합격 기준, ATDD)이 확정돼야 REQ를 씁니다. 디자인/감리/데이터/운영 조건부 관점은 신호(화면·접근성, 규제·증적, 지표 정의·이벤트, 수동 처리 등)가 있을 때만 묻고, 디자인 관점은 화면 있는 형태(web/mobile-app/desktop)면 UX 인터뷰(형태별 분기 질문 포함)로 진행하며 <code>perspective_reviews</code> 최소형으로 기록합니다(reviewer 금지 — 검토 기록은 실제 승인이 아닙니다). 핵심 여섯 관점 기록은 강제하지 않습니다. 단 고위험(<code>project.risk: high|regulated|sensitive-data</code>)이면 감리 기록은 신호와 무관하게 필수(P1)이고 승인 외부 증거도 필수이며, interviewer와 approver가 같으면 직무 분리 경고가 나옵니다. 관점 간 충돌·고비용 결정은 <code>decisions</code> 결정 로그에 선택지·결정·근거·결정권자·반대 의견을 남깁니다.</li>
+  <li>기획/개발자/설계자/인프라/품질/보안 여섯 관점의 대표 질문 6~12개만 묻고, 파생 후보를 제안해 승인한 것만 등록합니다. 문제·사용자·범위·수용 기준(합격 기준, ATDD)이 확정돼야 REQ를 씁니다. 디자인/감리/데이터/운영 조건부 관점은 신호(화면·접근성, 규제·증적, 지표 정의·이벤트, 수동 처리 등)가 있을 때만 묻고, 디자인 관점은 화면 있는 형태(web/mobile-app/desktop)이거나 화면 신호가 있으면 구성 단계에서 간단 UX(선권고, 화면 흐름·빈 화면/오류/로딩·기기 대응 2~3개)/상세 UX(접근성·디자인 시스템 재사용·형태별 질문까지) 중 골라 <code>interview.ux_depth</code>에 기록하고 그 깊이로 UX 인터뷰를 진행하며 <code>perspective_reviews</code> 최소형으로 기록합니다(reviewer 금지 — 검토 기록은 실제 승인이 아닙니다). 핵심 여섯 관점 기록은 강제하지 않습니다. 단 고위험(<code>project.risk: high|regulated|sensitive-data</code>)이면 감리 기록은 신호와 무관하게 필수(P1)이고 승인 외부 증거도 필수이며, interviewer와 approver가 같으면 직무 분리 경고가 나옵니다. 관점 간 충돌·고비용 결정은 <code>decisions</code> 결정 로그에 선택지·결정·근거·결정권자·반대 의견을 남깁니다.</li>
   <li><b>구조화 수용 기준과 BDD 판정</b>(v0.10.0): 수용 기준은 자유 텍스트가 아니라
   구조화 AC 목록(<code>id</code>·<code>format</code>·<code>scenario_type</code>·Given-When-Then 또는 체크리스트·
   <code>verifies</code>·<code>verification</code>)으로 기록하고, 정책(<code>POL-</code>)·지표(<code>MET-</code>)·
@@ -509,15 +512,20 @@ python3 $S/code_map.py check --project-dir .      # 낡았는지 확인</code></
 </details>
 
 <details>
-  <summary>UX 인터뷰 — 화면 있는 제품만, 디자인 담당 관점으로 형태별 질문</summary>
+  <summary>UX 인터뷰 — 화면 있는 제품만, 간단 UX(선권고)/상세 UX 중 선택</summary>
   <div class="body">
   <p>제품 방향에서 앱·웹처럼 <b>화면 있는 형태</b>(web/mobile-app/desktop)를
-  고르면 기획 인터뷰 뒤에 UX 인터뷰를 합니다. 화면 없는 API·백엔드는
-  건너뛰고 사유를 기록합니다. 항목마다 묻지 않고 대표 질문 묶음으로
-  선권고합니다: ① 사용자 여정과 화면 흐름, ② 빈 상태·오류·로딩·권한
-  없음 같은 상태별 화면과 문구·피드백, ③ 반응형/기기·접근성·기존
-  디자인 시스템 재사용. 답에서 파생 후보를 먼저 제안해 승인받은 것만
-  요구사항으로 등록합니다.</p>
+  고르거나 화면 신호가 있으면, 구성 단계에서 <b>간단 UX</b>(선권고)와
+  <b>상세 UX</b> 중 하나를 고르게 하고 선택을
+  <code>interview.ux_depth</code>에 기록한 뒤 기획 인터뷰 뒤에 그
+  깊이로 UX 인터뷰를 합니다. 간단 UX는 대표 질문 2~3개만 묻습니다:
+  ① 화면 흐름, ② 빈 화면·오류·로딩·권한 없음 상태 화면, ③ 기기
+  대응. 최소 질문은 반드시 거치며 간단 선택이 디자인 질문 생략이
+  아닙니다. 상세 UX는 사용자 여정, 상태별 화면과 문구·피드백,
+  반응형/기기·접근성·기존 디자인 시스템 재사용과 형태별 질문까지
+  묻습니다. 화면 없는 API·백엔드는 <code>ux_depth: not_applicable</code>로
+  기록하고 사유를 남깁니다. 답에서 파생 후보를 먼저 제안해
+  승인받은 것만 요구사항으로 등록합니다.</p>
   <p>제품에 따라 질문이 달라집니다. 예를 들어 같은 주문 서비스라도:</p>
   <table>
     <tr><th>형태</th><th>추가로 묻는 것</th></tr>
@@ -526,7 +534,23 @@ python3 $S/code_map.py check --project-dir .      # 낡았는지 확인</code></
     <tr><td>관리자 화면</td><td class="wrap-cell">데이터 밀도(한 화면 행 수), 일괄 작업과 실수 방지, 권한별 화면 차이</td></tr>
     <tr><td>API·백엔드</td><td class="wrap-cell">UX 인터뷰 건너뜀 (사유 기록). 관리자 화면이 함께 있으면 그 화면만 대상</td></tr>
   </table>
-  <p class="small muted">기록은 perspective_reviews의 design 항목 하나로 남고,
+  <p>형태·종류는 단계별로 좁혀 고릅니다 — 1단계 형태(웹/앱/데스크톱/API),
+  2단계 종류(<code>interview.product_kind</code>: 게임/정보 관리/쇼핑·결제/
+  콘텐츠·미디어/업무 도구/커뮤니티·소셜/교육/직접 입력), 3단계 종류별
+  세부(<code>interview.product_kind_detail</code>: 게임 장르, 관리 대상
+  데이터 등). 각 단계마다 선권고와 예시를 붙이고 모르겠으면 추천으로
+  진행해 가정으로 기록합니다. 종류에 따라 UX 인터뷰 질문과 파생 후보가
+  달라집니다.</p>
+  <p>간단/상세 선택 때 <b>UX 설계 스킬</b> 참고
+  (<code>interview.ux_design_skill</code>, auto 선권고 — 설치된 스킬(예:
+  ui-ux-pro-max)의 스타일·팔레트·폰트·UX 규칙을 근거로 상세 UX 파생
+  후보를 제안하고 간단 UX 답변을 대조, 없으면 내장 질문으로 폴백)와
+  구현 단계 <b>화면 구성 스킬</b> 참고
+  (<code>interview.frontend_design_skill</code>, auto 선권고 — 생성
+  하네스 규칙에 명시, 없으면 내장 규칙으로 폴백)도 함께 고릅니다. 두
+  스킬 모두 동봉·복사하지 않고 참고한 이름만 seed·state·policy에
+  기록하며, 없어도 인터뷰·구현이 막히지 않습니다.</p>
+  <p class="small muted">기록은 perspective_reviews의 design 항목(depth: simple|detailed, 참고한 UX 설계 스킬 skill 포함) 하나로 남고,
   화면 신호가 있는데 기록이 없으면 req_check가 P1로 잡습니다. 상태별
   화면 요구사항은 BDD 판정 신호입니다. 디자인 토큰·컴포넌트 상세
   설계는 만들지 않고 기존 디자인 시스템 참조로 연결합니다.</p>
@@ -536,32 +560,38 @@ python3 $S/code_map.py check --project-dir .      # 낡았는지 확인</code></
 <h2 id="g-dashboard">대시보드 보는 법</h2>
 <div class="codeblock"><pre><code>python3 scripts/pm_report.py            # 마크다운 진행현황
 python3 scripts/pm_report.py --html     # 정적 파일 대시보드 생성 → docs/pm-dashboard.html (스냅샷)
-python3 scripts/pm_report.py --serve    # 같은 대시보드를 로컬 서버로 → http://127.0.0.1:8765/ (종료 Ctrl+C)
+python3 scripts/pm_report.py --serve    # 같은 대시보드를 로컬 서버로 수동 실행 → http://127.0.0.1:8765/ (종료 Ctrl+C)
+python3 scripts/pm_report.py --server-status  # 자동 실행된 서버 상태·주소·pid
+python3 scripts/pm_report.py --stop-server    # 이 프로젝트 서버만 종료
 python3 scripts/pm_report.py --changes  # 변경 이력</code></pre></div>
 <table>
-  <tr><th>탭</th><th>보는 내용</th><th>역할</th></tr>
-  <tr><td>개요</td><td class="wrap-cell">완료율·상태별·마일스톤 요약</td><td>공통</td></tr>
-  <tr><td>개발</td><td class="wrap-cell">오늘 할 일, 담당자 필터, 문서/PR 링크</td><td>개발</td></tr>
-  <tr><td>PM</td><td class="wrap-cell">남은 가중치·잔여 일수, 차단 기간</td><td>PM</td></tr>
-  <tr><td>품질</td><td class="wrap-cell">마지막 verify 실행 신선도(verify.sh가 실행 끝에 결과·시각·커밋을 <code>.harness/last-verify.json</code>에 남기고, 기록이 없으면 "기록 없음", 7일 넘으면 "오래됨" 경고), 수용 기준·테스트·verify·완료 증거 없음·TDD 증거</td><td>품질</td></tr>
-  <tr><td>변경 이력</td><td class="wrap-cell">스냅샷 대비 최근 변경 (수용 기준·정책·예외 변경은 건수+해시 요약)</td><td>공통</td></tr>
-  <tr><td>실행</td><td class="wrap-cell">에이전트 오피스(역할별 캐릭터·상태 말풍선)·카드·타임라인, 선택 시 작업·상태·시도·경과 상세</td><td>공통</td></tr>
-  <tr><td>그래프</td><td class="wrap-cell">REQ·마일스톤·담당자 연결 (드래그·줌·검색·필터)</td><td>공통</td></tr>
+  <tr><th>탭</th><th>보는 내용</th></tr>
+  <tr><td>개요</td><td class="wrap-cell">현재 진행 단계(state stage 기록만, 없으면 기록 없음)·요구사항 구현 진척율 요약(완료/전체·상태별 건수)·에이전트 상태 요약(작업 중/대기/완료/차단, 맡은 요구사항, 마지막 이벤트 시각, 이벤트 없으면 기록 없음), 오늘 할 일</td></tr>
+  <tr><td>요구사항</td><td class="wrap-cell">전체 목록, 담당자 필터, 문서/PR 링크, 선택 시 상세 패널</td></tr>
+  <tr><td>진척율</td><td class="wrap-cell">상태별 건수·완료율(건수·가중)·담당자별 진척율, 마일스톤 남은 가중치·잔여 일수, 차단 기간</td></tr>
+  <tr><td>검증</td><td class="wrap-cell">마지막 verify 실행 신선도(verify.sh가 실행 끝에 결과·시각·커밋을 <code>.harness/last-verify.json</code>에 남기고, 기록이 없으면 "기록 없음", 7일 넘으면 "오래됨" 경고), verify·게이트·리워드 해킹 검사 기록(없으면 기록 없음), 수용 기준·테스트·verify·완료 증거 없음·TDD 증거</td></tr>
+  <tr><td>변경이력</td><td class="wrap-cell">원장·스펙 스냅샷 대비 최근 변경 (수용 기준·정책·예외 변경은 건수+해시 요약)</td></tr>
+  <tr><td>에이전트</td><td class="wrap-cell">에이전트별 상태(맡은 요구사항·마지막 이벤트), 오피스(역할별 캐릭터·상태 말풍선)·카드·타임라인, 선택 시 작업·상태·시도·경과 상세</td></tr>
+  <tr><td>그래프</td><td class="wrap-cell">REQ·마일스톤·담당자 관계도 (드래그·줌·검색·필터)</td></tr>
 </table>
-<p class="small muted">정적 파일은 생성 시점 스냅샷입니다. 세션 시작 자동 최신화/열기는 없으니
-원장을 고치면 다시 생성하거나 서버 접속으로 보세요. 모든 탭(개요·개발·PM·품질·변경 이력·실행·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/개발 REQ·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
+<p class="small muted">기록이 없는 탭(검증·변경이력·에이전트·그래프)은 숨겨지고 기록이 생기면 다시 표시됩니다. 정적 파일은 생성 시점 스냅샷입니다. 세션 시작 자동 최신화/브라우저 열기는 없으니
+원장을 고치면 다시 생성하거나 서버 접속으로 보세요. 모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/개발 REQ·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
 원리는 <a href="#d-dashboard">상세 설명 탭</a>을 보세요.</p>
-<p><b>실행 탭과 로컬 서버</b>: 별도 대시보드가 아닙니다. 실행되는 건
-서버 프로세스 하나뿐이고, 기존 대시보드 탭에 실행 탭을 더한 같은
-대시보드를 봅니다. <b>정적 파일</b>(<code>--html</code>)은 생성 시점
-스냅샷이라 실시간이 아닙니다. <b>서버 접속</b>은
-<code>python3 scripts/pm_report.py --serve</code>로 같은 대시보드를
+<p><b>에이전트 탭과 로컬 서버</b>: 별도 대시보드가 아닙니다. 실행되는 건
+서버 프로세스 하나뿐이고, 같은 대시보드를 봅니다. <b>정적 파일</b>(<code>--html</code>)은 생성 시점
+스냅샷이라 실시간이 아닙니다. <b>서버 접속</b>은 같은 대시보드를
 로컬 서버에 띄워 주소(<code>http://127.0.0.1:8765/</code>)로 접속하는
-방식입니다. <code>127.0.0.1</code>에만 바인딩하고 주소만 출력하며
-자동으로 열지 않습니다. 실행 탭은 이벤트를 polling해 실시간
-갱신되고 다른 탭은 새로고침할 때 최신화됩니다. 종료는 서버를 띄운
-터미널에서 <code>Ctrl+C</code>입니다. 포트는 <code>--port</code>로
-바꿉니다. 실행 탭은 <code>reports/execution-events.jsonl</code> 원장을
+방식입니다. <code>pm.dashboard_server: auto</code>(기본)면 세션 시작
+훅이 서버를 자동 실행해 주소만 콘솔에 출력하고, 이미 떠 있으면 중복
+실행하지 않으며 다른 프로젝트가 기본 포트를 쓰면 다음 포트를 씁니다.
+<code>off</code>면 자동 실행하지 않으며
+<code>python3 scripts/pm_report.py --serve</code>로 수동 실행합니다.
+<code>127.0.0.1</code>에만 바인딩하고 브라우저를 자동으로 열지 않습니다.
+에이전트 탭과 개요의 에이전트 상태 요약은 이벤트를 polling해 실시간
+갱신되고 다른 탭은 새로고침할 때 최신화됩니다. 상태는
+<code>--server-status</code>, 종료는 <code>--stop-server</code>(이
+프로젝트 서버만) 또는 수동 서버 터미널에서 <code>Ctrl+C</code>입니다.
+수동 포트는 <code>--port</code>로 바꿉니다. 에이전트 탭은 <code>reports/execution-events.jsonl</code> 원장을
 오피스(역할마다 색·소품·명찰이 다른 캐릭터가 상태별 표정·자세·말풍선으로 표시)·카드·타임라인으로 보여주고, 에이전트를 선택하면
 작업·상태·마지막 이벤트·시도 횟수·경과를 표시합니다. 랄프 루프가
 작업·verify·reviewer·교차 리뷰·blocked·게이트·PR 단계를 기록하며
@@ -634,7 +664,7 @@ python3 $S/doctor.py .</code></pre></div>
   <li><b>코드 지도 최소 구현은 들어갔습니다</b> — 기본 꺼짐·수동 생성·조언 전용입니다(위 코드 지도 절). 남은 것은 측정입니다. 기준선 과제와 지도 사용 과제의 재질문 수·<code>code_paths</code> 채움률·중복 제안·탐색 토큰을 비교해, 이득이 없으면 선택 기능으로 남기고 확장하지 않습니다.</li>
   <li><b>병렬 레인·worktree 직접 구현</b> — Windows·실세션 검증 뒤 결정합니다.</li>
   <li><b>위험도 자동 산정, Webhooks 이벤트 연동</b> — 보류 중입니다. 사유는 상세 설명 탭에 적어 두었습니다.</li>
-  <li><b>하네스 eval 골든 태스크 셋, 델타 스펙 아카이브</b> — 다관점 검토에서 파일럿 뒤 후보로 남긴 항목입니다. 파일럿에서 실제 과제·실패 사례가 쌓인 뒤 결정합니다. 실행 원장은 상태 이벤트 기록과 실행 탭까지 구현됐고, REQ별 토큰·시간 통계와 실행 분석만 보류로 남았습니다.</li>
+  <li><b>하네스 eval 골든 태스크 셋, 델타 스펙 아카이브</b> — 다관점 검토에서 파일럿 뒤 후보로 남긴 항목입니다. 파일럿에서 실제 과제·실패 사례가 쌓인 뒤 결정합니다. 실행 원장은 상태 이벤트 기록과 에이전트 탭까지 구현됐고, REQ별 토큰·시간 통계와 실행 분석만 보류로 남았습니다.</li>
   <li><b>PR 프리플라이트 보강, headless seed 출력, 승인 기록 CLI 헬퍼, 승인 증거 바인딩</b> — 이전 검토 보류 항목입니다. 실사용 불편·우회 사례가 확인된 뒤 결정합니다.</li>
   <li><b>TDD 기계적 강제, TOCTOU 강화</b> — 현재는 기록·reviewer 판정과 경로 검사로 보완합니다. 우회·공격 전제가 실측에서 확인된 뒤 결정합니다.</li>
   <li><b>벤치마크 자동 실행·통계적 회귀 판정</b> — 환경 편차가 커서 보류 중입니다. 측정 환경이 고정된 뒤 결정합니다.</li>
@@ -672,13 +702,13 @@ python3 $S/doctor.py .</code></pre></div>
 <ul>
   <li><b>seed</b>에는 결정뿐 아니라 근거(rationale), 기각한 대안(rejected), 가정(assumptions)이 남습니다.
   seed 변경 이력은 git으로 관리하고, 재실행 시에는 전체 재인터뷰가 아니라 변경된 차원만 다시 묻습니다.</li>
-  <li><b>policy.json</b>은 targets·Codex 매핑·TDD 모드·PR·PM 결정을 기록해 doctor가 seed·생성물과 대조하는 기준입니다.
+  <li><b>policy.json</b>은 targets·Codex/OpenCode 매핑·TDD 모드·PR·PM 결정을 기록해 doctor가 seed·생성물과 대조하는 기준입니다.
   렌더 시점에 보존된 사용자 allow/MCP도 <code>preserved</code>에 기록해, 나중에 추가된 위험 설정과 구분합니다.</li>
   <li><b>manifest.yaml</b>은 무덮어쓰기 규칙의 유일한 예외로 렌더마다 직접 갱신됩니다.
   해시는 인메모리 문자열이 아니라 디스크 바이트 기준으로 기록합니다(Windows CRLF 오탐 방지).</li>
   <li><b>병합 규칙</b>은 파일 종류마다 다릅니다. <code>.claude/settings.json</code>과
   <code>.codex/hooks.json</code>은 deep merge(기존 allow·사용자 훅 보존, 양립 불가 시 <code>.new</code>),
-  <code>.codex/config.toml</code>은 병합 없이 <code>.new</code> 제안, <code>.mcp.json</code>은 additive,
+  <code>.codex/config.toml</code>과 <code>opencode.json</code>은 병합 없이 <code>.new</code> 제안, <code>.mcp.json</code>은 additive,
   <code>.gitignore</code>는 줄 단위 병합, 그 외 파일은 내용이 다르면 <code>.new</code> 제안입니다.</li>
   <li>거부한 <code>.new</code> 제안은 <code>.harness/rejected.yaml</code>에 경로+제안 해시로 기록되며,
   어떤 갱신 경로로도 원본을 덮어쓰지 않습니다. 제안 내용이 달라지면 해시가 달라져 다시 제안됩니다.</li>
@@ -700,9 +730,8 @@ python3 $S/doctor.py .</code></pre></div>
   <tr><td>impact_check.py</td><td class="wrap-cell">코드 변경 영향 목록 표시 (code_paths 역추적, 자동 수정 없음)</td></tr>
   <tr><td>code_map.py</td><td class="wrap-cell">코드 지도 최소 구현 (기본 꺼짐·수동 생성·조언 전용)</td></tr>
   <tr><td>reward_hack_check.py</td><td class="wrap-cell">리워드 해킹 검사 (테스트 약화·게이트 변경 차단)</td></tr>
-  <tr><td>coverage_report.py</td><td class="wrap-cell">커버리지 측정 (표준 라이브러리 trace 방식)</td></tr>
   <tr><td>check_k8s_policy.py</td><td class="wrap-cell">k8s 정책 경량 검사 (:latest·평문 Secret 등)</td></tr>
-  <tr><td>execution_event_template.py</td><td class="wrap-cell">프로젝트 .claude/hooks/execution_event.py 생성 템플릿 (실행 이벤트 기록)</td></tr>
+  <tr><td>execution_event_template.py</td><td class="wrap-cell">서브에이전트 이벤트 훅 템플릿 (기본 생성 없음, 배선 요청 시 수동 생성)</td></tr>
   <tr><td>_gate.py</td><td class="wrap-cell">모호성 게이트 공유 로직 (validate/render/render_specs 공용)</td></tr>
   <tr><td>_pyversion.py</td><td class="wrap-cell">Python 3.8+ 버전 가드 (모든 스크립트 공용)</td></tr>
   <tr><td>_spec_schema.py</td><td class="wrap-cell">구조화 AC·ID·BDD 판정 정규화 (구형 문자열 호환)</td></tr>
@@ -770,15 +799,21 @@ auto-merge, PM full, 고위험(<code>project.risk: high|regulated|sensitive-data
   <td class="wrap-cell">컨텍스트 압축 전 핸드오프 기록</td></tr>
   <tr><td>nag_on_start</td><td class="wrap-cell">SessionStart (PM basic/full, off가 아닐 때)</td>
   <td class="wrap-cell">기한 초과·장기 차단·담당 미정·기한 임박 텍스트 요약. 항목 없으면 무출력, 실패해도 exit 0</td></tr>
+  <tr><td>pm_report --ensure-server</td><td class="wrap-cell">SessionStart (PM basic/full, dashboard_server=auto일 때)</td>
+  <td class="wrap-cell">로컬 서버(127.0.0.1) 자동 실행+주소 출력. 브라우저 자동 열기 없음, 이미 떠 있으면 중복 실행 없음, 실패해도 세션 시작을 막지 않음</td></tr>
 </table>
 
 <h3>자동 실행 경계와 실패 방식</h3>
 <ul>
-  <li><b>SessionStart</b>: 잔소리 훅만 배선합니다. 대시보드 자동실행은
+  <li><b>SessionStart</b>: 대시보드 로컬 서버 자동 실행 훅
+  (<code>pm.dashboard_server: auto</code> 기본, basic/full)과 잔소리 훅을
+  배선합니다. 서버는 127.0.0.1에만 바인딩해 주소만 출력하고 브라우저는
+  열지 않으며, 신원이 확인된 서버가 이미 떠 있으면 중복 실행하지
+  않습니다. <code>off</code>거나 PM 모드가 <code>none</code>이면 서버
+  훅을 배선하지 않습니다. 대시보드 자동 최신화/브라우저 열기는
   v0.9.7에서 제거됐고, 구버전 <code>dashboard_on_start.py</code>·배선 잔존은
-  재렌더/doctor가 감지해 안내합니다(스크립트 자동 삭제 없음). PM 모드가
-  <code>none</code>이거나 잔소리가 <code>off</code>면 생성·배선하지 않습니다.
-  원장이 없으면 조용히 건너뛰고, 어떤 실패도 exit 0으로 끝내 세션 시작을 막지 않습니다.</li>
+  재렌더/doctor가 감지해 안내합니다(스크립트 자동 삭제 없음).
+  어떤 실패도 세션 시작을 막지 않습니다.</li>
   <li><b>PreToolUse</b>: Claude 매처는
   <code>Read|Edit|Write|NotebookEdit|MultiEdit|Grep|Glob|Bash</code>, Codex 매처는
   <code>Bash|apply_patch</code>입니다. 호스트의 deny·샌드박스가 결정적 차단의 중심이고,
@@ -940,7 +975,7 @@ macOS에서도 동작하도록 python3로 겁니다. Claude Code 샌드박스는
   담당·기한 등 PM 필드는 spec-seed가, 상태는 작업 원장이 우선합니다. 완료율은 건수 기준과
   우선순위 가중(must=3/should=2/could=1)을 함께 냅니다.</li>
   <li><b>스냅샷과 변경 이력</b>: render_specs가 <code>.harness/spec-snapshot.yaml</code>에 요구사항
-  스냅샷을 저장하고(이전 스냅샷은 <code>.prev</code> 보관), <code>--changes</code>와 변경 이력 탭이
+  스냅샷을 저장하고(이전 스냅샷은 <code>.prev</code> 보관), <code>--changes</code>와 변경이력 탭이
   추가/삭제/변경을 보여줍니다. <code>.new</code> 제안이 미적용인 렌더에서는 스냅샷 기준선을 이동하지 않습니다.</li>
   <li><b>그래프</b>: REQ·마일스톤·담당자 노드와 소속·담당·파생 엣지를 인라인 SVG로 그립니다.
   배치는 결정적 열 배치(마일스톤 | REQ | 담당자)라 같은 데이터면 같은 배치입니다.
@@ -949,14 +984,18 @@ macOS에서도 동작하도록 python3로 겁니다. Claude Code 샌드박스는
   JS가 꺼져도 그래프는 표시되고 상호작용만 비활성입니다.</li>
   <li><b>표시 필드 전파</b>: links/doc_url/pr_url/blocked_since/blocked_reason/tests/verify/tdd_evidence/derived_from이
   tasks.yaml·스냅샷 산출물에 전파돼, 그래프·PR 링크·차단 기간이 실사용에서 유지됩니다.</li>
-  <li><b>실행 탭과 로컬 서버</b>: 별도 대시보드가 아니라 같은
-  대시보드(기존 탭+실행 탭)를 봅니다. 정적 파일(<code>--html</code>)은
-  생성 시점 스냅샷이고, 서버 접속(<code>--serve</code>)은 로컬 서버
+  <li><b>에이전트 탭과 로컬 서버</b>: 별도 대시보드가 아니라 같은
+  대시보드를 봅니다. 정적 파일(<code>--html</code>)은
+  생성 시점 스냅샷이고, 서버 접속은 로컬 서버
   프로세스 하나로 <code>127.0.0.1</code>에만 바인딩해 주소만 출력하며
-  자동으로 열지 않습니다. 실행 탭은
+  브라우저를 자동으로 열지 않습니다. <code>pm.dashboard_server: auto</code>
+  (기본)면 SessionStart 훅이 자동 실행하고 이미 떠 있으면 중복 실행하지
+  않으며, <code>off</code>면 수동 <code>--serve</code>만 씁니다.
+  에이전트 탭과 개요 요약은
   <code>/api/execution-events</code>를 2초마다 polling해 갱신되고,
   다른 탭은 새로고침 시 최신 파일 상태로 다시 렌더링됩니다. 종료는
-  <code>Ctrl+C</code>이며 포트는 <code>--port</code>로 바꿉니다.
+  <code>--stop-server</code> 또는 수동 서버 <code>Ctrl+C</code>이며
+  수동 포트는 <code>--port</code>로 바꿉니다.
   그 외 경로는 전부 404이고 디렉터리 목록·파일 서빙은 없습니다.
   이벤트 문자열은 이스케이프/textContent로만 넣어 XSS를 막고,
   프로젝트 밖 symlink 원장은 읽지 않습니다.</li>
@@ -969,16 +1008,16 @@ macOS에서도 동작하도록 python3로 겁니다. Claude Code 샌드박스는
   500건입니다. 오피스 뷰는 인라인 SVG/CSS만 쓰고 외부 자산이 없습니다. 캐릭터는 역할(구현·리뷰·교차 리뷰·verify·서브에이전트·게이트·PR·루프)마다 색·소품·명찰이 다르고 상태(작업 중 타이핑·대기·완료·오류·blocked)마다 표정·자세·말풍선이 바뀌며, 애니메이션은 prefers-reduced-motion에서 꺼집니다.</li>
   <li><b>일반 세션 서브에이전트 선택 연동</b>: Claude Code와 Codex 모두
   공식 <code>SubagentStart</code>/<code>SubagentStop</code> 훅이 있지만
-  기본 배선하지 않습니다. 표시하려면
-  <code>.claude/hooks/execution_event.py</code>를 직접 배선하세요
+  기본 생성·배선하지 않습니다(다이어트). 표시하려면 템플릿으로
+  <code>.claude/hooks/execution_event.py</code>를 수동 생성해 직접 배선하세요
   (Claude Code는 <code>.claude/settings.json</code>의 hooks에
   SubagentStart/SubagentStop, Codex는 <code>.codex/hooks.json</code>에
   같은 이름으로). 훅은 agent_type과 시작/종료만 기록하고 응답
   본문·트랜스크립트 경로·원본 세션 ID는 기록하지 않습니다.
   실제 세션 표시는 미검증입니다. 랄프 에이전트는 별도 CLI 세션이라
   이 훅과 무관하게 랄프가 직접 기록합니다.</li>
-  <li><b>상세 패널</b>: 모든 탭(개요·개발·PM·품질·변경 이력·실행·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/개발 REQ·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다. 상세 본문은 이스케이프해 서버 렌더링합니다.</li>
-  <li><b>세션 시작 자동화 없음</b>: 대시보드는 자동 최신화/열기를 하지 않습니다.
+  <li><b>상세 패널</b>: 모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/개발 REQ·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다. 상세 본문은 이스케이프해 서버 렌더링합니다.</li>
+  <li><b>세션 시작 자동 최신화/브라우저 열기 없음</b>: 대시보드는 자동 최신화/브라우저 열기를 하지 않습니다. 로컬 서버 자동 실행만 <code>pm.dashboard_server: auto</code>일 때 수행합니다.
   구버전 seed/policy 필드는 무시하고 경고하며, 기존 스크립트·배선 잔존은
   재렌더/doctor가 감지해 안내합니다(자동 삭제 없음).</li>
   <li><b>세션 시작 잔소리</b>: <code>nag_on_start.py</code>가 SessionStart 훅 경로에
@@ -994,12 +1033,10 @@ macOS에서도 동작하도록 python3로 겁니다. Claude Code 샌드박스는
 <ul>
   <li><b>TDD로 개발</b>: 새 테스트를 먼저 작성해 실패(red)를 확인한 뒤 구현해 통과(green)시키는
   순서를 버전마다 지켰습니다. 감리·리뷰 지적(P0/P1/P2)은 반례를 재현하는 실패 테스트부터 만들었습니다.</li>
-  <li><b>규모</b>: 표준 라이브러리 unittest 총 <b>797개</b>(v0.11.0). 패키지 루트에서
+  <li><b>규모</b>: 표준 라이브러리 unittest 총 <b>878개</b>(v0.11.0). 패키지 루트에서
   <code>python3 -m unittest discover -s tests -v</code>로 실행합니다.</li>
-  <li><b>커버리지</b>: coverage.py 없이 표준 라이브러리 trace 방식
-  (<code>scripts/coverage_report.py</code>, sitecustomize 주입 + <code>sys.settrace</code>)으로
-  테스트 서브프로세스까지 수집합니다. 생성 스크립트 사본과 <code>*_template.py</code>는 제외한 수치로,
-  v0.9.2 기준 합계 <b>81.9%</b> (4978/6080)입니다.</li>
+  <li><b>커버리지</b>: 측정 도구는 개발 자산이라 패키지에 동봉하지
+  않습니다(다이어트). 재측정하지 않아 수치를 표기하지 않습니다.</li>
   <li>테스트 파일은 주제별 관심사로 나뉩니다. 보안(test_security_hardening), Windows 이식성
   (test_windows_*·test_prompt_stdin), 관점 확장, 설계자 관점, 대시보드 탭·그래프, P1/P2 시정, 방법론, 세션 시작 잔소리 등입니다.</li>
   <li><b>목(mock)의 한계</b>: gh/codex/열기 명령은 목으로 검증했습니다. Windows 목은
@@ -1051,9 +1088,11 @@ macOS에서도 동작하도록 python3로 겁니다. Claude Code 샌드박스는
   <tr><th>선택지</th><th>값별 차이</th></tr>
   <tr><td>인터뷰 수준</td><td class="wrap-cell">easy(쉬운 모드, 선권고)는 쉬운 말·예시·결과 설명으로 묻고 묶음 질문과 권고안 기본값으로 질문 수를 줄이며, 전문 용어는 처음 한 번만 괄호로 병기하고 내부 개념(clarity·frontier)은 노출하지 않습니다. 승인·경고·비용·되돌리기 판단 보조도 함께 보여 줍니다. expert(전문가 모드)는 전문 용어·선택지·수치를 그대로 제시해 디테일하게 설정하고, "전문가가 알아서 해" 위임 시 권고안으로 일괄 진행하되 위임 범위·근거를 기록합니다. 판정 기준·필수 결정 항목·게이트는 모드와 무관하게 동일하고, 중간에 "전문가 모드로 바꿔줘"/"쉬운 모드로 바꿔줘"로 전환할 수 있으며 선택은 seed와 state에 기록돼 다음 세션에도 유지됩니다.</td></tr>
   <tr><td>대상 호스트</td><td class="wrap-cell">claude-code는 <code>CLAUDE.md</code>·<code>.claude/settings.json</code>·규칙·에이전트·스킬·<code>.mcp.json</code>,
-  codex는 <code>AGENTS.md</code>·<code>.codex/config.toml</code>·<code>.codex/hooks.json</code>·<code>.agents/skills/</code>를 만듭니다.
-  both는 양쪽 모두 만들되 공통 파일(seed/policy/verify/훅 스크립트)은 한 벌만 만듭니다.
-  나중에 다른 호스트를 추가하는 비용보다 처음부터 양쪽을 만드는 비용이 작아 both가 선권고입니다.
+  codex는 <code>AGENTS.md</code>·<code>.codex/config.toml</code>·<code>.codex/hooks.json</code>·<code>.agents/skills/</code>,
+  opencode는 <code>AGENTS.md</code>·<code>opencode.json</code>·<code>.opencode/skills/</code>·<code>.opencode/agents/</code>·<code>.opencode/plugins/harness.js</code>를 만듭니다.
+  조합이면 해당 호스트를 모두 만들되 공통 파일(seed/policy/verify/훅 스크립트)은 한 벌만 만듭니다.
+  나중에 다른 호스트를 추가하는 비용보다 처음부터 만드는 비용이 작아 both가 선권고입니다.
+  OpenCode는 <b>실험적 — 실세션 미검증</b>입니다. 샌드박스 격리가 permission 설정으로 강제되지 않고, 플러그인(V1/V2 이중 export) 로드는 실세션 미검증입니다. 라벨 제거 조건: 실제 OpenCode 세션에서 <code>.env</code>·<code>.env.local</code> 읽기 차단과 session.created 대시보드 서버 자동 실행이 확인되면 그때 실험적 표기를 제거합니다 — permission에는 <code>*.env</code>·<code>*.env.*</code> 패턴이 들어가 플러그인이 로드되지 않아도 <code>.env.local</code>·하위 <code>.env</code>가 deny되지만, 첫 세션에서 <code>.env</code> 읽기가 실제로 차단되는지 확인하세요. 세션 시작 잔소리와 대시보드 로컬 서버 자동 실행은 플러그인의 session.created가 맡습니다(브라우저는 열지 않음).
   구버전 seed에 <code>targets</code>가 없으면 claude-code만으로 간주합니다.</td></tr>
   <tr><td>PR 자동화</td><td class="wrap-cell">none(기본)은 <code>scripts/create_pr.py</code>를 만들지 않습니다.
   draft는 push + Draft PR 생성까지만 하고 Ready 전환·리뷰 요청·머지는 사람이 합니다.
@@ -1199,7 +1238,7 @@ macOS에서도 동작하도록 python3로 겁니다. Claude Code 샌드박스는
   노드 400개가 상한이며 넘으면 경고를 표시합니다.
   REQ의 <code>links</code>(문서/PR), <code>blocked_since</code>/<code>blocked_reason</code>, <code>tests</code>/<code>verify</code>,
   <code>tdd_evidence</code>는 선택 필드라 없으면 표시하지 않습니다.</li>
-  <li>랄프 루프 실행 호스트는 <code>--agent claude|codex</code>로 고르며 기본값은 seed <code>targets</code>의 첫 항목입니다.
+  <li>랄프 루프 실행 호스트는 <code>--agent claude|codex|opencode</code>로 고르며(opencode는 <code>opencode run</code>, 실세션 미검증) 기본값은 seed <code>targets</code>의 첫 항목입니다.
   시작 전에 진행 보고 주기(항목 완료마다 / N회마다 / 종료 시에만)를 정해 <code>--report-every</code>에 반영하세요.
   <code>--pr</code>은 기본 꺼짐이며 <code>--reviewer</code>와 함께 써야 하고, PR 자동화가 켜진 seed로 렌더돼 있어야 합니다.
   에이전트 실행이 실패하면 verify가 통과해도 완료로 처리하지 않습니다.
@@ -1231,15 +1270,16 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 기획 RE
 구현 대상에서 제외되고, 숫자 id는 문자열로 정규화됩니다. 코덱스 검토 권고 묶음(apply_patch fail-closed, auto-merge 브랜치 보호·필수 리뷰·필수 체크 사전 확인, 보존 allow·MCP 해시, 승인 증거 오프라인 실존 확인)과 전체리뷰5 권고(공허 verify 단언형 fallback·정보 전용 명령 거부, pom/gradle 테스트 exclude 탐지)도 반영했습니다.</p>
 
 <h2 id="d-limits">알려진 한계와 실측 공백</h2>
-<p>v0.11.0은 <b>파일럿 단계</b>입니다. 자동 테스트 797개와 예제 렌더 후 doctor FAIL 0은 확인됐지만,
+<p>v0.11.0은 <b>파일럿 단계</b>입니다. 자동 테스트 878개와 예제 렌더 후 doctor FAIL 0은 확인됐지만,
 아래 항목은 아직 실측되지 않았습니다. 확인 안 된 항목을 확인된 것처럼 쓰지 않습니다.</p>
 <table>
   <tr><th>항목</th><th>상태</th></tr>
   <tr><td>스킬 트리거 실세션</td><td class="wrap-cell"><span class="tag unverified">미실측</span>
-  의도한 요청에서만 발동하는지는 <code>evals/trigger-cases.yaml</code> 케이스로 Claude Code·Codex 양쪽에서
-  수동 확인해야 합니다. 현재 <code>results: []</code>이며 발동 정확도를 보증하지 않습니다.
-  체크리스트 A절의 3+3문구는 빠른 확인용 축소본이고, 통과 판정은 eval 전수
-  (acceptance 12개·near_miss 10개, 호스트별) 기록이 기준입니다.</td></tr>
+  의도한 요청에서만 발동하는지는 Claude Code·Codex·OpenCode에서
+  수동 확인해야 합니다. 트리거 평가 케이스 세트는 개발 자산이라
+  패키지에 동봉하지 않으며(다이어트), 수동 기록이 없어 발동
+  정확도를 보증하지 않습니다. 체크리스트 A절의 3+3문구는 빠른
+  확인용 축소본이고 축소본 통과만으로 검증 완료로 세지 않습니다.</td></tr>
   <tr><td>Claude Code deny·훅 의미론</td><td class="wrap-cell"><span class="tag unverified">미실측</span>
   생성된 deny 규칙과 훅이 실제 세션에서 의도대로 차단하는지 검증되지 않았습니다.</td></tr>
   <tr><td>Codex 실제 세션</td><td class="wrap-cell"><span class="tag unverified">미실측</span>
@@ -1266,7 +1306,7 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 기획 RE
   승인 증거는 형식과 오프라인 실존(git 커밋·CODEOWNERS 파일)까지만 검사합니다.</li>
   <li><b>TDD 선행 검증</b>: required 모드도 커밋 순서·기록과 reviewer 판정으로 보완하는 것이며,
   기록 자체를 꾸미면 잡을 수 없습니다.</li>
-  <li><b>PM은 파일 기반</b>: 정적 대시보드는 스냅샷이고 실시간은 로컬 서버 접속의 실행 탭뿐이며, 외부 서비스 상시 연동이 아닙니다.
+  <li><b>PM은 파일 기반</b>: 정적 대시보드는 스냅샷이고 실시간은 로컬 서버 접속의 에이전트 탭·개요 요약뿐이며, 외부 서비스 상시 연동이 아닙니다.
   백업(<code>.harness-backup/</code>)은 최근 5개까지만 유지됩니다.</li>
   <li><b>랄프 reviewer 독립성</b>: 별도 서브에이전트 프로세스가 아니라 같은 에이전트 명령에
   리뷰 프롬프트를 보내 <code>VERDICT: PASS</code>를 요구하는 방식이라 독립성은 프롬프트 수준입니다.</li>
@@ -1324,7 +1364,7 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 기획 RE
   만들 수 있을 때 결정합니다. 실패→케이스 전환 규칙도 함께 정합니다.</td></tr>
   <tr><td>실행 원장 통계<br>(REQ별 토큰·시간 통계·실행 분석)</td>
   <td class="wrap-cell">상태 이벤트 원장(<code>reports/execution-events.jsonl</code>)과
-  대시보드 실행 탭·로컬 서버는 구현됐습니다. 남은 것은 REQ별 토큰·시간
+  대시보드 에이전트 탭·로컬 서버는 구현됐습니다. 남은 것은 REQ별 토큰·시간
   통계와 실행 분석으로, 비용 판단과 eval 비교에 쓸 기록 항목·보관
   정책이 아직 정해지지 않았습니다.</td>
   <td class="wrap-cell">파일럿에서 비용·반복·실패 사유를 실제로 되짚을 필요가 확인되고,
@@ -1407,7 +1447,7 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 기획 RE
       POL-/MET-/EXC-/TEST- ID를 부여해 req_check가 연결을 검사합니다. 구형 문자열 acceptance는 정규화 호환 +
       마이그레이션 안내(P2). 신호 있는 개발 REQ만 BDD 판정+근거를 기록하고 required 범주 누락은 P1,
       간이 경로는 기본값 처리, 대시보드 상세에 BDD 판정 표시. 게이트 4단계·승인 해시·constitution·
-      lite 프로필·신호 점수·methodology.sdd 중복 기록은 불필요 판정이라 넣지 않았습니다. 같은 버전 안에서 다관점 검토를 반영해 조건부 관점(디자인/감리/데이터/운영, 신호 있을 때만)·perspective_reviews 최소형 기록(reviewer 금지)·decisions 결정 로그를 추가했습니다. 같은 버전 안에서 영향 목록 검사(code_paths 기록 + impact_check.py 역추적 목록, 랄프·reviewer 전달, 자동 수정 없음)도 추가했습니다. 같은 버전 안에서 Codex 교차 리뷰 절차(게이트에서 사용 여부 선택, 읽기 전용, 수정-재리뷰 최대 2라운드, codex 없으면 경고 후 사람 확인)도 추가했습니다. 같은 버전 안에서 게이트 보강 필수 7건(render req_check P1 재검사 차단, reward 기준선 고정, verify 공허 구성 거부, 측정 정규식 수정, create_pr 실행 시점 재확인, doctor stale 거부 면제 제거·추가 파일 탐지, 교차 리뷰 PR 전 실행)도 반영했습니다. 같은 버전 안에서 오케스트레이션 지금 반영분(게이트 방식 선택 기록, orchestration.md 가이드·외부 연동 계약, 순차 랄프 ready-set·blocked 계속·실패 피드백)도 추가했습니다. 같은 버전 안에서 목표·회귀범위 보강(지표 baseline·measure, 비기능 허용 회귀 범위 budget/tolerance, 비어 있으면 P2)과 제품 방향 결정 단계(형태·구조·배포 환경을 대표 질문으로 선권고, product_direction·decisions 기록, 비어 있으면 P2)도 추가했습니다. 같은 버전 안에서 안티그래비티 점검 수용 항목도 반영했습니다(main 직접 커밋 테스트 약화 경고 병행 검사, 교차 리뷰 시작 SHA 기준 diff, 공허 명령 우회 차단·오탐 제거, verify 거부 메시지 셸 확장 이스케이프, orchestration off/external 경고, 구형 acceptance 마이그레이션 안내 렌더 노출, 제품 방향/토폴로지 불일치 P2, 의미적 assert 약화 P2 경고). 같은 버전 안에서 전체 리뷰 P1 다섯 건도 반영했습니다(공허 verify 복합 꼬리 우회 차단, main 직접 커밋 약화 뒤 무해한 커밋이 쌓여도 최근 커밋 개별 검사로 탐지하고 reviewer 지침에 --base 명시, 자동 merge 표기에 fan-in 한정어, 신규 절차 실세션 점검을 체크리스트 Windows 절 밖으로 분리해 점검 프롬프트에 추가, 트리거 축소본과 eval 전수 기준 관계 명시). 같은 버전 안에서 전체 리뷰2 선권고 묶음도 반영했습니다(공허 verify leaf 목록 밖 변형 차단 — exit 0; pytest, pytest || cd . 등, reward 폴백 검사 범위를 최근 500개 커밋 중 테스트·통과 기준 파일을 건드린 최근 100개 커밋으로 확대해 무해한 커밋이 10개 이상 쌓여도 main 직접 커밋 약화 탐지, 교차 리뷰 "P0/P1 지적 없음" 오탐 수정 — 판정 줄 표기 기준, CHANGELOG fan-in 자동 merge 한정어 누락 수정). 같은 버전 안에서 실행 오피스 모니터링도 추가했습니다(실행 이벤트 원장 reports/execution-events.jsonl, 대시보드 실행 탭 오피스/카드/타임라인, 같은 대시보드를 127.0.0.1 로컬 서버로 띄우는 --serve 수동 모드 — 주소만 출력·자동 열기 없음·종료 Ctrl+C, 정적 파일은 스냅샷 표시, 서브에이전트 SubagentStart/SubagentStop 선택 연동 훅은 기본 배선 없음·실세션 미검증). 같은 버전 안에서 실행 탭 캐릭터를 역할별 색·소품·명찰과 상태별 표정·자세·말풍선으로 시각화했습니다. 같은 버전 안에서 감리·전체 리뷰 P1 묶음도 반영했고, 코드 지도 최소 구현(기본 꺼짐·수동 생성·조언 전용, 모듈·파일·import 기계 추출, 낡음 자가 검사, impact_check 그래프 추론 구분)도 추가했습니다. 같은 버전 안에서 클로드 코드 검증 수용 항목도 반영했습니다(Windows codex 목 주입 방식 교체, 확정된 교차 리뷰 미수행 시 랄프 pending 유지+비정상 종료·재실행 재시도, Windows 임시 폴더 정리 재시도, PR 본문 교차 리뷰 섹션·cross_note 자동 연동·미기록 표시). 같은 버전 안에서 클로드 코드 검증 2차 수용 항목도 반영했습니다(Windows bash 백슬래시 경로 테스트 수정, cp949 교차 리뷰 출력 fallback 디코드, 빈 출력·판정 줄 없음 fail-closed). 같은 버전 안에서 클로드 코드 검증 3차 수용 항목도 반영했습니다(Windows doctor shim .cmd 목 병행·확장자 없는 목 검사 확대, 비git fallback 교차 리뷰 비정상 출력 fail-closed·fallback 비고 구분). 같은 버전 안에서 서브에이전트 모델 기본값을 현재 모델 상속(model: inherit)으로 바꾸고, 낮은 현재 모델의 reviewer 품질 경고를 인터뷰·가이드에 명시했으며, 티어 구분과 검증 역할 상향은 seed 명시 승인 기록이 있을 때만 적용하고 승인 없으면 상속으로 되돌리게 했습니다.</li>
+      lite 프로필·신호 점수·methodology.sdd 중복 기록은 불필요 판정이라 넣지 않았습니다. 같은 버전 안에서 다관점 검토를 반영해 조건부 관점(디자인/감리/데이터/운영, 신호 있을 때만)·perspective_reviews 최소형 기록(reviewer 금지)·decisions 결정 로그를 추가했습니다. 같은 버전 안에서 영향 목록 검사(code_paths 기록 + impact_check.py 역추적 목록, 랄프·reviewer 전달, 자동 수정 없음)도 추가했습니다. 같은 버전 안에서 Codex 교차 리뷰 절차(게이트에서 사용 여부 선택, 읽기 전용, 수정-재리뷰 최대 2라운드, codex 없으면 경고 후 사람 확인)도 추가했습니다. 같은 버전 안에서 게이트 보강 필수 7건(render req_check P1 재검사 차단, reward 기준선 고정, verify 공허 구성 거부, 측정 정규식 수정, create_pr 실행 시점 재확인, doctor stale 거부 면제 제거·추가 파일 탐지, 교차 리뷰 PR 전 실행)도 반영했습니다. 같은 버전 안에서 오케스트레이션 지금 반영분(게이트 방식 선택 기록, orchestration.md 가이드·외부 연동 계약, 순차 랄프 ready-set·blocked 계속·실패 피드백)도 추가했습니다. 같은 버전 안에서 목표·회귀범위 보강(지표 baseline·measure, 비기능 허용 회귀 범위 budget/tolerance, 비어 있으면 P2)과 제품 방향 결정 단계(형태·구조·배포 환경을 대표 질문으로 선권고, product_direction·decisions 기록, 비어 있으면 P2)도 추가했습니다. 같은 버전 안에서 안티그래비티 점검 수용 항목도 반영했습니다(main 직접 커밋 테스트 약화 경고 병행 검사, 교차 리뷰 시작 SHA 기준 diff, 공허 명령 우회 차단·오탐 제거, verify 거부 메시지 셸 확장 이스케이프, orchestration off/external 경고, 구형 acceptance 마이그레이션 안내 렌더 노출, 제품 방향/토폴로지 불일치 P2, 의미적 assert 약화 P2 경고). 같은 버전 안에서 전체 리뷰 P1 다섯 건도 반영했습니다(공허 verify 복합 꼬리 우회 차단, main 직접 커밋 약화 뒤 무해한 커밋이 쌓여도 최근 커밋 개별 검사로 탐지하고 reviewer 지침에 --base 명시, 자동 merge 표기에 fan-in 한정어, 신규 절차 실세션 점검을 체크리스트 Windows 절 밖으로 분리해 점검 프롬프트에 추가, 트리거 축소본과 eval 전수 기준 관계 명시). 같은 버전 안에서 전체 리뷰2 선권고 묶음도 반영했습니다(공허 verify leaf 목록 밖 변형 차단 — exit 0; pytest, pytest || cd . 등, reward 폴백 검사 범위를 최근 500개 커밋 중 테스트·통과 기준 파일을 건드린 최근 100개 커밋으로 확대해 무해한 커밋이 10개 이상 쌓여도 main 직접 커밋 약화 탐지, 교차 리뷰 "P0/P1 지적 없음" 오탐 수정 — 판정 줄 표기 기준, CHANGELOG fan-in 자동 merge 한정어 누락 수정). 같은 버전 안에서 실행 오피스 모니터링도 추가했습니다(실행 이벤트 원장 reports/execution-events.jsonl, 대시보드 에이전트 탭 오피스/카드/타임라인, 같은 대시보드를 127.0.0.1 로컬 서버로 띄우는 --serve 로컬 서버 — 주소만 출력·브라우저 자동 열기 없음, 정적 파일은 스냅샷 표시, 서브에이전트 SubagentStart/SubagentStop 선택 연동 훅은 기본 배선 없음·실세션 미검증). 같은 버전 안에서 에이전트 탭 캐릭터를 역할별 색·소품·명찰과 상태별 표정·자세·말풍선으로 시각화했습니다. 같은 버전 안에서 감리·전체 리뷰 P1 묶음도 반영했고, 코드 지도 최소 구현(기본 꺼짐·수동 생성·조언 전용, 모듈·파일·import 기계 추출, 낡음 자가 검사, impact_check 그래프 추론 구분)도 추가했습니다. 같은 버전 안에서 클로드 코드 검증 수용 항목도 반영했습니다(Windows codex 목 주입 방식 교체, 확정된 교차 리뷰 미수행 시 랄프 pending 유지+비정상 종료·재실행 재시도, Windows 임시 폴더 정리 재시도, PR 본문 교차 리뷰 섹션·cross_note 자동 연동·미기록 표시). 같은 버전 안에서 클로드 코드 검증 2차 수용 항목도 반영했습니다(Windows bash 백슬래시 경로 테스트 수정, cp949 교차 리뷰 출력 fallback 디코드, 빈 출력·판정 줄 없음 fail-closed). 같은 버전 안에서 클로드 코드 검증 3차 수용 항목도 반영했습니다(Windows doctor shim .cmd 목 병행·확장자 없는 목 검사 확대, 비git fallback 교차 리뷰 비정상 출력 fail-closed·fallback 비고 구분). 같은 버전 안에서 서브에이전트 모델 기본값을 현재 모델 상속(model: inherit)으로 바꾸고, 낮은 현재 모델의 reviewer 품질 경고를 인터뷰·가이드에 명시했으며, 티어 구분과 검증 역할 상향은 seed 명시 승인 기록이 있을 때만 적용하고 승인 없으면 상속으로 되돌리게 했습니다.</li>
       <li><b>0.9.8</b> — TDD 모드 선택을 구성 인터뷰에서 스펙 확정 게이트(구현 착수 전)로 이동.
       기획 명확성 게이트 강화(목적·성공 지표·제외 범위 필수, 모호 표현 되묻기, 가정 금지),
       기획→개발 번역 대응 표시, req_check 기획 누락 P1·모호 표현 P2, Grill Me 기획 명확성 판정.
@@ -1419,7 +1459,7 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 기획 RE
       reviewer 독립 검증 절차.
       구현 방식(일반 구현 선권고 / 랄프 루프) 선택도 같은 게이트에서 TDD와 함께 묻고,
       랄프 토큰 소모 경고와 보고 주기 질문·시작 전 재확인을 추가.</li>
-      <li><b>0.9.7</b> — 대시보드 세션 시작 자동실행(자동 최신화·열기·동의 게이트·인터뷰 선택지) 제거.
+      <li><b>0.9.7</b> — 대시보드 세션 시작 자동 최신화·브라우저 열기·동의 게이트 제거. (로컬 서버 자동 실행은 이후 <code>pm.dashboard_server</code>로 별도 추가, 브라우저는 열지 않음)
       구버전 seed/policy 필드는 무시하고 경고하며, 기존 스크립트·배선 잔존은 재렌더/doctor가 감지해 안내합니다(자동 삭제 없음).
       모든 탭에서 REQ 행/노드를 선택하면 같은 상세 패널이 열립니다.</li>
       <li><b>0.9.6</b> — 기획자 인터뷰 추가. 요구사항 생성 시작 시 기획/개발 종류를 먼저 정하고, 기획이면 기획자 인터뷰 후 개발 REQ를 도출해 연결합니다. 기존 스펙이 없으면 기획/간이 인터뷰를 하고, 기존 스펙이 있으면 스펙에서 기획 의도를 읽어 부족한 부분만 보완합니다. 스펙이 있어도 의도가 불명확하면 간이/심층 인터뷰 중 선택해 불명확한 부분만 질문합니다.</li>

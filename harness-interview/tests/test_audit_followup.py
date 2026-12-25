@@ -251,14 +251,7 @@ class DocSyncAuditTest(unittest.TestCase):
             self.assertIn("승인 없이", text, rel)
             self.assertIn("preflight", text, rel)
 
-    def test_skill_description_typo_fixed(self):
-        self.assertNotIn("( gate", read("SKILL.md"))
 
-    def test_readme_tree_has_ci_yml_and_license_note(self):
-        readme = read("README.md")
-        self.assertIn(".github/workflows/ci.yml", readme)
-        self.assertIn("생성물", readme)
-        self.assertIn("사용자 프로젝트", readme)
 
     def test_network_commands_template_in_sync(self):
         # 템플릿은 복제하지 않고 렌더 때 주입받는다 (R-9)

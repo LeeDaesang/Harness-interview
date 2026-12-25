@@ -3,7 +3,7 @@
 # 두 예제의 topology/architecture가 다른 것은 의도된 것으로, 같은 프로젝트의
 # 한 쌍으로 합쳐 쓰지 않는다. 자기 프로젝트 구조에 맞는 쪽을 골라 고쳐 쓴다.
 version: 1
-targets: [claude-code, codex]   # 대상 호스트: claude-code|codex|both(=[claude-code, codex], 선권고)
+targets: [claude-code, codex]   # 대상 호스트: claude-code|codex|opencode 조합, both=[claude-code, codex] 선권고
 presets: [spring, private-aks]   # 앱 스택 + 배포 환경 복수 선택
 project:
   name: example-msa
@@ -83,7 +83,7 @@ pm:
   mode: basic            # none|basic|full (선권고 basic: 담당·기한·마일스톤·진행현황)
   report_path: docs/pm-report.md
   overdue_warn_days: 3
-  # 대시보드는 세션 시작 자동실행 없음 (--html 정적 파일 / --serve 로컬 서버 수동)
+  dashboard_server: auto  # auto(기본)|off — 세션 시작 시 로컬 서버 자동 실행+주소 출력(브라우저는 열지 않음, 중복 실행 없음). off면 수동 --serve만
   nag_on_start: summary  # off|summary(선권고)|detail — 세션 시작 잔소리(기한 초과·장기 차단·담당 미정·기한 임박). 구버전 seed 기본 summary, 항목 없으면 무출력
 agents:
   - {name: contract-reviewer, role: "서비스 간 계약 변경의 영향 범위 검토", model_tier: standard, verification: true}
@@ -91,7 +91,15 @@ skills:
   - {name: traceability-check, purpose: "REQ-코드-테스트 연결 누락 검사"}
 interview:
   mode: easy   # easy(쉬운 모드, 기본 권고)|expert(전문가 모드). 질문 언어·묶음 방식만 바꾸고 판정 기준은 동일
+  stage: implementation   # interview(인터뷰)|spec(스펙 확정)|implementation(구현)|verification(검증)|done(완료). 대시보드 상단 현재 진행 단계 표시용
   preset: none   # none|beginner(초보자 프리셋: 안전 기본값+질문 축소+비용 상한). beginner면 안전값 위반 시 렌더 거부
+  ux_depth: simple   # unset|simple(간단 UX, 선권고)|detailed(상세 UX)|not_applicable(화면 없는 형태). 화면 있는 형태·화면 신호면 구성 단계에서 간단/상세 선택
+  ux_design_skill: auto   # unset|auto(선권고: 설치된 UX 설계 스킬 참고, 없으면 내장 질문 폴백)|none(내장 질문만). 동봉 안 함
+  ux_design_skill_name: ui-ux-pro-max   # 실제로 참고한 UX 설계 스킬 이름. 폴백이면 ""
+  frontend_design_skill: auto   # unset|auto(선권고: 구현 때 설치된 화면 구성 스킬 참고, 없으면 내장 규칙 폴백)|none. 동봉 안 함
+  frontend_design_skill_name: frontend-design   # 실제로 참고한 화면 구성 스킬 이름. 폴백이면 ""
+  product_kind: data-management   # unset|game(게임)|data-management(정보 관리)|commerce(쇼핑/결제)|content(콘텐츠/미디어)|work-tool(업무 도구)|community|education|custom(직접 입력)
+  product_kind_detail: 주문·재고 관리   # 종류별 세부. custom이면 직접 입력한 종류
   interviewer: "하네스 담당자"
   approver: "팀장"
   approval_evidence: {type: pr, ref: "https://github.com/example-org/example-repo/pull/7"}   # 승인 외부 증거(git-commit|pr|codeowners). auto-merge/pm full/고위험(risk high 이상)이면 필수, 그 외 없으면 WARN

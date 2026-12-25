@@ -1,4 +1,10 @@
-"""v1.6.0: 대시보드 탭 구조(개요/개발/PM/품질/변경 이력, 1.6.1 그래프 추가) + 권고 5건.
+"""대시보드 탭 구조(개요/요구사항/진척율/검증/변경이력/에이전트/그래프) + 권고 5건.
+
+기록이 없는 탭은 버튼·패널을 만들지 않는다: 에이전트(실행 이벤트
+없음), 검증(verify/게이트/리워드 해킹 기록 전부 없음), 변경이력
+(스냅샷 대비 추가/삭제/변경 없음), 그래프(요구사항 없음).
+개요/요구사항/진척율은 항상 표시하고, 기록이 생겨 다시 생성하면
+(서버 모드는 새로고침하면) 해당 탭이 다시 나타난다.
 
 디자인 규칙(무채색 90% + 강조색 1개, 그라데이션/이모지/과한 둥근 모서리/
 두꺼운 그림자 금지, tabular-nums, 요약 숫자 3~4개, Empty/Skeleton/truncate)과
@@ -142,31 +148,60 @@ class DashboardV160Test(unittest.TestCase):
              "--today", "2026-12-16", *extra],
             capture_output=True, text=True, encoding="utf-8", cwd=self.proj)
 
-    def dashboard(self):
-        self.write_sample()
+    def generate(self):
         r = self.pm("--html")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         with open(os.path.join(self.proj, "docs", "pm-dashboard.html"),
                   encoding="utf-8") as f:
             return f.read()
 
+    def dashboard(self):
+        # 샘플: 요구사항+스냅샷 변경 있음, 실행/verify 기록 없음
+        # → 개요/요구사항/진척율/변경이력/그래프만 표시된다.
+        self.write_sample()
+        return self.generate()
+
+    def dashboard_with_all_records(self):
+        self.write_sample()
+        self.write(".harness/last-verify.json", json.dumps({
+            "finished_at": "2026-12-15T10:00:00+09:00",
+            "result": "passed", "commit": "abcdef1234567890"}))
+        self.write("reports/execution-events.jsonl", json.dumps({
+            "ts": "2026-12-15T10:00:00+09:00", "run_id": "r1",
+            "agent_role": "implementer", "agent_label": "구현 에이전트",
+            "task_id": "REQ-001", "req_id": "REQ-001",
+            "event": "task_started", "status": "running",
+            "message": "작업 시작"}, ensure_ascii=False) + "\n")
+        return self.generate()
+
+    def tab_keys(self, body):
+        return re.findall(r'id="tab-([a-z]+)"', body)
+
     def test_tabs_structure_keyboard_default_overview(self):
-        body = self.dashboard()
+        # 기록이 전부 있으면 7탭이 모두 나타난다
+        body = self.dashboard_with_all_records()
+        self.assertEqual(self.tab_keys(body),
+                         ["overview", "requirements", "progress",
+                          "verification", "changes", "agents", "graph"])
         self.assertIn('role="tablist"', body)
-        for label in ("개요", "개발", "PM", "품질", "변경 이력", "실행", "그래프"):
+        for label in ("개요", "요구사항", "진척율", "검증", "변경이력",
+                      "에이전트", "그래프"):
             self.assertIn(f">{label}<", body, label)
+        for old in ("개발", "PM", "품질", "변경 이력", "실행"):
+            self.assertNotIn(f">{old}<", body, old)
         self.assertEqual(body.count('class="tab" role="tab"'), 7)
         self.assertEqual(body.count('role="tabpanel" aria-labelledby'), 7)
         # 기본 개요만 보이고 나머지는 hidden
         self.assertIn('id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">', body)
-        for panel in ("dev", "pm", "quality", "changes", "execution", "graph"):
+        for panel in ("requirements", "progress", "verification",
+                      "changes", "agents", "graph"):
             self.assertIn(f'id="panel-{panel}" role="tabpanel" aria-labelledby="tab-{panel}" hidden', body)
         # 키보드 접근: 화살표/Home/End 이동 + aria 연결
         for marker in ("ArrowRight", "ArrowLeft", "aria-selected",
                        "aria-controls", "tabindex"):
             self.assertIn(marker, body, marker)
 
-    def test_dev_tab_owner_filter_today_links(self):
+    def test_overview_today_and_requirements_filter_links(self):
         body = self.dashboard()
         # 담당자 필터와 행의 data-owner
         self.assertIn('id="owner-filter"', body)
@@ -175,20 +210,31 @@ class DashboardV160Test(unittest.TestCase):
         self.assertIn('data-owner="alice"', body)
         # 오늘 할 일: 기한 초과(REQ-004)·임박(REQ-002)·차단(REQ-003) 강조
         self.assertIn("오늘 할 일", body)
-        dev = body.split('id="panel-dev"', 1)[1].split('id="panel-pm"', 1)[0]
+        overview = body.split('id="panel-overview"', 1)[1].split(
+            'id="panel-requirements"', 1)[0]
+        for label in ("현재 진행 단계", "요구사항 구현 진척율",
+                      "에이전트 상태"):
+            self.assertIn(label, overview, label)
         for rid in ("REQ-002", "REQ-003", "REQ-004"):
-            self.assertIn(rid, dev)
-        self.assertIn("기한 임박", dev)
-        self.assertIn("차단됨", dev)
+            self.assertIn(rid, overview)
+        self.assertIn("기한 임박", overview)
+        self.assertIn("차단됨", overview)
+        reqs = body.split('id="panel-requirements"', 1)[1].split(
+            'id="panel-progress"', 1)[0]
+        for rid in ("REQ-001", "REQ-002", "REQ-003", "REQ-004"):
+            self.assertIn(rid, reqs)
         # REQ 행 링크: 데이터에 있을 때만, 위험한 스킴은 버린다
         self.assertIn('href="docs/adr/0001-order.md"', body)
         self.assertIn('href="https://github.com/example-org/example-repo/pull/12"',
                       body)
         self.assertNotIn("javascript:", body)
 
-    def test_pm_tab_milestone_weight_days_blocked_duration(self):
+    def test_progress_tab_status_owner_milestone_blocked(self):
         body = self.dashboard()
-        pm = body.split('id="panel-pm"', 1)[1].split('id="panel-quality"', 1)[0]
+        pm = body.split('id="panel-progress"', 1)[1].split(
+            'id="panel-changes"', 1)[0]
+        for label in ("상태별 건수", "완료율", "담당자별"):
+            self.assertIn(label, pm, label)
         # M1: 가중 전체 5(must3+should2), 완료 3, 남은 가중치 2, 잔여 2일(12-18)
         self.assertIn("남은 가중치", pm)
         self.assertIn("잔여", pm)
@@ -197,11 +243,17 @@ class DashboardV160Test(unittest.TestCase):
         self.assertIn("5일째", pm)
         self.assertIn("2026-12-11", pm)
 
-    def test_quality_tab_verification_state(self):
-        body = self.dashboard()
-        q = body.split('id="panel-quality"', 1)[1].split(
+    def test_verification_tab_verification_state(self):
+        # verify 기록(last-verify)이 있어야 검증 탭이 나타난다
+        self.write_sample()
+        self.write(".harness/last-verify.json", json.dumps({
+            "finished_at": "2026-12-15T10:00:00+09:00",
+            "result": "passed", "commit": "abcdef1234567890"}))
+        body = self.generate()
+        q = body.split('id="panel-verification"', 1)[1].split(
             'id="panel-changes"', 1)[0]
-        for label in ("수용 기준", "테스트 연결", "TDD 증거"):
+        for label in ("verify 결과", "게이트", "리워드 해킹 검사",
+                      "수용 기준", "테스트 연결", "TDD 증거"):
             self.assertIn(label, q)
         self.assertIn("required", q)  # harness-seed verification.tdd 반영
         # REQ-001은 전부 있음, REQ-003은 전부 없음으로 구분 표시
@@ -213,12 +265,173 @@ class DashboardV160Test(unittest.TestCase):
 
     def test_changes_tab_recent_summary(self):
         body = self.dashboard()
-        ch = body.split('id="panel-changes"', 1)[1]
+        ch = body.split('id="panel-changes"', 1)[1].split(
+            'id="panel-graph"', 1)[0]
         self.assertIn("최근 변경", ch)
         self.assertIn("추가 3건", ch)   # REQ-002/003/004
         self.assertIn("삭제 1건", ch)   # REQ-009
         self.assertIn("변경 1건", ch)   # REQ-001 제목·상태
         self.assertIn("REQ-009", ch)
+
+
+    def test_verification_records_from_events_and_last_verify(self):
+        self.write_sample()
+        self.write(".harness/last-verify.json", json.dumps({
+            "finished_at": "2026-12-15T10:00:00+09:00",
+            "result": "passed", "commit": "abcdef1234567890"}))
+        events = [
+            {"ts": "2026-12-15T10:00:00+09:00", "run_id": "r1",
+             "agent_role": "verify", "agent_label": "verify",
+             "task_id": "REQ-001", "req_id": "REQ-001",
+             "event": "verify_finished", "status": "passed",
+             "message": "verify 통과"},
+            {"ts": "2026-12-15T10:01:00+09:00", "run_id": "r1",
+             "agent_role": "gate", "agent_label": "게이트 검사",
+             "task_id": "REQ-002", "req_id": "REQ-002",
+             "event": "gate_failed", "status": "failed",
+             "message": "리워드 해킹 P1 감지 — 사람 승인 필요"},
+            {"ts": "2026-12-15T10:02:00+09:00", "run_id": "r1",
+             "agent_role": "implementer",
+             "agent_label": "구현 에이전트",
+             "task_id": "REQ-002", "req_id": "REQ-002",
+             "event": "task_started", "status": "running",
+             "message": "작업 시작"},
+        ]
+        self.write("reports/execution-events.jsonl",
+                   "\n".join(json.dumps(e, ensure_ascii=False)
+                             for e in events) + "\n")
+        r = self.pm("--html")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(os.path.join(self.proj, "docs", "pm-dashboard.html"),
+                  encoding="utf-8") as f:
+            body = f.read()
+        q = body.split('id="panel-verification"', 1)[1].split(
+            'id="panel-changes"', 1)[0]
+        self.assertIn("verify 통과", q)
+        self.assertIn("2026-12-15", q)
+        self.assertIn("게이트", q)
+        self.assertIn("리워드 해킹 P1 감지", q)
+        agents = body.split('id="panel-agents"', 1)[1].split(
+            'id="panel-graph"', 1)[0]
+        for label in ("에이전트별 상태", "맡은 요구사항", "마지막 이벤트",
+                      "구현 에이전트", "작업 중", "REQ-002"):
+            self.assertIn(label, agents, label)
+
+    def test_no_record_tabs_are_hidden_not_empty(self):
+        # 샘플은 요구사항·스냅샷 변경만 있고 실행/verify 기록이 없다
+        body = self.dashboard()
+        self.assertEqual(self.tab_keys(body),
+                         ["overview", "requirements", "progress",
+                          "changes", "graph"])
+        for key in ("verification", "agents"):
+            self.assertNotIn(f'id="tab-{key}"', body, key)
+            self.assertNotIn(f'id="panel-{key}"', body, key)
+        # 개요의 에이전트 상태 요약은 그대로 '기록 없음'으로 남는다
+        overview = body.split('id="panel-overview"', 1)[1].split(
+            'id="panel-requirements"', 1)[0]
+        self.assertIn("기록 없음", overview)
+
+    def test_each_record_tab_appears_with_its_record(self):
+        minimal = ("project: 샘플\nrequirements:\n"
+                   "  - id: REQ-001\n    title: 주문 생성\n"
+                   "    status: todo\n")
+        # 실행 이벤트만 있으면 에이전트만 나타나고 검증·변경이력은 숨김
+        self.write("spec-seed.yaml", minimal)
+        self.write("reports/execution-events.jsonl", json.dumps({
+            "ts": "2026-12-15T10:00:00+09:00", "run_id": "r1",
+            "agent_role": "implementer", "agent_label": "구현 에이전트",
+            "task_id": "REQ-001", "req_id": "REQ-001",
+            "event": "task_started", "status": "running",
+            "message": "작업 시작"}, ensure_ascii=False) + "\n")
+        body = self.generate()
+        self.assertEqual(self.tab_keys(body),
+                         ["overview", "requirements", "progress",
+                          "agents", "graph"])
+
+    def test_verification_tab_appears_with_any_record_kind(self):
+        minimal = ("project: 샘플\nrequirements:\n"
+                   "  - id: REQ-001\n    title: 주문 생성\n"
+                   "    status: todo\n")
+        cases = {
+            "last-verify": None,  # 아래에서 파일로 기록
+            "verify-event": {"agent_role": "verify",
+                             "event": "verify_finished",
+                             "status": "passed", "message": "verify 통과"},
+            "gate-event": {"agent_role": "gate", "event": "gate_failed",
+                           "status": "failed", "message": "게이트 실패"},
+            "reward-event": {"agent_role": "implementer",
+                             "event": "task_finished", "status": "failed",
+                             "message": "리워드 해킹 P1 감지"},
+        }
+        for name, event in cases.items():
+            with self.subTest(name=name):
+                self.write("spec-seed.yaml", minimal)
+                for rel in (".harness/last-verify.json",
+                            "reports/execution-events.jsonl",
+                            ".harness/spec-snapshot.yaml"):
+                    path = os.path.join(self.proj, rel)
+                    if os.path.exists(path):
+                        os.remove(path)
+                if event is None:
+                    self.write(".harness/last-verify.json", json.dumps({
+                        "finished_at": "2026-12-15T10:00:00+09:00",
+                        "result": "passed"}))
+                else:
+                    self.write("reports/execution-events.jsonl",
+                               json.dumps({
+                                   "ts": "2026-12-15T10:00:00+09:00",
+                                   "run_id": "r1", "agent_label": "기록",
+                                   "task_id": "REQ-001",
+                                   "req_id": "REQ-001", **event},
+                                   ensure_ascii=False) + "\n")
+                body = self.generate()
+                self.assertIn('id="tab-verification"', body, name)
+                self.assertIn('id="panel-verification"', body, name)
+                # last-verify만으로는 에이전트 탭이 나타나지 않는다
+                if event is None:
+                    self.assertNotIn('id="tab-agents"', body)
+
+    def test_changes_tab_hidden_without_snapshot_diff(self):
+        minimal = ("project: 샘플\nrequirements:\n"
+                   "  - id: REQ-001\n    title: 주문 생성\n"
+                   "    status: todo\n")
+        self.write("spec-seed.yaml", minimal)
+        # 스냅샷이 없으면 변경이력 탭 없음
+        body = self.generate()
+        self.assertNotIn('id="tab-changes"', body)
+        self.assertNotIn('id="panel-changes"', body)
+        # 스냅샷과 현재가 같아도(변경 없음) 탭 없음
+        self.write(".harness/spec-snapshot.yaml",
+                   "requirements:\n  - id: REQ-001\n"
+                   "    title: 주문 생성\n    status: todo\n")
+        body = self.generate()
+        self.assertNotIn('id="tab-changes"', body)
+        self.assertNotIn('id="panel-changes"', body)
+        # 실제 변경이 생기면 다시 나타난다
+        self.write("spec-seed.yaml",
+                   minimal.replace("주문 생성", "주문 생성 API"))
+        body = self.generate()
+        self.assertIn('id="tab-changes"', body)
+        self.assertIn('id="panel-changes"', body)
+
+    def test_graph_tab_hidden_without_requirements(self):
+        # 요구사항이 없어도 다른 기록이 있으면 그 탭들은 남는다
+        self.write(".harness/spec-snapshot.yaml",
+                   "requirements:\n  - id: REQ-009\n"
+                   "    title: 삭제된 요구사항\n    status: todo\n")
+        self.write(".harness/last-verify.json", json.dumps({
+            "finished_at": "2026-12-15T10:00:00+09:00",
+            "result": "passed"}))
+        self.write("reports/execution-events.jsonl", json.dumps({
+            "ts": "2026-12-15T10:00:00+09:00", "run_id": "r1",
+            "agent_role": "implementer", "agent_label": "구현 에이전트",
+            "event": "task_started", "status": "running",
+            "message": "작업 시작"}, ensure_ascii=False) + "\n")
+        body = self.generate()
+        self.assertEqual(self.tab_keys(body),
+                         ["overview", "requirements", "progress",
+                          "verification", "changes", "agents"])
+        self.assertNotIn('id="panel-graph"', body)
 
     def test_design_rules_static(self):
         body = self.dashboard()
@@ -256,6 +469,37 @@ class DashboardV160Test(unittest.TestCase):
         self.assertIn("전체 0건", body)
         self.assertGreaterEqual(body.count("empty-state"), 4)
         self.assertIn('role="tablist"', body)
+        # 기록이 전혀 없으면 항상 표시하는 3탭만 남는다
+        self.assertEqual(self.tab_keys(body),
+                         ["overview", "requirements", "progress"])
+        for key in ("verification", "changes", "agents", "graph"):
+            self.assertNotIn(f'id="panel-{key}"', body, key)
+
+    def test_live_polling_anchor_without_agents_tab(self):
+        # 서버 모드에서 에이전트 탭이 숨겨져도 개요 요약 polling은
+        # 유지되고, 정적 파일에는 polling 앵커가 없다.
+        import datetime
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "pm_report_template",
+            os.path.join(SCRIPTS, "pm_report_template.py"))
+        pm = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pm)
+        report = pm.build_report([], datetime.date(2026, 12, 16), 3,
+                                 [], [])
+        report.update({"project": "샘플", "generated_at": "2026-12-16",
+                       "items": [], "today": "2026-12-16",
+                       "pm_mode": "basic", "overdue_warn_days": 3,
+                       "sources": [], "warnings": [], "changes": None})
+        live = pm.render_html(report, live=True)
+        self.assertNotIn('id="tab-agents"', live)
+        self.assertEqual(live.count('id="execution-root"'), 1)
+        self.assertIn('id="execution-root" data-live="1"', live)
+        self.assertIn('id="agent-status-list"', live)
+        static = pm.render_html(report)
+        self.assertNotIn('id="execution-root"', static)
+        # 숨긴 탭을 가리키는 해시는 무시하고 개요에 머문다
+        self.assertIn("if(initial){activate(initial,false);}", live)
 
     def test_json_backward_compat_and_new_fields(self):
         self.write_sample()
@@ -300,12 +544,6 @@ class DashboardV160Test(unittest.TestCase):
         self.assertFalse(os.path.exists(
             os.path.join(os.path.dirname(self.proj), "evil.html")))
 
-    def test_version_160_docs(self):
-        self.assertIn("0.11.0", read("README.md"))
-        self.assertIn("버전: 0.11.0", read("SKILL.md"))
-        self.assertIn('SKILL_VERSION = "0.11.0"',
-                      read("scripts/render_harness.py"))
-        self.assertIn("## 1.7.0", read("CHANGELOG.md"))
 
 
 if __name__ == "__main__":

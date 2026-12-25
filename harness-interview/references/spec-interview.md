@@ -57,13 +57,33 @@ problem/scope 최소 점수는 open_questions로도 우회할 수 없다.
   환경이 비어 있으면 req_check가 P2로 경고한다(차단 아님).
 - 구조가 MSA로 정해지면 하네스 인터뷰 Round 0 토폴로지 확정(서비스
   인벤토리·소유권·계약 경계)으로 이어진다.
-- 형태가 화면 있는 형태(web/mobile-app/desktop)이면 기획 인터뷰
-  뒤에 UX 인터뷰(디자인 담당 관점 대표 질문 묶음:
-  여정·상태별 화면·기기/접근성/재사용)를 진행한다
+- 형태가 화면 있는 형태(web/mobile-app/desktop)이거나 화면
+  신호가 있으면 구성 단계에서 간단 UX(선권고, 화면 흐름·빈
+  화면/오류/로딩·기기 대응 대표 질문 2~3개)와 상세 UX(여정·
+  상태별 화면·기기/접근성/디자인 시스템 재사용·형태별 질문까지)
+  중 골라 `interview.ux_depth`에 기록하고, 기획 인터뷰 뒤에 그
+  깊이로 UX 인터뷰를 진행한다
   (`references/perspective-expansion.md` UX 인터뷰 절). 화면 없는
-  api/batch/cli/library는 건너뛰고 사유를 perspective_reviews
-  design not_applicable 기록으로 남긴다. UX 파생 후보는 먼저
+  api/batch/cli/library는 `ux_depth: not_applicable`로 기록하고
+  사유를 perspective_reviews design not_applicable 기록으로
+  남긴다. UX 파생 후보는 먼저
   제안해 승인받은 것만 REQ로 등록한다.
+  깊이 선택 때 UX 설계 스킬 참고(`interview.ux_design_skill`,
+  auto 선권고 — 설치돼 있으면 스타일·팔레트·폰트·UX 규칙 근거로
+  파생 후보 제안/답변 대조, 없으면 내장 질문 폴백)와 구현 단계
+  화면 구성 스킬 참고(`interview.frontend_design_skill`, auto
+  선권고 — 없으면 내장 규칙 폴백)도 함께 고르고 참고한 스킬
+  이름을 기록한다. 두 스킬 모두 동봉·복사하지 않는다.
+
+
+형태·종류는 단계별로 좁혀 고르게 한다 — 1단계 형태(웹/앱/
+데스크톱/API), 2단계 종류(`interview.product_kind`: 게임/정보
+관리/쇼핑·결제/콘텐츠·미디어/업무 도구/커뮤니티·소셜/교육/직접
+입력), 3단계 종류별 세부(`interview.product_kind_detail`: 게임
+장르, 관리 대상 데이터 등). 각 단계마다 선권고와 예시를 붙이고
+모르겠으면 추천으로 진행해 가정으로 기록한다. 종류에 따라 UX
+인터뷰 질문과 파생 후보가 달라진다
+(`references/perspective-expansion.md` 종류별 분기 표).
 
 ## 진행 규칙
 
@@ -122,7 +142,9 @@ problem/scope 최소 점수는 open_questions로도 우회할 수 없다.
   (pm.mode != none일 때)
 - `scripts/nag_on_start.py` — 세션 시작 잔소리 텍스트 요약
   (pm.nag_on_start != off일 때, 항목 없으면 무출력)
-  대시보드는 자동실행 없이 `pm_report.py --html`로 수동 생성한다
+  대시보드 브라우저는 자동 열기 없이 정적 파일은 `pm_report.py --html`로
+  수동 생성하고, 로컬 서버는 `pm.dashboard_server: auto`(기본)면 세션
+  시작 훅이 자동 실행해 주소만 출력한다 (off면 수동 `--serve`만)
 - `scripts/sync_issues.py` — GitHub Issues 연동 (pm.mode=full일 때, 기본 dry-run)
 - `.harness/spec-snapshot.yaml` — 요구사항 스냅샷 (pm_report --changes 기준)
 

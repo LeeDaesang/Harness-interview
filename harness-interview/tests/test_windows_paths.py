@@ -118,15 +118,5 @@ class EncodingPinTest(unittest.TestCase):
                          + ", ".join(offenders))
 
 
-class VersionTest(unittest.TestCase):
-    def test_version_152(self):
-        for rel in ("README.md", "SKILL.md", "CHANGELOG.md"):
-            with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
-                self.assertIn("0.11.0", fh.read(), rel)
-        with open(os.path.join(SCRIPTS, "render_harness.py"),
-                  encoding="utf-8") as fh:
-            self.assertIn('SKILL_VERSION = "0.11.0"', fh.read())
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -63,7 +63,8 @@ class InterviewModeTest(unittest.TestCase):
         skill = read("SKILL.md")
         for phrase in ("쉬운 모드", "전문가 모드", "interview.mode",
                        "전문가가 알아서 해", "판정 기준은 모드와 무관",
-                       "전문 용어를 병기"):
+                       "전문 용어를 병기", "references/easy-mode.md",
+                       "전문가 모드에서는 읽지 않아도 된다"):
             self.assertIn(phrase, skill)
 
     def test_references_document_modes(self):

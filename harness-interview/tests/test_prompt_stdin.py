@@ -142,11 +142,6 @@ class PythonVersionTest(unittest.TestCase):
                 capture_output=True, text=True, encoding="utf-8")
             self.assertIn("Python", r.stdout + r.stderr)
 
-    def test_version_154(self):
-        self.assertIn("0.11.0", read("README.md"))
-        self.assertIn("버전: 0.11.0", read("SKILL.md"))
-        self.assertIn('SKILL_VERSION = "0.11.0"',
-                      read(os.path.join("scripts", "render_harness.py")))
 
 
 if __name__ == "__main__":

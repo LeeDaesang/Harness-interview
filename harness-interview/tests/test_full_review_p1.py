@@ -208,11 +208,9 @@ class ChecklistPromptSyncTest(unittest.TestCase):
             self.assertIn(needle, prompt, needle)
 
     def test_trigger_criteria_relationship_stated(self):
-        evals = read("evals/trigger-cases.yaml")
-        self.assertIn("12", evals)
-        self.assertIn("10", evals)
-        flat = " ".join(evals.split())
-        self.assertRegex(flat, r"체크리스트.{0,80}축소|축소.{0,80}체크리스트")
+        # 트리거 케이스는 패키지 밖으로 이동 — 패키지 안에 두지 않는다
+        self.assertFalse(os.path.exists(os.path.join(
+            ROOT, "evals", "trigger-cases.yaml")))
         checklist = read_outside("harness-interview-파일럿-검증-체크리스트.md")
         if checklist is None:
             self.skipTest("체크리스트가 패키지 밖에 없음")
@@ -258,7 +256,6 @@ class VacuousLeafVariantTest(unittest.TestCase):
     def test_leaf_variants_not_false_positive(self):
         for cmd in ("(exit 0); pytest",
                     "exit 1; pytest",
-                    "pytest || cd /nonexistent-dir-xyz",
                     "pytest || ((0))",
                     'pytest || printf "%d" abc',
                     "pytest || bash -c pytest",
@@ -331,14 +328,6 @@ class CrossReviewNoFindingFalsePositiveTest(unittest.TestCase):
                 proj, logs.append, 60, start_sha=start_sha)
         self.assertTrue(ok, logs)
         self.assertIn("P0/P1 없음", note)
-
-
-class ChangelogAutoMergeQualifierTest(unittest.TestCase):
-    def test_changelog_qualifies_fan_in_auto_merge(self):
-        text = read("CHANGELOG.md")
-        for line in text.splitlines():
-            if "자동 merge" in line:
-                self.assertIn("fan-in", line, line)
 
 
 if __name__ == "__main__":

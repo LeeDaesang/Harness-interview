@@ -26,10 +26,12 @@ validate_seed/render_harness/render_specs/doctor가 같은 판정을 쓴다.
 - risk 차등 게이트: 고위험이면 감리 관점 perspective_reviews 기록도
   강제 대상이다(req_check/render_specs가 spec-seed에서 검사).
   interviewer와 approver가 같으면 직무 분리 경고다 (차단 아님).
-- 대시보드 세션 시작 자동실행은 v0.9.7에서 제거됐다. 구버전 seed/policy의
-  pm.dashboard_on_start·pm.dashboard_on_start_consent는 읽되 무시하고
-  정리하라고 경고한다 (오류 아님). 대시보드는 pm_report.py --html로
-  수동 생성한다.
+- 대시보드 브라우저 자동 열기/자동 최신화는 v0.9.7에서 제거됐다.
+  구버전 seed/policy의 pm.dashboard_on_start·
+  pm.dashboard_on_start_consent는 읽되 무시하고 정리하라고 경고한다
+  (오류 아님). 대신 pm.dashboard_server(auto 기본/off)가 켜진
+  basic/full에서는 SessionStart 훅이 로컬 서버(127.0.0.1)만 자동
+  실행해 주소를 출력하고 브라우저는 열지 않는다.
 - 세션 시작 잔소리(pm.nag_on_start off/summary/detail, 선권고 summary):
   구버전 seed에 없으면 summary가 기본이다 — 텍스트 출력만이라 동의
   게이트가 필요 없다.
@@ -80,10 +82,10 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 KNOWN_PRESETS = {"private-aks", "spring", "python", "vm-onprem", "blank-pm"}
 
-# 대상 호스트(targets): 인터뷰에서 claude-code / codex / both 중 선택하고
-# seed에는 목록으로 기록한다 (both = [claude-code, codex]).
+# 대상 호스트(targets): 인터뷰에서 claude-code / codex / opencode 중
+# 조합을 선택하고 seed에는 목록으로 기록한다 (both = [claude-code, codex]).
 # 구버전 seed에 targets가 없으면 claude-code만으로 간주한다 (하위 호환).
-TARGET_HOSTS = ("claude-code", "codex")
+TARGET_HOSTS = ("claude-code", "codex", "opencode")
 DEFAULT_TARGETS = ["claude-code"]
 
 
@@ -266,12 +268,16 @@ def normalize_pr(seed):
 
 
 PM_MODES = ("none", "basic", "full")
-# v0.9.7에서 제거된 대시보드 자동실행의 구버전 필드. seed/policy에 남아
+# v0.9.7에서 제거된 대시보드 자동 열기의 구버전 필드. seed/policy에 남아
 # 있으면 읽되 무시하고 경고 후 정리하게 한다 (normalize_pm 결과·policy에
 # 다시 기록하지 않는다).
 PM_LEGACY_DASHBOARD_FIELDS = ("dashboard_on_start",
                               "dashboard_on_start_consent")
 PM_NAG_ON_START = ("off", "summary", "detail")
+PM_DASHBOARD_SERVER = ("auto", "off")
+# 로컬 서버 자동 실행이 기본이다 (127.0.0.1 전용, 브라우저 자동 열기
+# 없음, 이미 떠 있으면 중복 실행 없음). 끄려면 off를 명시한다.
+PM_DEFAULT_DASHBOARD_SERVER = "auto"
 # 잔소리는 텍스트 출력만이라 구버전 seed에도 summary를 기본으로 켠다
 # (동의 게이트 불필요). 끄려면 off를 명시한다.
 PM_DEFAULT_NAG_ON_START = "summary"
@@ -335,19 +341,24 @@ def normalize_pm(seed_or_pm):
     if not isinstance(report_path, str) or not report_path.strip():
         report_path = PM_DEFAULT_REPORT_PATH
     # 구버전 dashboard_on_start/dashboard_on_start_consent는 무시한다
-    # (v0.9.7 자동실행 제거 — 경고는 validate_pm_section이 낸다).
+    # (v0.9.7 자동 열기 제거 — 경고는 validate_pm_section이 낸다).
     nag = pm.get("nag_on_start")
     if nag is False:  # YAML이 따옴표 없는 off를 False로 파싱한 경우
         nag = "off"
     if nag not in PM_NAG_ON_START:
         nag = PM_DEFAULT_NAG_ON_START
+    dashboard_server = pm.get("dashboard_server")
+    if dashboard_server is False:  # YAML 따옴표 없는 off
+        dashboard_server = "off"
+    if dashboard_server not in PM_DASHBOARD_SERVER:
+        dashboard_server = PM_DEFAULT_DASHBOARD_SERVER
     return {
         "mode": pm.get("mode") or "none",
         "report_path": report_path,
         "overdue_warn_days": warn_days,
         "nag_on_start": nag,
+        "dashboard_server": dashboard_server,
     }
-
 
 
 # 서브에이전트 모델 정책: 기본은 사용자가 현재 쓰는 모델 상속이다.
@@ -499,6 +510,228 @@ BEGINNER_RALPH_MAX_ITERATIONS = 5
 BEGINNER_RALPH_MAX_ATTEMPTS = 2
 
 
+_STAGE_ALIASES = {
+    "interview": "interview", "인터뷰": "interview",
+    "spec": "spec", "스펙": "spec", "스펙 확정": "spec",
+    "implementation": "implementation", "구현": "implementation",
+    "verification": "verification", "검증": "verification",
+    "done": "done", "완료": "done",
+}
+
+
+def normalize_stage(seed):
+    """현재 진행 단계 정규화. 미지정·알 수 없는 값은 interview.
+
+    기록값은 interview(인터뷰)|spec(스펙 확정)|implementation(구현)|
+    verification(검증)|done(완료). 한글 표기는 읽을 때만 인정한다.
+    seed interview.stage와 state stage에 함께 기록해 대시보드 상단에
+    표시한다. 단계 기록이 없는 기존 프로젝트는 대시보드가 추정하지
+    않고 '기록 없음'으로 표시한다 (이 함수는 렌더 시 기본값용).
+    """
+    interview = seed.get("interview") if isinstance(seed, dict) else None
+    stage = interview.get("stage") if isinstance(interview, dict) else None
+    if isinstance(stage, str):
+        return _STAGE_ALIASES.get(stage.strip().lower(), "interview")
+    return "interview"
+
+
+_UX_DEPTH_ALIASES = {
+    "simple": "simple", "간단": "simple", "간단 ux": "simple",
+    "detailed": "detailed", "상세": "detailed", "상세 ux": "detailed",
+    "not_applicable": "not_applicable", "해당 없음": "not_applicable",
+    "해당없음": "not_applicable", "none": "not_applicable",
+    "unset": "unset", "미정": "unset",
+}
+
+
+def normalize_ux_depth(seed):
+    """UX 인터뷰 깊이 정규화. 미지정은 unset(아직 안 고름).
+
+    기록값은 simple(간단 UX)|detailed(상세 UX)|not_applicable(화면
+    없는 형태). 한글 표기는 읽을 때만 인정한다. 간단을 골라도 최소
+    질문(화면 흐름·빈 화면/오류/로딩·기기 대응)은 반드시 거친다.
+    초보자 프리셋에서는 깊이를 묻지 않고 간단 UX로 접는다 — 미지정은
+    simple로 본다 (화면 없는 형태는 not_applicable을 명시한다).
+    """
+    interview = seed.get("interview") if isinstance(seed, dict) else None
+    depth = interview.get("ux_depth") if isinstance(interview, dict) else None
+    value = (_UX_DEPTH_ALIASES.get(depth.strip().lower(), "unset")
+             if isinstance(depth, str) else "unset")
+    if value == "unset" and normalize_interview_preset(seed) == "beginner":
+        return "simple"
+    return value
+
+
+_UX_DESIGN_SKILL_ALIASES = {
+    "auto": "auto", "참고": "auto", "설치돼 있으면 참고": "auto",
+    "none": "none", "내장": "none", "내장 질문": "none",
+    "사용 안 함": "none", "사용안함": "none",
+    "unset": "unset", "미정": "unset",
+}
+# 외부 UX 설계 스킬 이름은 설치된 스킬 식별자만 허용한다.
+# 경로·URL·셸 문자가 든 값은 참고 대상이 아니라 주입 경로가 될 수 있다.
+UX_DESIGN_SKILL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def _normalize_skill_ref(seed, key):
+    interview = seed.get("interview") if isinstance(seed, dict) else None
+    if not isinstance(interview, dict):
+        return {"mode": "unset", "name": ""}
+    mode = interview.get(key)
+    mode = (_UX_DESIGN_SKILL_ALIASES.get(mode.strip().lower(), "unset")
+            if isinstance(mode, str) else "unset")
+    if mode == "unset" and normalize_interview_preset(seed) == "beginner":
+        # 초보자 프리셋에서는 디자인 스킬 참고를 묻지 않고 auto로 접는다.
+        mode = "auto"
+    name = interview.get(key + "_name")
+    name = name.strip() if isinstance(name, str) else ""
+    if mode != "auto":
+        name = ""
+    return {"mode": mode, "name": name}
+
+
+def normalize_ux_design_skill(seed):
+    """UX 설계 스킬 참고 선택 정규화. {"mode", "name"} 반환.
+
+    mode: unset(아직 안 고름)|auto(선권고 — 설치된 외부 UX 설계
+    스킬이 있으면 참고하고, 없으면 내장 질문으로 폴백)|none(내장
+    질문만). name은 실제로 참고한 스킬 이름이며, auto인데 비어
+    있으면 스킬이 없어 폴백한 상태다. 스킬 자체는 동봉·복사하지
+    않으므로 이름 기록만 남긴다.
+    """
+    return _normalize_skill_ref(seed, "ux_design_skill")
+
+
+def normalize_frontend_design_skill(seed):
+    """화면 구성 스킬 참고 선택 정규화. {"mode", "name"} 반환.
+
+    인터뷰가 아니라 구현 단계 연결이다: 화면을 만들 때 설치된 외부
+    화면 구성 스킬(예: frontend-design)이 있으면 참고하고, 없으면
+    내장 규칙으로 폴백해 구현이 막히지 않는다. 동봉·복사하지 않고
+    이름 기록만 남긴다.
+    """
+    return _normalize_skill_ref(seed, "frontend_design_skill")
+
+
+def _skill_ref_problems(interview, key, label):
+    problems = []
+    if not isinstance(interview, dict):
+        return problems
+    mode = interview.get(key)
+    if mode is not None and not (
+            isinstance(mode, str)
+            and mode.strip().lower() in _UX_DESIGN_SKILL_ALIASES):
+        problems.append(
+            f"값 오류: interview.{key}={mode!r} "
+            f"(가능: auto(설치돼 있으면 {label} 참고, 없으면 폴백, "
+            "선권고)/none(참고 안 함))")
+    name = interview.get(key + "_name")
+    if name is not None and not isinstance(name, str):
+        problems.append(
+            f"타입 오류: interview.{key}_name={name!r} "
+            f"(참고한 {label} 이름 문자열)")
+    elif isinstance(name, str) and name.strip():
+        if not UX_DESIGN_SKILL_NAME_RE.match(name.strip()):
+            problems.append(
+                f"값 오류: interview.{key}_name={name!r} "
+                "(설치된 스킬 이름만 허용 — 경로·URL 금지)")
+        elif _normalize_skill_ref(
+                {"interview": interview}, key)["mode"] != "auto":
+            problems.append(
+                f"값 오류: interview.{key}_name은 "
+                f"{key}: auto일 때만 기록합니다 "
+                "(참고 안 하면 이름을 비우세요)")
+    return problems
+
+
+def ux_design_skill_problems(interview):
+    """두 디자인 스킬 참고 선택(UX 설계·화면 구성) 형식 문제 목록."""
+    return (_skill_ref_problems(interview, "ux_design_skill",
+                                "UX 설계 스킬")
+            + _skill_ref_problems(interview, "frontend_design_skill",
+                                  "화면 구성 스킬"))
+
+
+PRODUCT_KIND_ALIASES = {
+    "game": "game", "게임": "game",
+    "data-management": "data-management", "정보 관리": "data-management",
+    "정보관리": "data-management", "데이터 관리": "data-management",
+    "commerce": "commerce", "쇼핑/결제": "commerce",
+    "쇼핑·결제": "commerce", "쇼핑": "commerce", "결제": "commerce",
+    "content": "content", "콘텐츠/미디어": "content",
+    "콘텐츠·미디어": "content", "콘텐츠": "content",
+    "미디어": "content",
+    "work-tool": "work-tool", "업무 도구": "work-tool",
+    "업무도구": "work-tool",
+    "community": "community", "커뮤니티": "community",
+    "커뮤니티/소셜": "community", "소셜": "community",
+    "education": "education", "교육": "education",
+    "custom": "custom", "직접 입력": "custom", "직접입력": "custom",
+    "기타": "custom",
+    "unset": "unset", "미정": "unset",
+}
+PRODUCT_KIND_LABELS = {
+    "game": "게임", "data-management": "정보 관리",
+    "commerce": "쇼핑/결제", "content": "콘텐츠/미디어",
+    "work-tool": "업무 도구", "community": "커뮤니티/소셜",
+    "education": "교육", "custom": "직접 입력", "unset": "미정",
+}
+
+
+def normalize_product_kind(seed):
+    """제품 종류 정규화. {"kind", "detail"} 반환.
+
+    형태(웹/앱 등) 다음 단계에서 고르는 종류다: game(게임)|
+    data-management(정보 관리)|commerce(쇼핑/결제)|content(콘텐츠/
+    미디어)|work-tool(업무 도구)|community(커뮤니티/소셜)|
+    education(교육)|custom(직접 입력). detail은 종류별 세부(게임
+    장르, 관리 대상 데이터 등)이며 custom이면 직접 입력한 종류를
+    적는다. 종류에 따라 UX 인터뷰 질문과 파생 후보가 달라진다.
+    """
+    interview = seed.get("interview") if isinstance(seed, dict) else None
+    if not isinstance(interview, dict):
+        return {"kind": "unset", "detail": ""}
+    kind = interview.get("product_kind")
+    kind = (PRODUCT_KIND_ALIASES.get(kind.strip().lower(), "unset")
+            if isinstance(kind, str) else "unset")
+    detail = interview.get("product_kind_detail")
+    detail = detail.strip() if isinstance(detail, str) else ""
+    return {"kind": kind, "detail": detail}
+
+
+def product_kind_problems(interview):
+    """interview.product_kind(_detail) 형식 문제 목록."""
+    problems = []
+    if not isinstance(interview, dict):
+        return problems
+    kind = interview.get("product_kind")
+    if kind is not None and not (
+            isinstance(kind, str)
+            and kind.strip().lower() in PRODUCT_KIND_ALIASES):
+        problems.append(
+            f"값 오류: interview.product_kind={kind!r} "
+            "(가능: game(게임)/data-management(정보 관리)/"
+            "commerce(쇼핑/결제)/content(콘텐츠/미디어)/"
+            "work-tool(업무 도구)/community(커뮤니티/소셜)/"
+            "education(교육)/custom(직접 입력))")
+    detail = interview.get("product_kind_detail")
+    if detail is not None and not isinstance(detail, str):
+        problems.append(
+            f"타입 오류: interview.product_kind_detail={detail!r} "
+            "(종류별 세부 문자열)")
+    elif isinstance(detail, str) and (
+            len(detail.strip()) > 100 or "\n" in detail):
+        problems.append(
+            "값 오류: interview.product_kind_detail은 한 줄 100자 "
+            "이하로 적으세요 (종류별 세부)")
+    normalized = normalize_product_kind({"interview": interview})
+    if normalized["kind"] == "custom" and not normalized["detail"]:
+        problems.append(
+            "값 오류: interview.product_kind가 custom(직접 입력)이면 "
+            "product_kind_detail에 종류를 직접 적으세요")
+    return problems
+
+
 def normalize_interview_preset(seed):
     """초보자 프리셋 정규화. 미지정·알 수 없는 값은 none.
 
@@ -520,7 +753,6 @@ def beginner_preset_problems(seed):
     def section(name):
         value = seed.get(name) if isinstance(seed, dict) else None
         return value if isinstance(value, dict) else {}
-    interview = section("interview")
     autonomy = section("autonomy")
     permission = section("permission")
     implementation = section("implementation")
@@ -578,6 +810,22 @@ def beginner_preset_problems(seed):
     check(orch in (None, "sequential", "off"),
           "implementation.orchestration은 sequential 또는 off여야 합니다 "
           "(external 금지)")
+    # 디자인 선택 접기: 형태·종류는 기획 질문이라 유지하고, 종류 세부·
+    # UX 깊이·디자인 스킬 선택은 기본값으로 고정해 묻지 않는다.
+    check(normalize_ux_depth(seed) in ("simple", "not_applicable"),
+          "interview.ux_depth는 간단 UX(simple)로 고정합니다 "
+          "(상세 UX는 프리셋을 풀고 고르세요. 화면 없는 형태는 "
+          "not_applicable)")
+    check(normalize_ux_design_skill(seed)["mode"] == "auto",
+          "interview.ux_design_skill은 auto(설치돼 있으면 참고, "
+          "없으면 폴백)로 고정합니다")
+    check(normalize_frontend_design_skill(seed)["mode"] == "auto",
+          "interview.frontend_design_skill은 auto(설치돼 있으면 참고, "
+          "없으면 폴백)로 고정합니다")
+    kind = normalize_product_kind(seed)
+    check(kind["kind"] == "custom" or not kind["detail"],
+          "interview.product_kind_detail은 프리셋에서 묻지 않으므로 "
+          "비우세요 (직접 입력(custom) 종류명만 예외)")
     return problems
 
 
@@ -651,7 +899,8 @@ def validate_pm_section(pm, label="pm"):
             + ", ".join(legacy)
             + "는 v0.9.7에서 대시보드 세션 시작 자동실행이 제거돼 더 이상 "
               "쓰이지 않습니다. 값과 무관하게 무시하니 seed에서 지워 "
-              "정리하세요. 대시보드는 pm_report.py --html로 수동 생성합니다.")
+              "정리하세요. 로컬 서버 자동 실행은 pm.dashboard_server"
+              "(auto/off)로 정합니다.")
     nag = pm.get("nag_on_start")
     if nag is False:
         nag = "off"
@@ -659,6 +908,16 @@ def validate_pm_section(pm, label="pm"):
         errors.append(f"값 오류: {label}.nag_on_start={nag!r} "
                       f"(가능: {list(PM_NAG_ON_START)} — off=끔, "
                       "summary=한 줄 요약(선권고), detail=항목 목록까지)")
+    dashboard_server = pm.get("dashboard_server")
+    if dashboard_server is False:
+        dashboard_server = "off"
+    if dashboard_server is not None \
+            and dashboard_server not in PM_DASHBOARD_SERVER:
+        errors.append(
+            f"값 오류: {label}.dashboard_server={dashboard_server!r} "
+            f"(가능: {list(PM_DASHBOARD_SERVER)} — auto=세션 시작 시 "
+            "로컬 서버 자동 실행(기본, 브라우저는 열지 않음), "
+            "off=자동 실행 안 함)")
     warn_days = pm.get("overdue_warn_days")
     if warn_days is not None and (isinstance(warn_days, bool)
                                   or not isinstance(warn_days, int)
@@ -1079,14 +1338,6 @@ def approval_evidence_offline(evidence, project_dir="."):
     return problems, warnings
 
 
-def approval_evidence_of(seed):
-    """harness seed interview.approval_evidence (없으면 None)."""
-    interview = seed.get("interview") if isinstance(seed, dict) else None
-    if isinstance(interview, dict):
-        return interview.get("approval_evidence")
-    return None
-
-
 def validate_approval(approval, today=None):
     """spec-seed approval 기록 검증. 문제 문자열 목록 반환 (빈 목록이면 유효)."""
     problems = []
@@ -1113,7 +1364,6 @@ def validate_approval(approval, today=None):
     if evidence is not None:
         problems += validate_approval_evidence(evidence, "approval.evidence")
     return problems
-
 
 
 class SeedError(Exception):
@@ -1332,7 +1582,7 @@ def validate_seed_structure(seed):
             errors.append(f"타입 오류: targets는 목록이어야 합니다 (현재: {targets!r}, "
                           "예: targets: [claude-code, codex])")
         elif not targets:
-            errors.append("값 오류: targets가 비어 있습니다 — claude-code/codex 중 "
+            errors.append("값 오류: targets가 비어 있습니다 — claude-code/codex/opencode 중 "
                           "최소 하나를 적으세요 (both = [claude-code, codex]).")
         else:
             for item in targets:
@@ -1400,6 +1650,24 @@ def validate_seed_structure(seed):
         errors.append(
             f"값 오류: interview.preset={interview_preset!r} "
             "(가능: none/beginner(초보자 프리셋))")
+    interview_stage = interview.get("stage")
+    if interview_stage is not None and not (
+            isinstance(interview_stage, str)
+            and interview_stage.strip().lower() in _STAGE_ALIASES):
+        errors.append(
+            f"값 오류: interview.stage={interview_stage!r} "
+            "(가능: interview(인터뷰)/spec(스펙 확정)/"
+            "implementation(구현)/verification(검증)/done(완료))")
+    ux_depth = interview.get("ux_depth")
+    if ux_depth is not None and not (
+            isinstance(ux_depth, str)
+            and ux_depth.strip().lower() in _UX_DEPTH_ALIASES):
+        errors.append(
+            f"값 오류: interview.ux_depth={ux_depth!r} "
+            "(가능: simple(간단 UX, 선권고)/detailed(상세 UX)/"
+            "not_applicable(화면 없는 형태))")
+    errors += ux_design_skill_problems(interview)
+    errors += product_kind_problems(interview)
     errors += beginner_preset_problems(seed)
 
     # 승인 기록이 불완전하면 렌더를 막지 않고 상향만 무효화해

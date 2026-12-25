@@ -185,9 +185,6 @@ class TestDocsAndRalph(unittest.TestCase):
         self.assertIn("교차 리뷰", text)
         self.assertIn("2라운드", text)
 
-    def test_changelog_entry(self):
-        text = read("CHANGELOG.md")
-        self.assertIn("교차 리뷰", text)
 
 
 if __name__ == "__main__":

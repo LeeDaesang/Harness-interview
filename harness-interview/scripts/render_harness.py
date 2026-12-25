@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """harness-seed.yaml → 프로젝트 하네스 결정적 렌더.
 
-- 대상 호스트는 seed targets(claude-code/codex, both=[claude-code, codex])가
-  정한다. 없으면 구버전 seed로 보고 claude-code만 생성한다.
+- 대상 호스트는 seed targets(claude-code/codex/opencode 조합,
+  both=[claude-code, codex])가 정한다. 없으면 구버전 seed로 보고
+  claude-code만 생성한다.
   Claude Code: CLAUDE.md, .claude/settings.json·rules·agents·skills, .mcp.json.
   Codex: AGENTS.md, .codex/config.toml, .codex/hooks.json, .agents/skills.
+  OpenCode: AGENTS.md(Codex와 공유), opencode.json(permission/mcp),
+  .opencode/skills·agents·plugins/harness.js. opencode.json은 병합하지
+  않는다 — 기존 파일이 다르면 .new로 제안한다.
   공통(seed/policy/manifest/verify/pm/pr 스크립트/훅 스크립트)은 한 벌만 만든다.
   공통 훅 스크립트 위치는 .claude/hooks/다 (codex만인 프로젝트에도 이 경로에
   protect_paths.py/stop_verify.sh가 생기고 .codex/hooks.json이 이를 가리킨다).
@@ -32,13 +36,18 @@
   생성한다. auto-merge는 위험 수용+승인자 없이는 거부한다 (_gate.py).
 - 요구사항 PM(pm.mode basic/full)이면 scripts/pm_report.py를, full이면
   scripts/sync_issues.py도 생성한다. none이면 만들지 않는다.
-  HTML 대시보드(docs/pm-dashboard.html)는 세션 시작 시 자동 최신화/열기를
-  하지 않는다 (v0.9.7에서 자동실행 제거 — pm_report.py --html 수동 생성).
-  같은 대시보드를 로컬 서버로 띄우는 --serve 수동 모드(127.0.0.1 전용,
-  주소만 출력·자동 열기 없음, 종료 Ctrl+C)와 실행 탭(오피스/타임라인,
+  HTML 대시보드(docs/pm-dashboard.html)는 세션 시작 시 자동 최신화/브라우저
+  열기를 하지 않는다 (v0.9.7에서 자동 열기 제거 — pm_report.py --html
+  수동 생성). 같은 대시보드의 로컬 서버는 pm.dashboard_server(auto
+  기본/off)가 켜지면 SessionStart 훅이 --ensure-server로 자동 실행해
+  주소만 출력한다 (127.0.0.1 전용, 브라우저 자동 열기 없음, 이미 떠
+  있으면 중복 실행 없음, --server-status/--stop-server로 확인·종료).
+  수동 --serve와 에이전트 탭(오피스/타임라인,
   reports/execution-events.jsonl 원장)도 함께 생성된다. 일반 세션
-  서브에이전트 선택 연동 훅 .claude/hooks/execution_event.py도 만들지만
-  SubagentStart/SubagentStop 배선은 기본으로 하지 않는다.
+  서브에이전트 선택 연동 훅 .claude/hooks/execution_event.py는 기본
+  생성·배선하지 않는다 (템플릿은 패키지에 남아 수동 생성 가능).
+  구버전 생성본이 남아 있으면 자동 삭제하지 않고 WARN만 하며,
+  수동 배선은 병합 때 보존한다.
   구버전 seed의 pm.dashboard_on_start/dashboard_on_start_consent는 읽되
   무시하고 경고한다. 기존 프로젝트의 scripts/dashboard_on_start.py와
   SessionStart 배선 잔존은 감지해 안내한다 (스크립트는 자동 삭제하지 않고,
@@ -82,7 +91,10 @@ from _gate import (HARNESS_DIM_MIN, HARNESS_WEIGHTS, NAME_RE,
                    apply_mcp_registry, check_write_path, evaluate, load_seed,
                    implementation_confirmed, mcp_registry_of,
                    normalize_implementation, normalize_interview_mode,
-                   normalize_interview_preset,
+                   normalize_frontend_design_skill,
+                   normalize_product_kind, PRODUCT_KIND_LABELS,
+                   normalize_interview_preset, normalize_stage, normalize_ux_depth,
+                   normalize_ux_design_skill,
                    normalize_model_policy,
                    normalize_pm, normalize_pr, normalize_targets,
                    normalize_tdd, render_pm_script, tdd_confirmed,
@@ -159,9 +171,10 @@ GITIGNORE_ENTRIES = [
 
 # dashboard_on_start.py는 v0.9.7에서 제거된 자동실행의 잔존 배선을
 # 재렌더 병합 때 걷어내기 위해 마커에 남긴다 (새로 배선하지는 않는다).
+# execution_event.py는 기본 생성하지 않는 선택 연동이라 마커에 넣지
+# 않는다 — 사용자가 수동 배선한 그룹을 병합 때 걷어내면 안 된다.
 HARNESS_HOOK_MARKERS = ("protect_paths.py", "precompact_handoff.py", "stop_verify.sh",
-                        "dashboard_on_start.py", "nag_on_start.py",
-                        "execution_event.py")
+                        "dashboard_on_start.py", "nag_on_start.py")
 NETWORK_TOOLS = ("WebFetch", "WebSearch")
 # network ask/deny를 Bash 전송 명령에도 반영한다.
 # (보호 훅 템플릿에는 렌더 때 플레이스홀더로 주입) ask는 settings ask
@@ -223,6 +236,10 @@ def has_claude(seed):
 
 def has_codex(seed):
     return "codex" in targets_of(seed)
+
+
+def has_opencode(seed):
+    return "opencode" in targets_of(seed)
 
 
 def tdd_mode(seed):
@@ -345,6 +362,87 @@ def codex_policy(seed):
         "approval_policy": approval,
         "sandbox_mode": "workspace-write" if sandbox_on else "danger-full-access",
         "network_access": network_policy(seed) == "allow",
+    }
+
+
+# OpenCode 하네스 상태 파일 (edit deny + 보호 훅 상태 차단과 같은 목록)
+OPENCODE_STATE_PATHS = (
+    "opencode.json", ".opencode/plugins/harness.js",
+    ".claude/settings.json", ".claude/settings.local.json",
+    ".codex/hooks.json", ".codex/config.toml",
+    ".harness/policy.json", ".harness/manifest.yaml",
+    ".mcp.json", "verify.sh",
+)
+
+
+def opencode_policy(seed):
+    """seed 결정 → OpenCode opencode.json permission 매핑 (doctor 대조 공용).
+
+    공식 확인된 형식만 쓴다: permission 도구별 allow/ask/deny, 패턴 객체는
+    마지막 매칭 규칙 승리, mcp 로컬 서버 type/command (V1 형식이며 V2가
+    정규화해 읽는다). sandbox 격리는 OpenCode permission으로 표현할 수
+    없어 강제하지 않는다 — 보호 플러그인+permission이 방어선이고
+    한계는 AGENTS.md 호스트 절에 명시한다.
+    - autonomy ask → edit/bash ask. gated → edit allow, bash ask.
+      auto+bypass 허용일 때만 bash allow (금지이면 ask로 제한).
+    - deny_paths는 read/edit deny, 상태 파일은 edit deny,
+      deny_commands는 bash "<명령> *" deny, network는 webfetch/
+      websearch와 전송 명령 bash 규칙으로 반영한다.
+    """
+    perm = seed.get("permission", {})
+    level = seed.get("autonomy", {}).get("level")
+    bypass = seed.get("autonomy", {}).get("bypass_permissions", "forbidden")
+    edit_default = "ask" if level == "ask" else "allow"
+    bash_default = "allow" if level == "auto" and bypass != "forbidden" \
+        else "ask"
+    read_rules = {"*": "allow"}
+    edit_rules = {"*": edit_default}
+    deny_paths = [str(path) for path in perm.get("deny_paths") or []]
+    for path in deny_paths:
+        read_rules[path] = "deny"
+        edit_rules[path] = "deny"
+        # O-1: 리터럴 .env만으로는 .env.local·하위 폴더 .env가
+        # 매칭되지 않는다. OpenCode 패턴의 *는 /를 포함하므로
+        # *.env·*.env.*로 넓힌다 (플러그인 미로드 시에도 deny 유지).
+        if path.rstrip("/").rsplit("/", 1)[-1].lower() in (
+                ".env", ".envrc"):
+            stem = path.rstrip("/").rsplit("/", 1)[-1].lower()
+            for pattern in ("*" + stem, "*" + stem + ".*"):
+                read_rules[pattern] = "deny"
+                edit_rules[pattern] = "deny"
+    # 보호 훅은 deny_paths와 무관하게 .env*를 항상 막으므로
+    # permission도 같은 범위를 deny한다.
+    for stem in (".env", ".envrc"):
+        for pattern in ("*" + stem, "*" + stem + ".*"):
+            read_rules[pattern] = "deny"
+            edit_rules[pattern] = "deny"
+    for path in OPENCODE_STATE_PATHS:
+        edit_rules[path] = "deny"
+    # 예시 파일은 보호 훅과 같이 허용한다. 마지막 매칭 우선이라
+    # deny 뒤에 두되, seed가 명시로 deny한 예시는 되살리지 않는다.
+    for example in (".env.example", ".env.sample", ".env.template"):
+        if example not in deny_paths and \
+                ("*" + example) not in deny_paths:
+            read_rules["*" + example] = "allow"
+            edit_rules["*" + example] = "allow"
+    bash_rules = {"*": bash_default}
+    network = network_policy(seed)
+    if network in ("ask", "deny"):
+        for cmd in NETWORK_COMMANDS:
+            bash_rules[f"{cmd} *"] = network
+    for cmd in perm.get("deny_commands") or []:
+        bash_rules[f"{cmd} *"] = "deny"
+        bash_rules[str(cmd)] = "deny"
+    return {
+        "permission": {
+            "read": read_rules,
+            "edit": edit_rules,
+            "bash": bash_rules,
+            "webfetch": network,
+            "websearch": network,
+            "external_directory": "ask",
+        },
+        "sandbox_enforced": False,
     }
 
 
@@ -542,6 +640,7 @@ def build_policy(seed, seed_sha256, mcp_info=None):
         "seed_sha256": seed_sha256,
         "targets": targets_of(seed),
         "codex": codex_policy(seed) if has_codex(seed) else None,
+        "opencode": opencode_policy(seed) if has_opencode(seed) else None,
         "project": seed.get("project", {}).get("name"),
         "risk": risk_level(seed),
         "presets": list(preset_names(seed)),
@@ -607,6 +706,15 @@ def build_policy(seed, seed_sha256, mcp_info=None):
         "pm": normalize_pm(seed),
         "interview_mode": normalize_interview_mode(seed),
         "interview_preset": normalize_interview_preset(seed),
+        "ux_depth": normalize_ux_depth(seed),
+        "ux_design_skill": normalize_ux_design_skill(seed)["mode"],
+        "ux_design_skill_name": normalize_ux_design_skill(seed)["name"],
+        "frontend_design_skill":
+            normalize_frontend_design_skill(seed)["mode"],
+        "frontend_design_skill_name":
+            normalize_frontend_design_skill(seed)["name"],
+        "product_kind": normalize_product_kind(seed)["kind"],
+        "product_kind_detail": normalize_product_kind(seed)["detail"],
         "approval_evidence": (seed.get("interview") or {}).get(
             "approval_evidence") if isinstance(
             seed.get("interview"), dict) else None,
@@ -675,6 +783,47 @@ def render_instruction_body(seed, skill_specs):
                   "외부 전송·배포·데이터 삭제는 건별 승인 없이는 하지 않는다."]
     lines += ["", "## 가드레일"]
     lines += [f"- {g}" for g in build_guardrails(seed)]
+    ux_skill = normalize_ux_design_skill(seed)
+    fe_skill = normalize_frontend_design_skill(seed)
+    kind = normalize_product_kind(seed)
+    if normalize_ux_depth(seed) in ("simple", "detailed") or \
+            ux_skill["mode"] == "auto" or fe_skill["mode"] == "auto" or \
+            kind["kind"] != "unset":
+        lines += ["", "## 디자인 스킬 참고"]
+        if kind["kind"] != "unset":
+            lines.append(
+                "- 제품 종류: "
+                + PRODUCT_KIND_LABELS[kind["kind"]]
+                + (f" ({kind['detail']})" if kind["detail"] else "")
+                + " — UX 인터뷰 질문과 파생 후보, 화면 구성은 이 "
+                "종류의 분기(종류별 대표 질문·주의점)를 따른다.")
+        if ux_skill["mode"] == "auto":
+            lines.append(
+                "- UX 설계 스킬: UX 인터뷰·요구사항 파생 때 설치된 외부 "
+                "UX 설계 스킬"
+                + (f"({ux_skill['name']})" if ux_skill["name"]
+                   else "(예: ui-ux-pro-max)")
+                + "의 스타일·팔레트·폰트·UX 규칙을 근거로 참고한다. "
+                "스킬은 동봉·복사하지 않으며, 설치돼 있지 않으면 내장 "
+                "질문으로 폴백해 인터뷰를 막지 않는다. 실제로 참고한 "
+                "스킬 이름은 seed interview.ux_design_skill_name과 "
+                "design 기록 skill에 남긴다.")
+        elif ux_skill["mode"] == "none":
+            lines.append(
+                "- UX 설계 스킬: 참고 안 함(내장 질문만 사용).")
+        if fe_skill["mode"] == "auto":
+            lines.append(
+                "- 화면 구성 스킬: 화면을 구현할 때 설치된 외부 화면 "
+                "구성 스킬"
+                + (f"({fe_skill['name']})" if fe_skill["name"]
+                   else "(예: frontend-design)")
+                + "을 참고해 화면 방향·구성을 잡는다. 스킬은 "
+                "동봉·복사하지 않으며, 설치돼 있지 않으면 내장 규칙으로 "
+                "폴백해 구현을 막지 않는다. 실제로 참고한 스킬 이름은 "
+                "seed interview.frontend_design_skill_name에 남긴다.")
+        elif fe_skill["mode"] == "none":
+            lines.append(
+                "- 화면 구성 스킬: 참고 안 함(내장 규칙만 사용).")
     for name in preset_names(seed):
         _fname, title, bullets = PRESETS[name]["rules"]
         lines += ["", f"## 프리셋 규칙 — {title} ({name})"]
@@ -804,19 +953,32 @@ def render_instruction_body(seed, skill_specs):
                   f"`{pm['report_path']}`, 기한 임박 기준 {pm['overdue_warn_days']}일). "
                   "HTML 대시보드: `python3 scripts/pm_report.py --html` → "
                   "`docs/pm-dashboard.html` (정적 파일, 생성 시점 스냅샷·실시간 아님).",
-                  "- 대시보드는 세션 시작 시 자동으로 열리지 않는다. 필요할 때 "
-                  "`--html`로 생성해 열거나, 같은 대시보드(기존 탭+실행 탭)를 "
-                  "`python3 scripts/pm_report.py --serve`로 로컬 서버 하나에 "
-                  "띄워 주소(http://127.0.0.1:8765/)로 접속한다. 자동으로 "
-                  "열지 않으며 종료는 Ctrl+C다. REQ 행/노드를 선택하면 "
-                  "상세 패널이 열린다.",
-                  "- 실행 탭은 `reports/execution-events.jsonl` 원장을 "
+                  (f"- 대시보드 로컬 서버: dashboard_server={pm['dashboard_server']} "
+                   + ("— 세션 시작 훅이 로컬 서버(127.0.0.1)를 자동 실행해 "
+                      "접속 주소를 콘솔에 출력한다. 브라우저는 자동으로 "
+                      "열지 않는다. 이미 떠 있으면 중복 실행하지 않고, "
+                      "다른 프로젝트가 기본 포트를 쓰면 다음 포트를 쓴다. "
+                      "상태 확인 `python3 scripts/pm_report.py "
+                      "--server-status`, 종료 `python3 scripts/pm_report.py "
+                      "--stop-server`. 끄려면 seed pm.dashboard_server를 "
+                      "off로 바꾸고 재렌더한다 (이미 떠 있는 서버는 "
+                      "--stop-server로 종료). "
+                      if pm["dashboard_server"] == "auto" else
+                      "— 세션 시작 시 로컬 서버를 자동 실행하지 않는다. "
+                      "필요할 때 `python3 scripts/pm_report.py --serve`로 "
+                      "띄워 주소(http://127.0.0.1:8765/)로 접속한다. "
+                      "브라우저는 자동으로 열지 않으며 수동 서버 종료는 "
+                      "Ctrl+C다. ")
+                   + "정적 파일은 `--html`로 생성해 연다. REQ 행/노드를 "
+                     "선택하면 상세 패널이 열린다."),
+                  "- 에이전트 탭은 `reports/execution-events.jsonl` 원장을 "
                   "오피스/카드/타임라인으로 보여준다. 랄프 루프가 작업·"
                   "verify·reviewer·교차 리뷰·blocked·게이트·PR 단계를 "
                   "기록하며 프롬프트 본문·비밀·파일 내용은 기록하지 않는다. "
                   "일반 세션 서브에이전트는 `.claude/hooks/execution_event.py`를 "
-                  "SubagentStart/SubagentStop에 직접 배선한 경우에만 "
-                  "표시되는 선택 연동이다 (기본 배선 없음, 실세션 미검증).",
+                  "수동 생성해 SubagentStart/SubagentStop에 직접 배선한 "
+                  "경우에만 표시되는 선택 연동이다 (기본 생성·배선 없음, "
+                  "실세션 미검증).",
                   f"- 세션 시작 잔소리: nag_on_start={pm['nag_on_start']} "
                   "(summary=건수·가장 오래된 항목·다음 행동 한 줄, detail=항목 "
                   "목록까지, off=끔. 기한 "
@@ -848,15 +1010,16 @@ def render_claude_host_section(seed):
              "반영하고, 승인 없으면 inherit로 되돌린다.",
              "- 훅: PreToolUse 보호 훅(`.claude/hooks/protect_paths.py`), "
              "PreCompact 핸드오프, Stop verify(verify_script 켜진 경우), "
-             "SessionStart 잔소리(PM nag_on_start 켜진 경우). "
+             "SessionStart 대시보드 서버 자동 실행(PM dashboard_server=auto인 경우)과 "
+             "잔소리(PM nag_on_start 켜진 경우). "
              "서브에이전트 실행 이벤트 훅(.claude/hooks/execution_event.py)은 "
-             "생성만 하고 기본 배선하지 않는다 (선택 연동)."]
+             "기본 생성·배선하지 않는다 (수동 생성 선택 연동)."]
     if managed_enabled(seed):
         lines += ["- managed settings 배포본: `.harness/managed-settings.json` "
                   "(배포 안내는 `.harness/managed-settings.README.md`). 프로젝트 안에 있는 것만으로는 적용되지 않는다."]
-    if has_codex(seed):
-        lines.append("- Codex용 지침은 `AGENTS.md`에 같은 공통 본문으로 생성된다. "
-                     "한쪽만 직접 고치지 말고 seed를 바꿔 재렌더한다.")
+    if has_codex(seed) or has_opencode(seed):
+        lines.append("- Codex/OpenCode용 지침은 `AGENTS.md`에 같은 공통 본문으로 "
+                     "생성된다. 한쪽만 직접 고치지 말고 seed를 바꿔 재렌더한다.")
     return lines
 
 
@@ -873,10 +1036,11 @@ def render_codex_host_section(seed):
              "훅 신뢰 승인을 받아야 동작한다. 승인 전에는 보호 훅이 돌지 않는다.",
              "- 훅: PreToolUse 보호 훅(`.claude/hooks/protect_paths.py` — 공통 훅 스크립트 "
              "위치이며 Bash/apply_patch 입력을 모두 검사), Stop verify"
-             "(verify_script 켜진 경우), SessionStart 잔소리"
+             "(verify_script 켜진 경우), SessionStart 대시보드 서버 "
+             "자동 실행(PM dashboard_server=auto인 경우)과 잔소리"
              "(PM nag_on_start 켜진 경우). 서브에이전트 실행 이벤트 훅"
-             "(.claude/hooks/execution_event.py)은 생성만 하고 기본 "
-             "배선하지 않는다 (선택 연동).",
+             "(.claude/hooks/execution_event.py)은 기본 생성·배선하지 "
+             "않는다 (수동 생성 선택 연동).",
              "- 에이전트/규칙 한계: Codex용 에이전트·경로 스코프 규칙 파일 형식은 "
              "공식 확인하지 못해 생성하지 않는다. reviewer/전문가 역할은 위 "
              "'에이전트 역할' 절의 기술로 수행하며 기본은 현재 사용자가 "
@@ -892,9 +1056,21 @@ def render_codex_host_section(seed):
 
 
 def render_instruction_md(seed, skill_specs, host):
-    """host: "claude-code" → CLAUDE.md, "codex" → AGENTS.md."""
+    """host: "claude-code" → CLAUDE.md, 그 외 → AGENTS.md.
+
+    AGENTS.md는 Codex와 OpenCode가 공유한다 — targets에 있는 호스트 절을
+    모두 붙인다 (한쪽만 있으면 그 절만).
+    """
     p = seed["project"]
-    host_label = "Claude Code" if host == "claude-code" else "Codex"
+    if host == "claude-code":
+        host_label = "Claude Code"
+    else:
+        labels = []
+        if has_codex(seed):
+            labels.append("Codex")
+        if has_opencode(seed):
+            labels.append("OpenCode")
+        host_label = "/".join(labels) or "Codex"
     lines = [f"# {p['name']}", "", p.get("goal", ""), "",
              f"<!-- harness-interview {SKILL_VERSION} 생성 — {host_label} 지침. "
              "직접 수정하면 재렌더 때 .new 제안으로 돌아옵니다. 변경은 harness-seed.yaml에서 하세요. -->",
@@ -902,7 +1078,10 @@ def render_instruction_md(seed, skill_specs, host):
     if host == "claude-code":
         lines += render_claude_host_section(seed)
     else:
-        lines += render_codex_host_section(seed)
+        if has_codex(seed):
+            lines += render_codex_host_section(seed)
+        if has_opencode(seed):
+            lines += render_opencode_host_section(seed)
     lines.append("")
     return "\n".join(lines)
 
@@ -951,6 +1130,10 @@ def render_settings(seed):
     }
     pm = normalize_pm(seed)
     session_hooks = []
+    if pm["mode"] != "none" and pm["dashboard_server"] == "auto":
+        session_hooks.append({"hooks": [{"type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR:-.}/scripts/pm_report.py\" --ensure-server --project-dir \"${CLAUDE_PROJECT_DIR:-.}\"",
+            "timeout": 10}]})
     if pm["mode"] != "none" and pm["nag_on_start"] != "off":
         session_hooks.append({"hooks": [{"type": "command",
             "command": "python3 \"${CLAUDE_PROJECT_DIR:-.}/scripts/nag_on_start.py\"",
@@ -1078,6 +1261,10 @@ def render_codex_hooks(seed):
     }
     pm = normalize_pm(seed)
     session_hooks = []
+    if pm["mode"] != "none" and pm["dashboard_server"] == "auto":
+        session_hooks.append({"hooks": [{"type": "command",
+            "command": f"python3 {CODEX_HOOK_ROOT}/scripts/pm_report.py --ensure-server --project-dir {CODEX_HOOK_ROOT}",
+            "timeout": 10}]})
     if pm["mode"] != "none" and pm["nag_on_start"] != "off":
         session_hooks.append({"hooks": [{"type": "command",
             "command": f"python3 {CODEX_HOOK_ROOT}/scripts/nag_on_start.py",
@@ -1090,6 +1277,263 @@ def render_codex_hooks(seed):
                        "command": f"bash {CODEX_HOOK_ROOT}/.claude/hooks/stop_verify.sh"}],
         }]
     return json.dumps({"hooks": hooks}, ensure_ascii=False, indent=2) + "\n"
+
+
+def render_opencode_host_section(seed):
+    pm = normalize_pm(seed)
+    lines = ["", "## 호스트 설정 — OpenCode",
+             "- 지침 파일: `AGENTS.md` (이 파일). 설정: `opencode.json` "
+             "(permission allow/ask/deny, mcp). 프로젝트 스킬: "
+             "`.opencode/skills/`, 에이전트: `.opencode/agents/`, "
+             "플러그인: `.opencode/plugins/harness.js`.",
+             "- 플러그인 훅: tool 실행 전 보호 훅"
+             "(`.claude/hooks/protect_paths.py` 공통 스크립트에 위임 — "
+             "read/edit/write/bash/grep/glob 입력을 검사하고 차단 시 "
+             "도구 실행을 막는다), session.created에서 잔소리"
+             "(PM nag_on_start 켜진 경우)와 대시보드 로컬 서버 자동 실행"
+             "(PM dashboard_server=auto인 경우, 주소만 출력하고 브라우저는 "
+             "열지 않는다), session.idle에서 Stop verify"
+             "(verify_script 켜진 경우).",
+             "- 플러그인 형식 한계: OpenCode V1(named export 함수)과 "
+             "V2(default export id/setup)는 플러그인 API가 달라 한 파일에 "
+             "둘 다 넣었다. 실세션에서 어느 쪽이 로드되는지는 아직 "
+             "미검증이니, 보호 훅이 실제로 막는지(.env 읽기 시도 등) "
+             "세션에서 한 번 확인한다. 로드되지 않으면 permission 규칙만 "
+             "남는다.",
+             "- sandbox 한계: OpenCode permission에는 샌드박스 격리가 없어 "
+             "seed permission.sandbox를 강제하지 못한다. 방어선은 "
+             "permission deny 규칙과 보호 플러그인이며, 최종 방어는 "
+             "OS/컨테이너 격리나 다른 호스트의 sandbox다.",
+             "- 에이전트 모델: `.opencode/agents/` 파일에 모델을 고정하지 "
+             "않고 현재 사용자가 쓰는 모델을 상속한다. 승인된 티어 상향의 "
+             "OpenCode 모델 매핑(provider/model)은 자동 생성하지 않으므로 "
+             "필요하면 승인 범위대로 직접 지정한다.",
+             "- 경로 스코프 규칙 파일은 공식 확인하지 못해 생성하지 않는다. "
+             "가드레일은 이 AGENTS.md 공통 본문이 담당한다."]
+    if pm["mode"] == "none" or pm["dashboard_server"] != "auto":
+        lines.append("- 대시보드 서버 자동 실행은 꺼져 있다 "
+                     "(pm.mode=none이거나 dashboard_server=off). "
+                     "필요하면 `python3 scripts/pm_report.py --serve`로 "
+                     "수동 실행한다.")
+    if has_claude(seed):
+        lines.append("- Claude Code용 지침은 `CLAUDE.md`에 같은 공통 "
+                     "본문으로 생성된다. 한쪽만 직접 고치지 말고 seed를 "
+                     "바꿔 재렌더한다.")
+    return lines
+
+
+def render_opencode_config(seed, mcp_entries, warnings):
+    """OpenCode opencode.json 렌더 (permission + mcp).
+
+    V1 형식(permission 객체, mcp 이름 직접 배치)으로 쓴다 — V2도 V1
+    설정을 정규화해 읽는다고 공식 문서가 밝힌다. 기존 파일 병합은
+    하지 않는다 — 다르면 apply 단계에서 .new로 제안한다.
+    """
+    config = {
+        "$schema": "https://opencode.ai/config.json",
+        "permission": opencode_policy(seed)["permission"],
+    }
+    mcp = {}
+    for name, entry in (mcp_entries or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("command"):
+            mcp[name] = {
+                "type": "local",
+                "command": [entry["command"]] + list(entry.get("args") or []),
+                "enabled": True,
+            }
+            if entry.get("env"):
+                mcp[name]["environment"] = dict(entry["env"])
+        elif entry.get("url"):
+            mcp[name] = {"type": "remote", "url": entry["url"],
+                         "enabled": True}
+        else:
+            warnings.append(
+                f"MCP {name}: command/url이 없어 OpenCode mcp로 변환하지 "
+                "못했습니다 — opencode.json에 수동으로 추가하세요.")
+    if mcp:
+        config["mcp"] = mcp
+    return json.dumps(config, ensure_ascii=False, indent=2) + "\n"
+
+
+# OpenCode 플러그인: V1(named export 함수 → 훅 객체)과 V2(default export
+# {id, setup})를 한 파일에 둔다. 어느 쪽이 로드되는지는 실세션 미검증이며
+# AGENTS.md 호스트 절과 가이드에 한계로 명시한다. 보호 판정은 공통
+# protect_paths.py에 위임해 호스트마다 규칙이 갈라지지 않게 한다.
+OPENCODE_PLUGIN_TEMPLATE = r'''// harness-interview __SKILL_VERSION__ 생성 — OpenCode 하네스 플러그인.
+// 직접 수정하면 재렌더 때 .new 제안으로 돌아옵니다. 변경은 harness-seed.yaml에서 하세요.
+// V1(named export)과 V2(default export id/setup) 형식을 함께 둡니다.
+// 보호 판정은 .claude/hooks/protect_paths.py(공통 훅 스크립트)에 위임합니다.
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+const NAG_ON_START = __NAG_ON_START__;
+const DASHBOARD_SERVER = __DASHBOARD_SERVER__;
+const VERIFY_ENABLED = __VERIFY_ENABLED__;
+
+function runPython(root, rel, args, input) {
+  const script = join(root, rel);
+  if (!existsSync(script)) return null;
+  return spawnSync("python3", [script, ...args], {
+    cwd: root,
+    input: input ?? "",
+    encoding: "utf-8",
+    timeout: 30000,
+  });
+}
+
+function protectPayload(tool, args) {
+  const a = args && typeof args === "object" ? args : {};
+  const filePath = a.filePath ?? a.file_path ?? a.path ?? "";
+  switch (tool) {
+    case "read":
+      return { tool_name: "Read", tool_input: { file_path: filePath } };
+    case "edit":
+      return { tool_name: "Edit", tool_input: { file_path: filePath } };
+    case "write":
+      return { tool_name: "Write", tool_input: { file_path: filePath } };
+    case "bash":
+    case "shell":
+      return { tool_name: "Bash",
+               tool_input: { command: a.command ?? "" } };
+    case "grep":
+      return { tool_name: "Grep",
+               tool_input: { path: a.path ?? ".",
+                             glob: a.include ?? a.glob ?? null } };
+    case "glob":
+      return { tool_name: "Glob",
+               tool_input: { pattern: a.pattern ?? "" } };
+    default:
+      return null;
+  }
+}
+
+function guardTool(root, tool, args) {
+  const payload = protectPayload(tool, args);
+  if (!payload) return;
+  const result = runPython(root, ".claude/hooks/protect_paths.py", [],
+                           JSON.stringify(payload));
+  if (!result) {
+    // 보호 스크립트가 없으면 검사할 수 없다 — fail-closed로 막는다.
+    throw new Error("하네스 보호 훅(.claude/hooks/protect_paths.py)이 "
+      + "없어 도구 실행을 막습니다. 재렌더하세요.");
+  }
+  if (result.status !== 0) {
+    const reason = (result.stderr || result.stdout || "").trim()
+      || "보호 훅 차단";
+    throw new Error(reason);
+  }
+}
+
+function onSessionCreated(root) {
+  if (NAG_ON_START) {
+    const nag = runPython(root, "scripts/nag_on_start.py", []);
+    const text = nag && nag.stdout ? nag.stdout.trim() : "";
+    if (text) console.log(text);
+  }
+  if (DASHBOARD_SERVER) {
+    // 로컬 서버만 자동 실행해 주소를 출력한다. 브라우저는 열지 않는다.
+    const server = runPython(root, "scripts/pm_report.py",
+      ["--ensure-server", "--project-dir", root]);
+    const text = server && server.stdout ? server.stdout.trim() : "";
+    if (text) console.log(text);
+  }
+}
+
+function onSessionIdle(root) {
+  if (!VERIFY_ENABLED) return;
+  const script = join(root, ".claude/hooks/stop_verify.sh");
+  if (!existsSync(script)) return;
+  spawnSync("bash", [script], { cwd: root, encoding: "utf-8",
+                                timeout: 180000 });
+}
+
+// OpenCode V1: named export 함수가 훅 객체를 반환한다.
+export const HarnessPlugin = async ({ directory }) => {
+  const root = directory || process.cwd();
+  return {
+    "tool.execute.before": async (input, output) => {
+      guardTool(root, input.tool, output.args);
+    },
+    event: async ({ event }) => {
+      if (event.type === "session.created") onSessionCreated(root);
+      if (event.type === "session.idle") onSessionIdle(root);
+    },
+  };
+};
+
+// OpenCode V2: default export {id, setup}가 훅을 등록한다.
+export default {
+  id: "harness",
+  async setup(ctx) {
+    const root = (ctx.location && ctx.location.directory)
+      || process.cwd();
+    await ctx.tool.hook("execute.before", (event) => {
+      guardTool(root, event.tool, event.input);
+    });
+    const controller = new AbortController();
+    void (async () => {
+      for await (const event of ctx.event.subscribe(
+          { signal: controller.signal })) {
+        if (event.type === "session.created") onSessionCreated(root);
+        if (event.type === "session.idle") onSessionIdle(root);
+      }
+    })();
+    return () => controller.abort();
+  },
+};
+'''
+
+
+def render_opencode_plugin(seed):
+    pm = normalize_pm(seed)
+    return (OPENCODE_PLUGIN_TEMPLATE
+            .replace("__SKILL_VERSION__", SKILL_VERSION)
+            .replace("__NAG_ON_START__", json.dumps(
+                pm["mode"] != "none" and pm["nag_on_start"] != "off"))
+            .replace("__DASHBOARD_SERVER__", json.dumps(
+                pm["mode"] != "none" and pm["dashboard_server"] == "auto"))
+            .replace("__VERIFY_ENABLED__",
+                     json.dumps(bool(verify_enabled(seed)))))
+
+
+def render_opencode_agent(agent, seed, warnings):
+    """OpenCode .opencode/agents/<name>.md (mode: subagent).
+
+    모델은 고정하지 않는다 — 현재 사용자가 쓰는 모델 상속이 기본이고,
+    승인된 티어 상향의 provider/model 매핑은 자동 생성하지 않는다.
+    수정 금지 역할이라 edit/bash permission을 deny로 둔다.
+    """
+    role = _fm_text(agent.get("role", ""))
+    model = agent_model(agent, seed, warnings)
+    return (f"---\n"
+            f"description: Use when {role} 작업이 필요할 때. "
+            f"{role}을(를) 독립적으로 수행하고 근거와 함께 보고한다.\n"
+            f"mode: subagent\n"
+            f"permission:\n  edit: deny\n  bash: deny\n---\n\n"
+            f"# {agent['name']}\n\n역할: {role or 'TODO'}\n"
+            f"모델: {model_description(agent, seed, model)} "
+            "(OpenCode 파일에는 모델을 고정하지 않는다)\n\n"
+            "## 작업 방식\n"
+            "1. 관련 파일과 계약/문서를 먼저 읽고 근거를 인용한다.\n"
+            "2. 발견 사항은 심각도 순으로, 파일#심볼 단위로 보고한다.\n"
+            "3. 확신 없는 판단은 '미확인'으로 표시하고 확인 방법을 제시한다.\n"
+            "4. 수정은 하지 않는다. 제안만 하고 승인을 기다린다.\n")
+
+
+def render_opencode_reviewer(seed, warnings=None):
+    """reviewer 본문은 Claude용과 같은 소스를 쓰고 frontmatter만 바꾼다."""
+    body = render_reviewer(seed, warnings)
+    _front, _sep, rest = body.partition("\n---\n")
+    return ("---\n"
+            "description: Use when 구현 결과를 완료로 선언하기 전, 독립 "
+            "검증 판정이 필요할 때. verify 통과 주장, 요구사항 충족, "
+            "회귀 위험을 근거와 함께 판정한다.\n"
+            "mode: subagent\n"
+            "permission:\n  edit: deny\n  bash: ask\n---\n"
+            + rest)
 
 
 def render_managed_readme(seed):
@@ -1151,9 +1595,11 @@ def render_ci_workflow(seed, warnings=None):
 PROTECT_PATHS_TEMPLATE = r'''#!/usr/bin/env python3
 """PreToolUse: 보호 경로 접근과 위험 Bash를 차단한다 (exit 2).
 
-Claude Code와 Codex 양쪽 입력 형식을 모두 처리한다:
+Claude Code·Codex·OpenCode 입력 형식을 모두 처리한다:
 - Claude Code: tool_name Read/Edit/Write/NotebookEdit + tool_input.file_path
   (NotebookEdit은 notebook_path), 셸은 Bash + tool_input.command.
+- OpenCode: 플러그인(.opencode/plugins/harness.js)이 read/edit/write/
+  bash/grep/glob 입력을 위 Claude 형식으로 바꿔 이 스크립트에 넘긴다.
 - Codex: 파일 편집은 apply_patch로 들어오고 tool_input.command에 패치 본문이
   들어 있다. 패치 헤더(*** Add File:/Update File:/Delete File:/Move to:)에서
   대상 경로를 추출해 검사한다. 셸은 Claude Code와 같은 Bash 형식이다.
@@ -1173,8 +1619,11 @@ xargs/find -exec/busybox/setsid 등), bash -c 안쪽, 셸 here-doc/here-string
 mycurl 같은 부분 문자열, cat here-doc 본문(문서 데이터)은 오탐이라 통과한다.
 
 재귀 검색(Grep 도구, Bash grep -r/-R/--recursive, 기본 재귀인
-rg/ag/ack, git grep)은 검색 범위 안에 보호 파일이 실제로 있으면
-차단한다. glob/type/include/exclude 규칙이 보호 파일을 확실히
+rg/ag/ack, git grep)은 범위 안에 보호 파일이 실제로 있으면
+차단한다. git 히스토리 패치 출력(log -p/pickaxe, show, diff)은
+명령별 기준으로 판정한다 — diff/show는 인덱스·비교 트리에,
+log는 과거 커밋 이력에 보호 파일이 추적돼 있을 때만 차단하고,
+미추적·gitignore된 .env만 있으면 일상 명령을 막지 않는다. glob/type/include/exclude 규칙이 보호 파일을 확실히
 제외하면 허용하고, 애매하면 fail-closed로 차단한다. 래퍼가 파일을
 암묵적으로 공급하는 경우(find -exec {} / xargs stdin 목록)도 같은
 범위 판정을 적용한다 — find 시작 경로와 -name/-path 필터가 보호
@@ -1187,8 +1636,9 @@ cwd 범위로 판정한다 (목록이 안전하면 경로를 직접 지정하라
 차단한다 — 필요하면 전송 명령을 직접 형태로 실행해 승인을 받아라.
 
 하네스 상태 파일(.claude/settings.json·settings.local.json·훅,
-.codex/hooks.json·config.toml, verify.sh, .harness/policy.json·
-manifest.yaml, .mcp.json)은 직접 편집(Edit/Write/apply_patch)과
+.codex/hooks.json·config.toml, opencode.json·.opencode/plugins/harness.js,
+verify.sh, .harness/policy.json·manifest.yaml, .mcp.json)은 직접
+편집(Edit/Write/apply_patch)과
 셸 쓰기(리다이렉션·cp/mv/rm/tee/sed -i 등)를 차단한다. 읽기는
 허용한다. 변경은 seed를 고쳐 재렌더하는 선언 경로로만 한다
 (harness-seed.yaml 자체는 인터뷰 기록 경로라 편집을 막지 않는다).
@@ -1207,6 +1657,7 @@ import fnmatch
 import json
 import os
 import re
+import subprocess
 import sys
 
 for _stream in (sys.stdout, sys.stderr):
@@ -1237,7 +1688,37 @@ PLACEHOLDER_RE = re.compile("\x01([A-Za-z0-9_]+)\x02")
 
 
 def _norm_path_text(path):
-    return str(path).replace(chr(92), "/")
+    """경로 문자열 정규화: 백슬래시, //, /./, ..를 접어 비교한다.
+
+    .claude/./settings.json이나 .claude//settings.json, src/../.env
+    같은 형태가 접미사·패턴 매칭을 비껴가지 않게 한다. 선행 ~/·/·
+    드라이브 문자와 끝 슬래시는 유지하고, 상대 경로의 선행 ..는
+    접지 않는다 (상위 이동 자체가 판정 근거인 경우가 있다).
+    """
+    text = str(path).replace(chr(92), "/")
+    prefix = ""
+    if text.startswith("~/"):
+        prefix, text = "~/", text[2:]
+    elif text.startswith("/"):
+        prefix, text = "/", text.lstrip("/")
+    elif re.match(r"^[A-Za-z]:/", text):
+        prefix, text = text[:3], text[3:]
+    trailing = text.endswith("/") and len(text) > 1
+    parts = []
+    for segment in text.split("/"):
+        if segment in ("", "."):
+            continue
+        if segment == "..":
+            if parts and parts[-1] != "..":
+                parts.pop()
+            elif not prefix:
+                parts.append(segment)
+            continue
+        parts.append(segment)
+    result = prefix + "/".join(parts)
+    if trailing and parts:
+        result += "/"
+    return result
 
 
 def is_env_secret(path):
@@ -1297,6 +1778,7 @@ def path_blocked(target):
 STATE_SUFFIXES = (
     ".claude/settings.json", ".claude/settings.local.json",
     ".codex/hooks.json", ".codex/config.toml",
+    "opencode.json", ".opencode/plugins/harness.js",
     ".harness/policy.json", ".harness/manifest.yaml",
     ".mcp.json", "verify.sh",
 )
@@ -1324,8 +1806,10 @@ def state_path_blocked(target):
         if lowered == suffix or lowered.endswith("/" + suffix):
             return suffix
     for directory in STATE_DIRS:
-        if ("/" + directory) in ("/" + lowered):
-            return directory.rstrip("/")
+        core = directory.rstrip("/")
+        if lowered.rstrip("/") == core or \
+                ("/" + core + "/") in ("/" + lowered.rstrip("/") + "/"):
+            return core
     return None
 
 
@@ -2932,7 +3416,7 @@ def _analyze_command(words, seg, env, prefix_env, ctx, depth, pipe_prev,
                     sub.append(effective[j])
                     j += 1
                 if sub:
-                    hit = _find_exec_blocked(effective, sub)
+                    hit = _find_exec_blocked(effective, sub, ctx)
                     if hit:
                         return hit
                     hit = _analyze_command(sub, seg, env, extra_env, ctx,
@@ -2976,11 +3460,30 @@ def _analyze_command(words, seg, env, prefix_env, ctx, depth, pipe_prev,
     # 재귀 검색(grep -r/-R, rg 기본 재귀) 범위 안 보호 파일 차단.
     # Grep 도구와 같은 기준이다 (확실한 제외 규칙이면 허용).
     skip_words = set()
-    if head == "git" and git_sub == "grep":
-        if git_ambiguous:
-            return ("보호 경로 차단: git grep 범위를 확정할 수 "
-                    "없습니다 (전역 옵션). 경로를 직접 지정하세요.")
-        hit = _git_grep_blocked(effective[git_args_at:], git_base)
+    if head == "git" and git_sub in ("grep", "log", "show", "diff",
+                                     "stash", "archive",
+                                     "format-patch"):
+        if git_ambiguous or PLACEHOLDER_RE.search(git_base or ""):
+            # -C/--work-tree 값이 변수·치환이면 기준 경로를 확정할
+            # 수 없다 (합친 뒤 경로에 placeholder가 남는 형태 포함).
+            return ("보호 경로 차단: git " + git_sub + " 범위를 확정할 "
+                    "수 없습니다 (전역 옵션·변수 경로). 경로를 직접 "
+                    "지정하세요.")
+        if implicit_supply and git_sub == "grep":
+            # xargs 공급 목록을 알 수 없어 cwd 범위로 판정한다.
+            hit = _scope_blocked(".", None, [], [], False)
+            if hit:
+                return hit
+        if git_sub == "grep":
+            hit = _git_grep_blocked(effective[git_args_at:], git_base)
+        else:
+            # log/show/diff는 공급 목록이 있어도 이력·추적 기준으로
+            # 판정한다 (미추적 .env만 있으면 막지 않는다).
+            hit = _git_history_blocked(
+                git_sub, effective[git_args_at:], git_base,
+                supplied=implicit_supply,
+                supply_scope=getattr(ctx, "git_supply_scope", None),
+                segment_env={**env, **extra_env})
         if hit:
             return hit
         skip_words = {idx for idx, w in enumerate(effective)
@@ -3154,12 +3657,6 @@ def _protected_in_scope(root):
                 rel = os.path.relpath(full, root)
                 protected.append(rel.replace(os.sep, "/"))
     return protected, complete, has_symlink_dir
-
-
-def _search_root_has_secret(root):
-    """재귀 검색 루트 안에 보호 파일이 실제로 있는지 (상한 초과 시 True)."""
-    protected, complete, _symlink = _protected_in_scope(root)
-    return bool(protected) or not complete
 
 
 # 제외 규칙이 .env류 이름 자체를 확실히 거르는지 보는 대표 이름들.
@@ -3351,7 +3848,90 @@ def _exclusion_definite(protected, includes, excludes, exclude_dirs,
     return True
 
 
-def _scope_blocked(root, includes, excludes, exclude_dirs, follow):
+def _git_pathspec_match(pattern, rel_path):
+    """git 제외 pathspec 패턴이 rel_path를 확실히 제외하는지.
+
+    git pathspec은 cwd 기준 경로에 앵커된다: ':!.env*'는 루트
+    .env만 제외하고 services/order/.env는 제외하지 않는다 (EX-1).
+    basename 기준(_glob_might_match)으로 보면 중첩 비밀이 샌다.
+    ** 세그먼트는 1개 이상 디렉터리를 요구한다 (루트 파일은
+    ':!.env*'가 따로 필요하다). 대소문자는 구분한다. 애매하면
+    None(fail-closed).
+    """
+    if not pattern or not isinstance(pattern, str):
+        return None
+    if "\\" in pattern or "[" in pattern or "]" in pattern:
+        return None
+    pat = pattern.replace(chr(92), "/")
+    while pat.startswith("./"):
+        pat = pat[2:]
+    if pat.startswith("/") or pat.startswith("../") or pat == "..":
+        return None
+    rel = rel_path.replace(chr(92), "/").lstrip("/")
+    while rel.startswith("./"):
+        rel = rel[2:]
+    if not any(c in pat for c in "*?"):
+        base = pat.rstrip("/")
+        return rel == base or rel.startswith(base + "/")
+    pat_segs = [seg for seg in pat.split("/") if seg not in ("", ".")]
+    segs = [seg for seg in rel.split("/") if seg not in ("", ".")]
+    if not pat_segs:
+        return None
+
+    def match(pat_rest, path_rest):
+        if not pat_rest:
+            return not path_rest
+        head = pat_rest[0]
+        if head == "**":
+            if len(pat_rest) == 1:
+                return bool(path_rest)
+            # **는 1개 이상 세그먼트 (루트 파일 제외로 보지 않는다)
+            return any(match(pat_rest[1:], path_rest[i:])
+                       for i in range(1, len(path_rest) + 1))
+        if "**" in head:
+            return None
+        if not path_rest:
+            return False
+        if not fnmatch.fnmatchcase(path_rest[0], head):
+            return False
+        if len(pat_rest) == 1:
+            # 마지막 세그먼트가 디렉터리에 맞으면 그 아래도 제외된다
+            return True
+        return match(pat_rest[1:], path_rest[1:])
+
+    return match(pat_segs, segs)
+
+
+def _git_exclusion_definite(protected, excludes, prefix="",
+                            name_prefix=""):
+    """git 제외 pathspec이 보호 파일 전부를 확실히 제외하는지.
+
+    protected는 저장소 루트 기준 이름, 패턴은 cwd(prefix) 기준이다.
+    name_prefix가 있으면 protected 이름 앞에 붙여 같은 좌표로 본다
+    (git grep 스캔 루트 기준 이름을 명령 cwd 기준으로 바꿀 때).
+    name_prefix=None이면 좌표를 확정할 수 없어 제외로 보지 않는다.
+    """
+    if not excludes or name_prefix is None:
+        return False
+    prefix = (prefix or "").replace(chr(92), "/")
+    if prefix and not prefix.endswith("/"):
+        prefix += "/"
+    for name in protected:
+        full = (name_prefix + name) if name_prefix else name
+        if prefix:
+            if not full.startswith(prefix):
+                return False  # cwd 밖 파일은 상대 패턴이 제외 못 한다
+            rel = full[len(prefix):]
+        else:
+            rel = full
+        results = [_git_pathspec_match(pat, rel) for pat in excludes]
+        if not any(r is True for r in results):
+            return False
+    return True
+
+
+def _scope_blocked(root, includes, excludes, exclude_dirs, follow,
+                   git_excludes=None, git_name_prefix=""):
     """재귀 검색 범위 root가 보호 파일을 읽을 수 있으면 차단 사유."""
     protected, complete, has_symlink_dir = _protected_in_scope(root)
     if not protected and complete and not (follow and has_symlink_dir):
@@ -3359,8 +3939,20 @@ def _scope_blocked(root, includes, excludes, exclude_dirs, follow):
     # symlink 디렉터리를 따라가는 검색은 스캔 밖 파일까지 읽을 수
     # 있어 완전 스캔으로 보지 않는다.
     definite_complete = complete and not (follow and has_symlink_dir)
-    if _exclusion_definite(protected, includes, excludes, exclude_dirs,
-                           definite_complete):
+    if git_excludes is not None:
+        # git pathspec 제외는 basename이 아니라 경로 기준이다 (EX-1).
+        # 스캔이 불완전하면 상한 너머를 놓칠 수 있어 대표 이름까지
+        # 제외될 때만 확정으로 본다.
+        if includes and _exclusion_definite(
+                protected, includes, [], [], definite_complete):
+            return None
+        targets = protected if definite_complete else \
+            list(dict.fromkeys(list(protected) + list(_ENV_PROBES)))
+        if _git_exclusion_definite(targets, git_excludes, "",
+                                   git_name_prefix):
+            return None
+    elif _exclusion_definite(protected, includes, excludes, exclude_dirs,
+                             definite_complete):
         return None
     return ("보호 경로 차단: 재귀 검색 범위(" + str(root)
             + ") 안에 보호 파일이 있습니다. 검색 경로를 좁히거나 "
@@ -3631,19 +4223,27 @@ def _search_blocked(head, args):
     return None
 
 
-def _find_exec_blocked(effective, sub):
+def _find_exec_blocked(effective, sub, ctx=None):
     """find -exec {} 암묵 피연산자가 보호 파일을 읽으면 차단 사유.
 
     시작 경로(기본 .)와 -name/-iname/-path/-ipath 필터로 범위를
     정한다. -o가 있으면 필터가 OR로 묶여 확실한 제외로 보지 않는다.
     이름만 다루는 명령(echo/ls/stat 등)은 허용한다.
     """
+    if ctx is not None:
+        ctx.git_supply_scope = None
     if not any("{}" in token for token in sub):
         return None
+    git_sub = None
     sub_head = os.path.basename(sub[0]).lower()
     if sub_head.endswith(".exe"):
         sub_head = sub_head[:-4]
-    if sub_head not in _READER_HEADS:
+    if sub_head == "git":
+        git_sub, _at, _base, _amb = _git_subcommand(sub)
+        if git_sub not in ("grep", "log", "show", "diff", "stash",
+                           "archive", "format-patch"):
+            return None
+    elif sub_head not in _READER_HEADS:
         return None
     roots = []
     includes = []
@@ -3686,6 +4286,14 @@ def _find_exec_blocked(effective, sub):
     if not roots:
         roots = ["."]
     use_includes = includes if includes and not has_or else None
+    if git_sub in ("log", "show", "diff", "stash", "archive",
+                   "format-patch"):
+        # 패치 명령은 파일시스템 범위가 아니라 추적·이력 기준으로
+        # 판정하므로, find 범위를 공급 범위로 넘기고 여기서 막지
+        # 않는다 (미추적 .env만 있으면 허용, 이력에 있으면 차단).
+        if ctx is not None:
+            ctx.git_supply_scope = (roots, use_includes, excludes)
+        return None
     for root in roots:
         if PLACEHOLDER_RE.search(root):
             return ("보호 경로 차단: find 검색 범위를 확정할 수 "
@@ -3698,6 +4306,570 @@ def _find_exec_blocked(effective, sub):
                 return hit
         elif path_blocked(root) or path_blocked(expanded):
             return "보호 경로 셸 접근 차단: " + root
+    return None
+
+
+def _git_run(base, argv, git_env=None):
+    """읽기 전용 git plumbing 실행. (rc, 줄 목록, stderr).
+
+    rc=-1이면 실행 자체 실패(바이너리 없음·타임아웃·출력 상한 초과).
+    패치 본문은 읽지 않고 파일 이름 목록만 가져온다.
+    """
+    env = dict(os.environ)
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["LC_ALL"] = "C"
+    for key, value in (git_env or {}).items():
+        env[key] = value
+    cmd = ["git", "--no-pager", "-C", base or ".",
+           "-c", "core.fsmonitor=false", "-c", "core.quotepath=false",
+           "-c", "core.pager=cat"] + list(argv)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace",
+                              timeout=5, env=env,
+                              stdin=subprocess.DEVNULL)
+    except Exception:
+        return -1, [], ""
+    lines = proc.stdout.splitlines()
+    if len(lines) > 300000:
+        return -1, [], "output too large"
+    return proc.returncode, lines, proc.stderr or ""
+
+
+def _git_history_blocked(sub, args, base=".", supplied=False,
+                         supply_scope=None, segment_env=None):
+    """git log/show/diff/stash/archive/format-patch가 보호 파일을
+    읽으면 차단 사유.
+
+    명령별 기준(UX-1): 미추적·gitignore된 .env만 있는 프로젝트의
+    일상 명령은 막지 않는다.
+    - diff: 인덱스·비교 rev 트리에 보호 파일이 추적돼 있을 때만
+    - show: 해당 rev와 부모 트리에 있을 때만
+    - log -p/pickaxe: 과거 커밋 이력에 보호 파일이 있을 때만
+      (현재 추적 목록만으로는 삭제된 .env가 이력에 남는 경우를
+      놓치므로 이력 파일 이름 목록으로 판정한다)
+    --stat 계열은 명시 패치와 병행 출력되므로 --stat -p도 패치로
+    판정한다. --name-only/--name-status/--check는 패치를 억제하므로
+    -p와 함께 써도 허용한다. 안전한 pathspec으로 좁힌 형태도
+    허용한다. rev:경로 형태는 경로 자체로 판정한다.
+    패치 유발 옵션은 명령별로 다르다(r4 R-1 실측). --binary는
+    log/show/diff/stash 모두에서 stat·앞선 --no-patch를 덮는 명시
+    패치다. --cc/-c/--remerge-diff는 log 단독에서만 패치를 켜고
+    stat·name-only·check·--no-patch에 억제된다. stash show는
+    기본 diffstat이지만 안전 목록(stat 계열·name-only·check·
+    --no-patch·--quiet·include-untracked) 밖 옵션이 붙으면 암묵
+    패치가 켜지므로, 열거 대신 안전 목록 방식으로 판정한다.
+    --quiet는 diff/stash에서만 패치를 억제한다.
+    git 저장소가 아니면 명령 자체가 오류로 끝나므로 허용하고,
+    저장소인데 판정에 실패하면 fail-closed로 차단한다.
+    """
+    patch = sub in ("show", "diff", "archive", "format-patch")
+    explicit_patch = False
+    weak_patch = False  # --cc/-c/--remerge-diff: log 단독 유발
+    stash_trigger = False  # stash show 안전 목록 밖 옵션
+    no_patch = False
+    quiet = False
+    parallel_metadata = False
+    patch_suppressed = False
+    pickaxe = False
+    cached = False
+    no_index = False
+    all_refs = False
+    include_untracked = False
+    list_only = False
+    remote = False
+    operands = []
+    excludes = []
+    end_opts = False
+    i = 0
+    with_arg = {"-n", "--max-count", "--skip", "--since", "--until",
+                "--author", "--committer", "--grep", "--format",
+                "--pretty", "-U", "--unified", "--stat-width",
+                "--stat-name-width", "--stat-graph-width", "-S", "-G",
+                "--pickaxe-regex", "-O", "--output", "--diff-filter",
+                "-M", "-C", "-l", "--find-renames", "--find-copies",
+                "--src-prefix", "--dst-prefix", "--line-prefix",
+                "--notes", "--decorate-refs", "--exclude", "-o",
+                "--open-files-in-pager", "--glob", "--exclude-glob",
+                # archive/format-patch 값 옵션 (피연산자로 오인하면
+                # roots로 좁혀져 누출 판정을 피할 수 있다)
+                "--prefix", "--remote", "--exec", "--add-file",
+                "--add-virtual-file", "--output-directory",
+                "--subject-prefix", "--reroll-count", "--to", "--cc",
+                "--from", "--signature", "--suffix", "--in-reply-to",
+                "--base", "--range-diff", "--creation-factor",
+                "--interdiff", "--encoding", "--filename-max-length"}
+    while i < len(args):
+        token = args[i]
+        i += 1
+        if end_opts or token == "-" or not token.startswith("-"):
+            operands.append(token)
+            continue
+        if token == "--":
+            end_opts = True
+            continue
+        name, eq, _value = token.partition("=")
+        if name in ("--help",):
+            return None
+        if name == "--cc" and sub != "format-patch":
+            # format-patch의 --cc는 메일 수신자 값 옵션이지만,
+            # log/show/diff/stash에서는 combined diff 유발 옵션이다.
+            weak_patch = True
+            stash_trigger = True
+            continue
+        if name in with_arg:
+            if name == "--remote":
+                remote = True
+            if name in ("-S", "-G"):
+                pickaxe = True
+            if name in ("-U", "--unified"):
+                patch = True
+                explicit_patch = True
+            if name in ("--glob",):
+                all_refs = True
+            if sub == "stash" and name not in (
+                    "--stat-width", "--stat-name-width",
+                    "--stat-graph-width", "-S", "-G", "-U",
+                    "--unified"):
+                # --output 포함: stash show는 안전 목록 밖 옵션이
+                # 붙으면 패치를 낸다(파일로 써도 누출이다).
+                stash_trigger = True
+            if not eq:
+                i += 1  # 값 토큰 건너뛰기
+            continue
+        if token.startswith("--"):
+            if name in ("--patch", "--unified", "--patch-with-stat",
+                        "--patch-with-raw", "--binary"):
+                patch = True
+                explicit_patch = True
+            elif name == "--remerge-diff":
+                weak_patch = True
+                stash_trigger = True
+            elif name == "--list":
+                list_only = True
+            elif name in ("--include-untracked", "--only-untracked"):
+                include_untracked = True
+            elif name in ("--cached", "--staged"):
+                cached = True
+                stash_trigger = True
+            elif name == "--no-index":
+                no_index = True
+                stash_trigger = True
+            elif name in ("--all", "--branches", "--tags", "--remotes"):
+                all_refs = True
+                stash_trigger = True
+            elif name in ("--no-patch", "--stat", "--shortstat",
+                          "--name-only", "--name-status", "--summary",
+                          "--raw", "--numstat", "--check", "--quiet",
+                          "--exit-code", "--oneline", "--graph",
+                          "--decorate", "--source", "--full-history"):
+                if name in ("--stat", "--shortstat", "--summary",
+                            "--raw", "--numstat"):
+                    parallel_metadata = True
+                if name in ("--name-only", "--name-status",
+                            "--check"):
+                    patch_suppressed = True
+                if name == "--quiet":
+                    quiet = True
+                if name == "--no-patch":
+                    patch = False
+                    explicit_patch = False
+                    no_patch = True
+                if name in ("--exit-code", "--oneline", "--graph",
+                            "--decorate", "--source",
+                            "--full-history"):
+                    stash_trigger = True
+            elif sub == "stash" and name != "--stat-count":
+                # 안전 목록 밖 옵션은 암묵 패치를 켠다. 모르는
+                # 옵션도 fail-closed로 같은 취급을 한다.
+                stash_trigger = True
+            continue
+        # 짧은 옵션 클러스터: p/u는 패치, S/G는 pickaxe
+        cluster = token[1:]
+        j = 0
+        while j < len(cluster):
+            ch = cluster[j]
+            if ch == "p":
+                patch = True
+                explicit_patch = True
+            elif ch == "s" and sub == "diff":
+                patch_suppressed = True  # diff -s는 --quiet
+            elif ch == "s" and sub in ("log", "show", "stash"):
+                patch = False  # -s는 --no-patch, 뒤의 -p가 이긴다
+                explicit_patch = False
+                no_patch = True
+            elif ch == "u" and sub == "stash":
+                include_untracked = True  # stash의 -u는 패치가 아니다
+            elif ch == "u":
+                patch = True
+                explicit_patch = True
+            elif ch == "c":
+                weak_patch = True
+                stash_trigger = True
+            elif ch in "SG":
+                pickaxe = True
+                break  # 나머지는 값
+            elif ch == "U":
+                patch = True
+                explicit_patch = True
+                break  # 나머지는 값
+            elif ch in "nOMClvo":
+                stash_trigger = True
+                break  # 나머지는 값
+            elif sub == "stash":
+                # -W/-w/-b/-m/-a 등 안전 목록 밖 짧은 옵션
+                stash_trigger = True
+            j += 1
+    if sub == "archive" and list_only:
+        return None  # 형식 목록만 출력한다
+    if sub == "stash":
+        # stash show 기본은 diffstat이지만 안전 목록 밖 옵션이
+        # 붙으면 암묵 패치가 켜진다. 명시 패치(-p/--binary 등)는
+        # stat·앞선 --no-patch를 덮고, 약한 유발 옵션은 stat·
+        # --no-patch에 억제된다. name-only 계열·--check·--quiet는
+        # 명시 패치도 억제한다.
+        if not operands or operands[0] != "show":
+            return None
+        operands = operands[1:]
+        if (patch_suppressed or quiet) and not pickaxe:
+            return None
+        if explicit_patch or pickaxe:
+            patch = True
+        elif (weak_patch or stash_trigger) \
+                and not parallel_metadata and not no_patch:
+            patch = True
+        else:
+            return None
+    elif sub in ("log", "show", "diff") and not pickaxe:
+        if patch_suppressed or (quiet and sub == "diff"):
+            patch = False
+        elif parallel_metadata and not explicit_patch:
+            patch = False
+        elif weak_patch and not no_patch and not explicit_patch:
+            patch = True
+    if not patch and not pickaxe:
+        return None
+
+    def blocked_message(example_path="src"):
+        if sub == "stash":
+            # stash show는 pathspec을 받지 않으므로 부모와의 diff로
+            # 경로를 좁히는 형태를 안내한다.
+            example = ("git diff 'stash@{0}^' 'stash@{0}' -- " +
+                       example_path)
+            return ("보호 경로 차단: git stash 패치에 보호 파일이 "
+                    "포함될 수 있습니다. 경로를 좁혀 실행하세요 "
+                    "(git diff 'stash@{0}^' 'stash@{0}' -- <경로>, "
+                    "예: " + example + ").")
+        if sub == "archive":
+            template = "git archive HEAD -- <경로>"
+            example = "git archive HEAD -- " + example_path
+        elif sub == "format-patch":
+            template = "git format-patch -1 -- <경로>"
+            example = "git format-patch -1 -- " + example_path
+        else:
+            template = "git " + sub + " -- <경로>"
+            example = "git " + sub + " -- " + example_path
+        return ("보호 경로 차단: git " + sub + " 패치에 보호 파일이 "
+                "포함될 수 있습니다. 경로를 좁혀 실행하세요 "
+                "(" + template + ", 예: " + example + ", 또는 "
+                "':!.env*' ':!**/.env*' 제외 pathspec).")
+
+    # GIT_DIR 등 환경 변수가 기준 저장소를 바꾸면 그 값으로 판정한다.
+    # 값을 확정할 수 없으면 fail-closed.
+    git_env = {}
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+                "GIT_OBJECT_DIRECTORY",
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"):
+        value = (segment_env or {}).get(key)
+        if value is None:
+            continue
+        if PLACEHOLDER_RE.search(str(value)):
+            return blocked_message()
+        git_env[key] = str(value)
+
+    if remote:
+        # 원격 archive 내용은 로컬에서 확정할 수 없다
+        return blocked_message()
+
+    roots = []
+    revs = []
+    rev_paths = []
+    archive_tree = None
+    for spec in operands:
+        if spec.startswith(":(exclude)") or spec.startswith(":!") \
+                or spec.startswith(":^"):
+            pat = spec.split(")", 1)[-1] if spec.startswith(":(") \
+                else spec[2:]
+            excludes.append(pat)
+        elif "{}" in spec:
+            supplied = True
+        elif sub == "archive" and archive_tree is None:
+            archive_tree = spec  # 첫 피연산자는 tree-ish다
+        elif ":" in spec and not os.path.exists(
+                os.path.join(base, spec)) and \
+                not re.match(r"^[A-Za-z]:[\\/]", spec):
+            # rev:경로 — 경로 부분만 판정한다 (HEAD:.env는 차단,
+            # HEAD:src/app.py는 허용). 경로가 비면 트리 전체다.
+            rev_part, rev_path = spec.split(":", 1)
+            if rev_path:
+                rev_paths.append(rev_path)
+            else:
+                revs.append(rev_part or "HEAD")
+        else:
+            revs.append(spec)  # rev/pathspec 분류는 저장소 확인 뒤
+    for rev_path in rev_paths:
+        if path_blocked(rev_path):
+            return "보호 경로 셸 접근 차단: " + rev_path
+    if rev_paths and not revs and not supplied:
+        return None
+
+    if no_index:
+        # 저장소 밖 파일 비교는 파일시스템 범위로 판정한다.
+        for root in revs or ["."]:
+            if PLACEHOLDER_RE.search(root):
+                return blocked_message()
+            expanded = os.path.expanduser(
+                root if os.path.isabs(root)
+                else os.path.join(base, root))
+            if os.path.isdir(expanded):
+                rel_root = os.path.normpath(root).replace(chr(92), "/")
+                if rel_root == ".":
+                    name_prefix = ""
+                elif rel_root.startswith("../") or os.path.isabs(root):
+                    name_prefix = None
+                else:
+                    name_prefix = rel_root + "/"
+                hit = _scope_blocked(expanded, None, [], [], False,
+                                     git_excludes=excludes,
+                                     git_name_prefix=name_prefix)
+                if hit:
+                    return blocked_message()
+            elif path_blocked(root) or path_blocked(expanded):
+                return "보호 경로 셸 접근 차단: " + root
+        return None
+
+    base_expanded = os.path.expanduser(base or ".")
+    if not os.path.isdir(base_expanded) and not git_env:
+        return None  # git -C 대상이 없으면 명령 자체가 오류로 끝난다
+    rc, _lines, err = _git_run(base, ["rev-parse", "--git-dir"],
+                               git_env)
+    if rc != 0:
+        if "not a git repository" in err:
+            return None  # 명령 자체가 오류로 끝나 내용을 읽지 않는다
+        return blocked_message()
+    _rc, prefix_lines, _err = _git_run(
+        base, ["rev-parse", "--show-prefix"], git_env)
+    prefix = prefix_lines[0] if prefix_lines else ""
+    _rc, top_lines, _err = _git_run(
+        base, ["rev-parse", "--show-toplevel"], git_env)
+    toplevel = top_lines[0] if top_lines else ""
+
+    def is_rev(spec):
+        if ".." in spec:
+            return True
+        rc2, _l, _e = _git_run(
+            base, ["rev-parse", "--verify", "--quiet",
+                   spec + "^{commit}"], git_env)
+        return rc2 == 0
+
+    if archive_tree is not None and PLACEHOLDER_RE.search(archive_tree):
+        return blocked_message()
+    classified_revs = []
+    for spec in revs:
+        if PLACEHOLDER_RE.search(spec):
+            return blocked_message()
+        if any(c in spec for c in "*?[") or spec.startswith(":("):
+            roots.append(spec)
+        elif os.path.exists(os.path.expanduser(spec)
+                            if os.path.isabs(spec)
+                            else os.path.join(base, spec)):
+            # 파일·디렉터리로 존재하면 pathspec으로 본다. 같은 이름의
+            # rev와 겹치면 git도 pathspec을 우선하는 경우가 많다.
+            roots.append(spec)
+        elif is_rev(spec):
+            classified_revs.append(spec)
+        else:
+            roots.append(spec)  # 삭제된 파일 등 pathspec
+    revs = classified_revs
+
+    candidates = []
+    failed = False
+
+    # ls-files/ls-tree는 cwd 아래만, 상대 이름으로 낸다. 저장소
+    # 루트에서 실행해 전체 추적 파일을 루트 기준 이름으로 본다.
+    candidate_base = toplevel or base
+
+    def add_names(argv, tolerate=False):
+        nonlocal failed
+        rc2, lines, _e = _git_run(candidate_base, argv, git_env)
+        if rc2 != 0:
+            if not tolerate:
+                failed = True
+            return []
+        names = [line.strip() for line in lines if line.strip()]
+        candidates.extend(names)
+        return names
+
+    def add_tree(rev, tolerate=False):
+        return add_names(
+            ["ls-tree", "-r", "--name-only", rev], tolerate=tolerate)
+
+    def add_history(rev_args):
+        argv = ["log", "--pretty=format:", "--name-only"] + rev_args
+        if roots or excludes:
+            argv += ["--"] + roots + [":!" + pat for pat in excludes]
+        rc2, lines, _e = _git_run(base, argv, git_env)
+        if rc2 != 0:
+            # 커밋이 아직 없으면 원래 명령도 오류로 끝난다.
+            rc3, _l, _e3 = _git_run(
+                base, ["rev-parse", "--verify", "--quiet", "HEAD"],
+                git_env)
+            if rc3 != 0 and not rev_args:
+                return
+            nonlocal_failed[0] = True
+            return
+        candidates.extend(
+            line.strip() for line in lines if line.strip())
+
+    nonlocal_failed = [False]
+    if supplied:
+        # 공급 목록을 알 수 없으므로 이력 전체를 후보로 본다.
+        # find 범위(supply_scope)가 있으면 아래에서 좁힌다.
+        add_history(["--all"])
+    elif sub in ("log", "format-patch"):
+        if all_refs:
+            add_history(["--all"])
+        elif revs:
+            add_history(revs)
+        else:
+            add_history([])
+    elif sub == "stash":
+        rev = revs[0] if revs else "stash@{0}"
+        if not revs:
+            rc2, _l, _e = _git_run(
+                base, ["rev-parse", "--verify", "--quiet",
+                       rev + "^{commit}"], git_env)
+            if rc2 != 0:
+                return None  # stash가 없으면 명령 자체가 오류로 끝난다
+        add_tree(rev)
+        add_tree(rev + "^", tolerate=True)
+        add_tree(rev + "^2", tolerate=True)
+        if include_untracked:
+            add_tree(rev + "^3", tolerate=True)
+    elif sub == "archive":
+        tree = archive_tree or (revs[0] if revs else "HEAD")
+        add_tree(tree, tolerate=(archive_tree is None and not revs))
+    elif sub == "show":
+        if revs and any(".." in rev for rev in revs):
+            add_history(revs)
+        else:
+            for rev in revs or ["HEAD"]:
+                names = add_tree(rev, tolerate=(rev == "HEAD"))
+                if names or rev != "HEAD":
+                    add_tree(rev + "^", tolerate=True)
+    else:  # diff
+        range_revs = [rev for rev in revs if ".." in rev]
+        plain_revs = [rev for rev in revs if ".." not in rev]
+        if range_revs:
+            for rev in range_revs:
+                sep = "..." if "..." in rev else ".."
+                left, _s, right = rev.partition(sep)
+                if left:
+                    add_tree(left)
+                if right:
+                    add_tree(right)
+                if sep == "..." and left and right:
+                    rc2, lines, _e = _git_run(
+                        base, ["merge-base", left, right], git_env)
+                    if rc2 == 0 and lines:
+                        add_tree(lines[0].strip(), tolerate=True)
+        elif cached:
+            add_names(["ls-files", "--cached"])
+            add_tree(plain_revs[0] if plain_revs else "HEAD",
+                     tolerate=not plain_revs)
+        elif plain_revs:
+            for rev in plain_revs:
+                add_tree(rev)
+            if len(plain_revs) == 1:
+                add_names(["ls-files", "--cached"])
+        else:
+            add_names(["ls-files", "--cached"])
+    if failed or nonlocal_failed[0]:
+        return blocked_message()
+
+    protected = []
+    for name in dict.fromkeys(candidates):
+        if _path_blocked_text(name):
+            protected.append(name)
+    if not protected:
+        return None
+
+    def root_rel(root):
+        if os.path.isabs(root):
+            if toplevel and root.startswith(toplevel.rstrip("/") + "/"):
+                return root[len(toplevel.rstrip("/")) + 1:]
+            return None
+        joined = os.path.normpath(os.path.join(prefix, root)) \
+            if prefix else os.path.normpath(root)
+        return "" if joined == "." else joined.replace(chr(92), "/")
+
+    if roots:
+        narrowed = []
+        for name in protected:
+            for root in roots:
+                rel = root_rel(root)
+                if rel is None:
+                    continue
+                if rel == "" or name == rel or \
+                        name.startswith(rel.rstrip("/") + "/"):
+                    narrowed.append(name)
+                    break
+                if any(c in rel for c in "*?[") and \
+                        _glob_might_match(rel, name) is not False:
+                    narrowed.append(name)
+                    break
+        protected = narrowed
+        if not protected:
+            return None
+    if supply_scope:
+        scope_roots, scope_includes, scope_excludes = supply_scope
+        scoped = []
+        for name in protected:
+            for root in scope_roots:
+                rel = root_rel(root)
+                if rel is None:
+                    continue
+                if rel == "" or name == rel or \
+                        name.startswith(rel.rstrip("/") + "/"):
+                    scoped.append(name)
+                    break
+        protected = scoped
+        if not protected:
+            return None
+        if _exclusion_definite(protected, scope_includes,
+                               scope_excludes, [], True):
+            return None
+    if excludes and _git_exclusion_definite(protected, excludes,
+                                            prefix):
+        return None
+    return blocked_message()
+
+
+def _git_name_prefix(root, base):
+    """스캔 루트 기준 이름을 git 명령 cwd 기준 이름으로 바꾸는 접두.
+
+    좌표를 확정할 수 없으면 None (제외 확정으로 보지 않는다).
+    """
+    root_norm = os.path.normpath(root).replace(chr(92), "/")
+    base_norm = os.path.normpath(base or ".").replace(chr(92), "/")
+    if root_norm == base_norm:
+        return ""
+    if base_norm == ".":
+        if root_norm.startswith("../") or os.path.isabs(root):
+            return None
+        return root_norm + "/"
+    if root_norm.startswith(base_norm + "/"):
+        return root_norm[len(base_norm) + 1:] + "/"
     return None
 
 
@@ -3769,6 +4941,8 @@ def _git_grep_blocked(args, base="."):
     pathspecs = operands if pattern_given else operands[1:]
     roots = []
     excludes = []
+    rev_seen = False
+    supplied = False
     for spec in pathspecs:
         if spec.startswith(":(exclude)") or spec.startswith(":!") \
                 or spec.startswith(":^"):
@@ -3779,9 +4953,23 @@ def _git_grep_blocked(args, base="."):
             roots.append(spec.split(")", 1)[1])
         elif spec.startswith(":"):
             ambiguous = True
-        else:
+        elif "{}" in spec:
+            supplied = True
+            continue  # find -exec 공급분은 find 범위로 이미 판정했다
+        elif spec == "--" or os.path.exists(
+                os.path.expanduser(spec) if os.path.isabs(spec)
+                else os.path.join(base, spec)) or \
+                any(c in spec for c in "*?["):
             roots.append(spec)
-    if not roots:
+        else:
+            # 실재 경로가 아닌 피연산자는 rev(HEAD·브랜치 등)로 본다.
+            # rev 트리 안 보호 파일은 현재 작업 트리 스캔으로 확정할
+            # 수 없어 fail-closed다. 경로를 직접 지정하면 허용된다.
+            rev_seen = True
+    if rev_seen:
+        return ("보호 경로 차단: git grep rev 인자 범위를 확정할 수 "
+                "없습니다. 검색 경로(pathspec)를 직접 지정하세요.")
+    if not roots and not supplied:
         roots = ["."]
     if ambiguous and "." not in roots:
         roots.append(".")
@@ -3798,15 +4986,20 @@ def _git_grep_blocked(args, base="."):
                     break
                 prefix.append(segment)
             scope_root = "/".join(prefix) or "."
-            hit = _scope_blocked(os.path.expanduser(scope_root),
-                                 [root.rsplit("/", 1)[-1]],
-                                 excludes, [], False)
+            hit = _scope_blocked(
+                os.path.expanduser(scope_root),
+                [root.rsplit("/", 1)[-1]], [], [], False,
+                git_excludes=excludes,
+                git_name_prefix=_git_name_prefix(scope_root, base))
             if hit:
                 return hit
             continue
         expanded = os.path.expanduser(root)
         if os.path.isdir(expanded):
-            hit = _scope_blocked(expanded, None, excludes, [], False)
+            hit = _scope_blocked(
+                expanded, None, [], [], False,
+                git_excludes=excludes,
+                git_name_prefix=_git_name_prefix(root, base))
             if hit:
                 return hit
         elif path_blocked(root) or path_blocked(expanded):
@@ -4454,7 +5647,7 @@ def _test_outcomes(args):
 # 가리는 fallback/후속 명령(다른 검사·미지의 명령·trap·부정)은
 # 구조적으로 공허하다고 본다. 같은 검사의 재시도(pytest || pytest
 # --lf)와 명시적 실패(pytest || exit 1), 실패할 수 있는 알려진
-# 명령(pytest || cd /nonexistent)은 가림으로 보지 않는다.
+# 명령은 가림으로 보지 않는다. 단 cd뿐인 fallback은 예외다.
 _INFO_HEADS = {"ls", "dir", "whoami", "hostname", "date", "uname",
                "id", "groups", "basename", "dirname", "seq", "cat",
                "head", "tail", "wc", "stat", "file", "env", "printenv",
@@ -4490,11 +5683,11 @@ class _ShellNode:
     """
 
     __slots__ = ("outcomes", "term", "masked", "families", "is_check",
-                 "has_check", "unknown")
+                 "has_check", "unknown", "is_cd")
 
     def __init__(self, outcomes, term=_TERM_NEVER, masked=False,
                  families=frozenset(), is_check=False, has_check=None,
-                 unknown=False):
+                 unknown=False, is_cd=False):
         self.outcomes = outcomes
         self.term = term
         self.masked = masked
@@ -4502,6 +5695,7 @@ class _ShellNode:
         self.is_check = is_check
         self.has_check = is_check if has_check is None else has_check
         self.unknown = unknown
+        self.is_cd = is_cd
 
     def derive(self, **kw):
         values = {name: getattr(self, name) for name in self.__slots__}
@@ -4515,7 +5709,8 @@ def _merge_nodes(left, right, outcomes, term, masked):
         families=left.families | right.families,
         is_check=left.is_check or right.is_check,
         has_check=left.has_check or right.has_check,
-        unknown=left.unknown or right.unknown)
+        unknown=left.unknown or right.unknown,
+        is_cd=left.is_cd and right.is_cd)
 
 
 def _is_retry(left, right):
@@ -4535,8 +5730,11 @@ def _fallback_masks(left, right):
     # 같은 단언끼리의 대안(test -f a || test -f b)은 재시도로 허용되고,
     # ! grep 같은 단언 부정은 파이프라인 부정에서 따로 허용한다.
     # 다른 검사·미지의 명령이 성공하면 왼쪽 실패가 사라진다.
-    # cd/test/printf처럼 실패할 수 있는 알려진 비검사 명령은 제외.
-    return right.is_check or right.unknown
+    # test/printf처럼 실패할 수 있는 알려진 비검사 명령은 제외.
+    # 단 cd뿐인 fallback은 목적지 존재와 무관하게 공허다 — 검증
+    # 명령이 `pytest || cd 무엇`으로 끝나는 정상 형태는 없고, 존재
+    # 여부는 렌더 기계와 실행 기계가 달라 판정이 흔들린다.
+    return right.is_cd or right.is_check or right.unknown
 
 
 def _leaf_node(words):
@@ -4684,18 +5882,10 @@ def _leaf_node(words):
             return node(frozenset((_OK,)))
         return node(_BOTH)
     if head == "cd":
-        rest = [a for a in args if a != "--"]
-        # 존재가 확실한 경로로의 cd는 항상 성공해 fallback 가림이 된다.
-        # 표준 시스템 디렉터리도 같은 부류다. 렌더 기계에서 존재를
-        # 검사하면 실행 기계와 달라질 수 있어 목록으로만 판정한다.
-        known = (".", "./", "..", "../", "../..", "/", "~",
-                 "$HOME", "${HOME}", "/tmp", "/etc", "/usr", "/var",
-                 "/bin", "/sbin", "/home", "/root", "/opt", "/srv",
-                 "/mnt", "/media", "/proc", "/sys", "/dev", "/lib",
-                 "/lib64", "/usr/bin", "/usr/local", "/var/tmp")
-        known = tuple([k] for k in known) + \
-            tuple([k + "/"] for k in known if k.startswith("/"))
-        return node(frozenset((_OK,)) if rest in known else _BOTH)
+        # cd 자체는 검사가 아니다. 단독·fallback으로는 공허로 보고
+        # (is_cd), `cd src && pytest`처럼 뒤 검사가 종료 코드를
+        # 정하는 형태는 && 결합에서 그대로 허용된다.
+        return node(_BOTH, is_cd=True)
     if head == "wait":
         return node(frozenset((_OK,)) if not args else _BOTH)
     if head == "exit":
@@ -5120,10 +6310,6 @@ def _cmd_eval(cmd):
     return _ShellOutcomeParser(tokens).parse()
 
 
-
-
-
-
 def _vacuous_cmd(cmd):
     """항상 통과하거나 검사 실패를 가리는 공허한 검증 명령인지.
 
@@ -5152,7 +6338,7 @@ def _vacuous_cmd(cmd):
     if "\n" in text or "\r" in text:
         return True
     node = _cmd_eval(text)
-    return node.outcomes == frozenset((_OK,)) or \
+    return node.is_cd or node.outcomes == frozenset((_OK,)) or \
         (node.masked and _OK in node.outcomes)
 
 
@@ -5204,7 +6390,7 @@ def render_verify(seed, warnings):
     steps = kept
     body = ["#!/usr/bin/env bash", "set -u", "set -o pipefail",
             'cd "$(dirname "$0")"',
-            "# 마지막 실행 기록: 품질 탭 신선도 표시용 "
+            "# 마지막 실행 기록: 검증 탭 신선도 표시용 "
             "(.harness/last-verify.json).",
             "# 기록 실패가 verify 결과를 바꾸지 않게 best-effort로 남기고,",
             "# .harness가 symlink면 프로젝트 밖 쓰기를 피하려 기록을 건너뛴다.",
@@ -5376,6 +6562,7 @@ model: {model}
 5. 수정은 하지 않는다. 판정(통과/보완 필요)과 근거만 보고한다.
 {lens_section}{tdd_section}
 ## 리워드 해킹 점검 (필수)
+- 아래 명령의 `$SKILL_DIR`가 정의돼 있지 않으면 설치 경로 후보(`.claude/skills/harness-interview`, `.agents/skills/harness-interview`, `.opencode/skills/harness-interview`, `$HOME/.claude/skills/harness-interview`, `$HOME/.agents/skills/harness-interview`) 중 `scripts/reward_hack_check.py`가 있는 곳을 찾아 `SKILL_DIR`로 정한다. 찾지 못하면 미확인으로 분리한다.
 - 구현 세션의 주장·기록을 믿지 않는다. 수용 기준 원문과 변경 diff를 직접 대조하는 독립 검증으로 판정한다.
 - `python3 "$SKILL_DIR/scripts/reward_hack_check.py" --project-dir . --base <작업 시작 SHA 또는 PR base>`를 실행해 테스트 삭제·skip·assert 약화와 통과 기준 파일(verify.sh·seed·policy·훅) 변경(P1), 수용 기준 예시 값 하드코딩·예외 삼키기·TODO/stub 경고(P2)를 확인한다. 작업 시작 SHA는 구현 착수 전에 기록해 둔 값을 쓰고, base를 모르면 기본 실행 결과만으로 통과로 판정하지 말고 미확인으로 분리한다(기본 실행은 분기점을 못 찾으면 최근 커밋 개별 검사로 폴백하며 경고를 낸다). P1이 있으면 FAIL로 판정한다. 사람이 승인한 테스트 변경만 `--allow-test-change`로 낮출 수 있으며 승인 기록이 있어야 한다.
 - 기계 검사가 못 잡는 부분(교묘한 테스트 무력화, 수용 기준 오해, 하드코딩이 아닌 척하는 분기)은 diff를 직접 읽어 확인한다. 확인 못 한 항목은 미확인으로 분리한다.
@@ -5426,13 +6613,16 @@ def plan(seed, warnings, mcp_entries=None):
     """생성 파일 계획 {상대경로: 내용}. targets에 따라 호스트별 생성물을 가른다.
 
     공통: verify.sh/CI/traceability/ADR/pm·pr 스크립트/인터뷰 상태, 그리고
-    공통 훅 스크립트(.claude/hooks/protect_paths.py·stop_verify.sh — codex만인
-    프로젝트에도 이 위치에 생긴다). Claude 전용: CLAUDE.md/settings/rules/
-    agents/.claude/skills/PreCompact/managed settings. Codex 전용: AGENTS.md/
-    .codex/config.toml/.codex/hooks.json/.agents/skills.
+    공통 훅 스크립트(.claude/hooks/protect_paths.py·stop_verify.sh — 다른
+    호스트만인 프로젝트에도 이 위치에 생긴다). Claude 전용: CLAUDE.md/
+    settings/rules/agents/.claude/skills/PreCompact/managed settings.
+    Codex 전용: .codex/config.toml/.codex/hooks.json/.agents/skills.
+    OpenCode 전용: opencode.json/.opencode/skills·agents·plugins.
+    AGENTS.md는 Codex/OpenCode 중 하나라도 있으면 생성한다.
     """
     claude = has_claude(seed)
     codex = has_codex(seed)
+    opencode = has_opencode(seed)
     if mcp_entries is None:
         mcp_entries = resolve_mcp_entries(
             seed.get("mcp", {}).get("allowlist") or [],
@@ -5448,10 +6638,15 @@ def plan(seed, warnings, mcp_entries=None):
         files["CLAUDE.md"] = render_claude_md(seed, skill_specs)
         files[".claude/settings.json"] = settings_json(seed)
         files[".claude/hooks/precompact_handoff.py"] = render_precompact()
-    if codex:
+    if codex or opencode:
         files["AGENTS.md"] = render_agents_md(seed, skill_specs)
+    if codex:
         files[".codex/config.toml"] = render_codex_config(seed, mcp_entries, warnings)
         files[".codex/hooks.json"] = render_codex_hooks(seed)
+    if opencode:
+        files["opencode.json"] = render_opencode_config(
+            seed, mcp_entries, warnings)
+        files[".opencode/plugins/harness.js"] = render_opencode_plugin(seed)
     # Windows autocrlf 클론에서도 셸 스크립트 LF 보장
     files[".gitattributes"] = (
         "# harness-interview 생성 — 생성물 줄바꿈 고정 (CRLF 클론에서"
@@ -5465,6 +6660,8 @@ def plan(seed, warnings, mcp_entries=None):
         ".claude/** text eol=lf\n"
         ".codex/** text eol=lf\n"
         ".agents/** text eol=lf\n"
+        "opencode.json text eol=lf\n"
+        ".opencode/** text eol=lf\n"
         ".harness/** text eol=lf\n")
     # 공통 훅 스크립트 (양쪽 호스트가 같은 파일을 쓴다)
     files[".claude/hooks/protect_paths.py"] = render_protect_paths(seed)
@@ -5492,6 +6689,15 @@ def plan(seed, warnings, mcp_entries=None):
                 files[f".claude/agents/{agent['name']}.md"] = render_agent(agent, seed, warnings)
         if reviewer_enabled(seed) and ".claude/agents/reviewer.md" not in files:
             files[".claude/agents/reviewer.md"] = render_reviewer(seed, warnings)
+    if opencode:
+        for agent in seed.get("agents") or []:
+            if isinstance(agent, dict) and agent.get("name"):
+                files[f".opencode/agents/{agent['name']}.md"] = \
+                    render_opencode_agent(agent, seed, warnings)
+        if reviewer_enabled(seed) and \
+                ".opencode/agents/reviewer.md" not in files:
+            files[".opencode/agents/reviewer.md"] = \
+                render_opencode_reviewer(seed, warnings)
     if seed.get("traceability", {}).get("enabled"):
         files[seed["traceability"].get("ledger", "traceability.yaml")] = render_traceability(seed)
         adr = seed["traceability"].get("adr_dir", "docs/adr")
@@ -5502,6 +6708,8 @@ def plan(seed, warnings, mcp_entries=None):
             files[f".claude/skills/{skill['name']}/SKILL.md"] = content
         if codex:
             files[f".agents/skills/{skill['name']}/SKILL.md"] = content
+        if opencode:
+            files[f".opencode/skills/{skill['name']}/SKILL.md"] = content
     # MSA 서비스별 override 렌더
     topo = seed.get("topology", {})
     if topo.get("kind") == "multi-repo-msa" and topo.get("inherit_common", True):
@@ -5519,7 +6727,7 @@ def plan(seed, warnings, mcp_entries=None):
                     "파괴적 변경은 제공자+영향받는 소비자 전원, 호환 변경은 제공자+소비자 1.\n")
                 files[f"{base}/.claude/settings.json"] = json.dumps(
                     {"permissions": {"deny": []}}, ensure_ascii=False, indent=2) + "\n"
-            if codex:
+            if codex or opencode:
                 files[f"{base}/AGENTS.md"] = (
                     f"# {svc['name']}\n\n"
                     f"- 소유: {svc.get('owner', 'TODO')}\n"
@@ -5531,6 +6739,18 @@ def plan(seed, warnings, mcp_entries=None):
     state = ["# 인터뷰 상태 — 재개/재인터뷰 시 이 파일과 harness-seed.yaml을 읽는다",
              f"mode: {normalize_interview_mode(seed)}",
              f"preset: {normalize_interview_preset(seed)}",
+             f"stage: {normalize_stage(seed)}",
+             f"ux_depth: {normalize_ux_depth(seed)}",
+             f"ux_design_skill: {normalize_ux_design_skill(seed)['mode']}",
+             "ux_design_skill_name: "
+             f"{normalize_ux_design_skill(seed)['name']}",
+             "frontend_design_skill: "
+             f"{normalize_frontend_design_skill(seed)['mode']}",
+             "frontend_design_skill_name: "
+             f"{normalize_frontend_design_skill(seed)['name']}",
+             f"product_kind: {normalize_product_kind(seed)['kind']}",
+             "product_kind_detail: "
+             f"{normalize_product_kind(seed)['detail']}",
              f"targets: [{', '.join(targets_of(seed))}]",
              f"ambiguity: {(seed.get('interview') or {}).get('ambiguity', 'null')}",
              "clarity:"]
@@ -5554,8 +6774,6 @@ def plan(seed, warnings, mcp_entries=None):
     if pm["mode"] != "none":
         files["scripts/pm_report.py"] = render_pm_script(
             "pm_report_template.py", pm)
-        files[".claude/hooks/execution_event.py"] = render_pm_script(
-            "execution_event_template.py", pm)
         if pm["nag_on_start"] != "off":
             files["scripts/nag_on_start.py"] = render_pm_script(
                 "nag_on_start_template.py", pm)
@@ -5621,9 +6839,10 @@ def check_output_paths(seed, files, project_dir):
     # 이름 형식은 validate_seed_structure가 검사하지만, 프리셋 내부 이름까지 포함해 재확인
     for rel in files:
         match = re.match(r"^\.(?:claude/(?:agents/([^/]+)\.md|skills/([^/]+)/SKILL\.md)"
-                         r"|agents/skills/([^/]+)/SKILL\.md)$", rel)
+                         r"|agents/skills/([^/]+)/SKILL\.md"
+                         r"|opencode/(?:agents/([^/]+)\.md|skills/([^/]+)/SKILL\.md))$", rel)
         if match:
-            name = match.group(1) or match.group(2) or match.group(3)
+            name = next(g for g in match.groups() if g)
             if not NAME_RE.match(name):
                 errors.append(f"이름 형식 오류: {name!r} (^[a-z0-9][a-z0-9-]*$ 필요)")
     return errors
@@ -5916,7 +7135,8 @@ def mcp_info_for(final_configs, registry=None):
         if not pinned:
             info["unpinned"].append(name)
             print(f"WARN: MCP {name}의 npx 패키지에 버전 핀이 없습니다 — 실행 시점에 최신 코드가 "
-                  "내려받아집니다. args에 @버전을 핀하는 것을 권장합니다 (policy.json에 기록됨).")
+                  "내려받아지는 공급망 위험입니다. args에 @버전을 핀하고, 사내 미러가 있으면 "
+                  "mcp.registry까지 고정하세요 (policy.json에 기록됨).")
     return info
 
 
@@ -6053,8 +7273,7 @@ def load_manifest_hashes(project_dir):
 
 # seed 결정이 내장된 생성 스크립트: 결정 변경 시 직접 갱신 + 실행 권한 부여.
 GENERATED_SCRIPTS = ("scripts/create_pr.py", "scripts/pm_report.py",
-                     "scripts/sync_issues.py", "scripts/nag_on_start.py",
-                     ".claude/hooks/execution_event.py")
+                     "scripts/sync_issues.py", "scripts/nag_on_start.py")
 
 
 def apply_files(files, project_dir, dry_run, diff, rejected, backups,
@@ -6350,9 +7569,9 @@ def main(argv=None):
                   "자동 삭제하지 않으니 필요 없으면 직접 지우세요 (doctor가 불일치로 표시합니다).")
     pm_norm = normalize_pm(seed)
     pm_mode = pm_norm["mode"]
-    # v0.9.7 자동실행 제거: 기존 dashboard_on_start.py/훅 배선 잔존 감지.
+    # v0.9.7 자동 열기 제거: 기존 dashboard_on_start.py/훅 배선 잔존 감지.
     # 스크립트는 자동 삭제하지 않는다. 하네스 훅 배선은 settings/hooks
-    # 병합에서 걷어내 자동실행을 멈추되, 병합 충돌(.new)이면 적용 전까지
+    # 병합에서 걷어내 자동 열기를 멈추되, 병합 충돌(.new)이면 적용 전까지
     # 남아 있을 수 있어 함께 안내한다.
     _dash_script = os.path.join(args.project_dir, "scripts",
                                 "dashboard_on_start.py")
@@ -6364,7 +7583,7 @@ def main(argv=None):
         if os.path.exists(_path) and "dashboard_on_start.py" in Path(_path).read_text(encoding="utf-8", errors="ignore"):
             _dash_residual.append(_rel + " SessionStart 배선")
     if _dash_residual:
-        print("WARN: 대시보드 세션 시작 자동실행 잔존 감지: "
+        print("WARN: 대시보드 세션 시작 자동 열기 잔존 감지: "
               + ", ".join(_dash_residual)
               + " — v0.9.7부터 자동 최신화/열기를 하지 않습니다. "
                 "scripts/dashboard_on_start.py는 자동 삭제하지 않으니 "
@@ -6376,8 +7595,8 @@ def main(argv=None):
                         ("scripts/nag_on_start.py",
                          pm_mode != "none"
                          and pm_norm["nag_on_start"] != "off"),
-                        (".claude/hooks/execution_event.py",
-                         pm_mode != "none")):
+                        # execution_event 훅은 기본 생성 중단 — 잔존 감지 전용
+                        (".claude/hooks/execution_event.py", False)):
         stale_pm = os.path.join(args.project_dir, rel)
         stale_body = ""
         if os.path.exists(stale_pm):
@@ -6385,8 +7604,14 @@ def main(argv=None):
         if not needed and stale_body and \
                 (f"harness-interview가 프로젝트 {rel}로 생성" in stale_body
                  or f"harness-interview가 {rel}로 생성" in stale_body):
-            print(f"WARN: seed는 pm.mode={pm_mode}인데 기존 {rel}가 남아 있습니다. "
-                  "자동 삭제하지 않으니 필요 없으면 직접 지우세요 (doctor가 불일치로 표시합니다).")
+            if rel == ".claude/hooks/execution_event.py":
+                print(f"WARN: 기존 {rel}가 남아 있습니다 — 이제 기본 "
+                      "생성하지 않는 선택 연동 훅입니다. 자동 삭제하지 "
+                      "않고 수동 배선도 보존하니, 쓰지 않으면 직접 "
+                      "지우세요 (doctor는 잔존을 WARN으로만 표시합니다).")
+            else:
+                print(f"WARN: seed는 pm.mode={pm_mode}인데 기존 {rel}가 남아 있습니다. "
+                      "자동 삭제하지 않으니 필요 없으면 직접 지우세요 (doctor가 불일치로 표시합니다).")
     # targets를 바꿔 재렌더한 경우 이전 호스트 잔존 파일은 자동 삭제하지 않는다.
     residual_checks = []
     if not has_claude(seed):
@@ -6394,9 +7619,15 @@ def main(argv=None):
             ("claude-code", ("CLAUDE.md", ".claude/settings.json", ".claude/agents",
                              ".claude/rules", ".claude/skills", ".mcp.json")))
     if not has_codex(seed):
+        codex_residual = [".codex/config.toml", ".codex/hooks.json",
+                          ".agents/skills"]
+        if not has_opencode(seed):
+            codex_residual.append("AGENTS.md")
+        residual_checks.append(("codex", tuple(codex_residual)))
+    if not has_opencode(seed):
         residual_checks.append(
-            ("codex", ("AGENTS.md", ".codex/config.toml", ".codex/hooks.json",
-                       ".agents/skills")))
+            ("opencode", ("opencode.json", ".opencode/plugins/harness.js",
+                          ".opencode/skills", ".opencode/agents")))
     for host, rels in residual_checks:
         residual = [rel for rel in rels
                     if os.path.exists(os.path.join(args.project_dir, rel))]
@@ -6425,7 +7656,8 @@ def _apply_and_record(args, seed, files, mcp_entries, rejected, backups):
                              args.dry_run, mcp_entries,
                              mcp_registry_of(seed))
     else:
-        # Codex 전용: .mcp.json은 만들지 않고 config.toml [mcp_servers]만 쓴다.
+        # Claude 없음: .mcp.json은 만들지 않는다 (Codex config.toml
+        # [mcp_servers] / OpenCode opencode.json mcp로만 반영).
         mcp_info = mcp_info_for(mcp_entries, mcp_registry_of(seed))
 
     seed_sha = sha256_file(args.seed)

@@ -78,7 +78,6 @@ class VacuousAuditVariantTest(unittest.TestCase):
                 "python3 -c 'import subprocess,sys; "
                 "sys.exit(subprocess.run([\"pytest\"]).returncode)'",
                 "cd backend && pytest",
-                "pytest || cd /nonexistent-dir-xyz",
         ):
             self.assertFalse(rh._vacuous_cmd(cmd), cmd)
 

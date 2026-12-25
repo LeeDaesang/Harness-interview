@@ -20,9 +20,10 @@ basic/full에서 must REQ의 owner/due/milestone 누락은 경고만 하고 렌�
 진행한다. full 모드는 spec-seed approval(approver/approved_at) 기록과 승인 외부
 증거(spec approval.evidence 또는 harness-seed interview.approval_evidence
 중 하나)가 없으면 렌더를 거부한다. YAML 입력은 _yaml_guard 상한(크기
-1MiB/깊이 64/항목 100,000/문자열 100,000자, 앵커 폭주 포함)을 거친다. pm.mode != none이면 scripts/pm_report.py와 선택 연동 훅
-.claude/hooks/execution_event.py(기본 배선 없음)를, full이면
-scripts/sync_issues.py도 함께 생성한다.
+1MiB/깊이 64/항목 100,000/문자열 100,000자, 앵커 폭주 포함)을 거친다. pm.mode != none이면 scripts/pm_report.py를, full이면
+scripts/sync_issues.py도 함께 생성한다. 선택 연동 훅
+.claude/hooks/execution_event.py는 기본 생성하지 않으며 구버전
+생성본 잔존은 자동 삭제 없이 WARN만 한다.
 렌더할 때마다 .harness/spec-snapshot.yaml에 요구사항 스냅샷을 저장한다
 (이전 스냅샷은 spec-snapshot.prev.yaml로 밀어 둠 — pm_report --changes 기준).
 모든 쓰기 경로(생성물·.new·백업·스냅샷)는 실경로 기준 프로젝트 안이어야
@@ -574,6 +575,29 @@ def main(argv=None):
                     "spec-seed interview.mode 값이 올바르지 않습니다: "
                     f"{mode_value!r} (easy|expert 또는 쉬운/전문가만 "
                     "허용. 모드 원본은 harness-seed interview.mode입니다)")
+        if "ux_depth" in interview:
+            from _gate import _UX_DEPTH_ALIASES
+            ux_value = interview.get("ux_depth")
+            if not isinstance(ux_value, str) or \
+                    ux_value.strip().lower() not in _UX_DEPTH_ALIASES:
+                raise ValueError(
+                    "spec-seed interview.ux_depth 값이 올바르지 않습니다: "
+                    f"{ux_value!r} (simple(간단 UX)|detailed(상세 UX)|"
+                    "not_applicable만 허용)")
+        for _key in ("ux_design_skill", "frontend_design_skill"):
+            if _key in interview or (_key + "_name") in interview:
+                from _gate import ux_design_skill_problems
+                _problems = [p for p in ux_design_skill_problems(interview)
+                             if _key in p]
+                if _problems:
+                    raise ValueError(
+                        "spec-seed " + "; ".join(_problems))
+        if "product_kind" in interview or \
+                "product_kind_detail" in interview:
+            from _gate import product_kind_problems
+            _problems = product_kind_problems(interview)
+            if _problems:
+                raise ValueError("spec-seed " + "; ".join(_problems))
         # 선언 ambiguity를 믿지 않고 clarity×weight로 재계산해 판정한다.
         open_q = seed.get("open_questions") or interview.get("open_questions")
         ambiguity, gate_errors, gate_warnings = evaluate(
@@ -707,8 +731,6 @@ def main(argv=None):
         if pm["mode"] != "none":
             files["scripts/pm_report.py"] = render_pm_script(
                 "pm_report_template.py", pm)
-            files[".claude/hooks/execution_event.py"] = \
-                render_pm_script("execution_event_template.py", pm)
             if pm["nag_on_start"] != "off":
                 files["scripts/nag_on_start.py"] = render_pm_script(
                     "nag_on_start_template.py", pm)
@@ -724,22 +746,28 @@ def main(argv=None):
                  pm["mode"] == "full"),
                 ("scripts/dashboard_on_start.py",
                  "harness-interview가 프로젝트 scripts/dashboard_on_start.py로 생성",
-                 False),  # v0.9.7 자동실행 제거 — 잔존 감지 전용
+                 False),  # v0.9.7 자동 열기 제거 — 잔존 감지 전용
                 ("scripts/nag_on_start.py",
                  "harness-interview가 프로젝트 scripts/nag_on_start.py로 생성",
                  pm["mode"] != "none" and pm["nag_on_start"] != "off"),
                 (".claude/hooks/execution_event.py",
                  "harness-interview가 .claude/hooks/execution_event.py로 생성",
-                 pm["mode"] != "none")):
+                 False)):  # 기본 생성 중단 — 잔존 감지 전용
             stale = os.path.join(args.project_dir, rel)
             if not needed and os.path.exists(stale) and marker in Path(stale).read_text(encoding="utf-8", errors="ignore"):
                 if rel == "scripts/dashboard_on_start.py":
-                    print("WARN: 대시보드 세션 시작 자동실행 잔존 감지: "
+                    print("WARN: 대시보드 세션 시작 자동 열기 잔존 감지: "
                           "기존 scripts/dashboard_on_start.py가 남아 "
                           "있습니다 — v0.9.7부터 자동 최신화/열기를 하지 "
                           "않습니다. 자동 삭제하지 않으니 직접 지우고, "
                           "SessionStart 훅 배선이 있으면 함께 제거하세요 "
                           "(doctor가 잔존을 FAIL로 표시합니다).")
+                elif rel == ".claude/hooks/execution_event.py":
+                    print("WARN: 기존 .claude/hooks/execution_event.py가 "
+                          "남아 있습니다 — 이제 기본 생성하지 않는 선택 "
+                          "연동 훅입니다. 자동 삭제하지 않으니 쓰지 "
+                          "않으면 직접 지우세요 (doctor는 잔존을 WARN으로만 "
+                          "표시합니다).")
                 else:
                     print(f"WARN: pm.mode={pm['mode']}인데 기존 {rel}가 남아 있습니다. "
                           "자동 삭제하지 않으니 필요 없으면 직접 지우세요 "
@@ -772,8 +800,7 @@ def main(argv=None):
                 if old == content:
                     action = "KEEP (동일)"
                 elif rel in ("scripts/pm_report.py", "scripts/sync_issues.py",
-                             "scripts/nag_on_start.py",
-                             ".claude/hooks/execution_event.py") \
+                             "scripts/nag_on_start.py") \
                         and (f"harness-interview가 프로젝트 {rel}로 생성" in old
                              or f"harness-interview가 {rel}로 생성" in old):
                     # 생성 스크립트는 PM 모드/설정 변경 시 직접 갱신한다
@@ -818,8 +845,7 @@ def main(argv=None):
                 continue
             if action.startswith("KEEP"):
                 if rel in ("scripts/pm_report.py", "scripts/sync_issues.py",
-                           "scripts/nag_on_start.py",
-                           ".claude/hooks/execution_event.py") \
+                           "scripts/nag_on_start.py") \
                         and not os.access(dest, os.X_OK):
                     os.chmod(dest, 0o755)
                 continue
@@ -827,8 +853,7 @@ def main(argv=None):
             with open(dest, "w", encoding="utf-8", newline="\n") as f:
                 f.write(content)
             if rel in ("scripts/pm_report.py", "scripts/sync_issues.py",
-                       "scripts/nag_on_start.py",
-                       ".claude/hooks/execution_event.py") \
+                       "scripts/nag_on_start.py") \
                     and dest.endswith(".py"):
                 os.chmod(dest, 0o755)
         if args.dry_run:

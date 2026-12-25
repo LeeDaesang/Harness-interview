@@ -113,14 +113,32 @@ existing_integration}, rationale}`와 `decisions` 로그(topic에
 "제품 방향" 포함)에 기록한다. 이미 정해진 프로젝트는 다시 묻지 않고
 기록만 하며, 비어 있으면 req_check P2 경고 수준이다.
 구조가 MSA면 하네스 인터뷰 Round 0 토폴로지 확정으로 이어진다.
-형태가 화면 있는 형태(web/mobile-app/desktop)이면 기획 인터뷰 뒤에
-UX 인터뷰(디자인 담당 관점 대표 질문 묶음: 여정·상태별
-화면·기기/접근성/디자인 시스템 재사용)를 진행한다
+형태가 화면 있는 형태(web/mobile-app/desktop)이거나 화면 신호가
+있으면 구성 단계에서 간단 UX(선권고, 화면 흐름·빈 화면/오류/로딩·
+기기 대응 대표 질문 2~3개)와 상세 UX(여정·상태별 화면·기기/
+접근성/디자인 시스템 재사용·형태별 질문까지) 중 골라
+`interview.ux_depth`에 기록하고, 기획 인터뷰 뒤에 그 깊이로
+UX 인터뷰를 진행한다
 (`references/perspective-expansion.md` UX 인터뷰 절). 화면 없는
-형태는 건너뛰고 사유를 perspective_reviews design not_applicable
-기록으로 남긴다. UX 파생 후보는 먼저 제안해 승인받은 것만
+형태는 `ux_depth: not_applicable`로 기록하고 사유를
+perspective_reviews design not_applicable 기록으로 남긴다. UX 파생 후보는 먼저 제안해 승인받은 것만
 등록하고 derived_from·source_requirements로 연결하며, 거절은
 rejected_suggestions에 사유와 함께 기록한다.
+깊이 선택 때 UX 설계 스킬 참고(`interview.ux_design_skill`, auto
+선권고 — 설치돼 있으면 스타일·팔레트·폰트·UX 규칙 근거로 파생
+후보 제안/답변 대조, 없으면 내장 질문 폴백)와 구현 단계 화면
+구성 스킬 참고(`interview.frontend_design_skill`, auto 선권고 —
+없으면 내장 규칙 폴백)도 함께 고르고 참고한 스킬 이름을
+기록한다. 두 스킬 모두 동봉·복사하지 않는다.
+
+형태·종류는 단계별로 좁혀 고르게 한다 — 1단계 형태(웹/앱/
+데스크톱/API), 2단계 종류(`interview.product_kind`: 게임/정보
+관리/쇼핑·결제/콘텐츠·미디어/업무 도구/커뮤니티·소셜/교육/직접
+입력), 3단계 종류별 세부(`interview.product_kind_detail`: 게임
+장르, 관리 대상 데이터 등). 각 단계마다 선권고와 예시를 붙이고
+모르겠으면 추천으로 진행해 가정으로 기록한다. 종류에 따라 UX
+인터뷰 질문과 파생 후보가 달라진다
+(`references/perspective-expansion.md` 종류별 분기 표).
 
 기획 요구사항이면 개발 방식부터 묻지 않고 기획자 입장에서 정한다.
 항목마다 하나씩 심문하지 말고, 아래 묶음마다 대표 질문 1~2개를
@@ -182,6 +200,9 @@ rejected_suggestions에 사유와 함께 기록한다.
 P1로, 모호 표현·승인자 누락·"없음" 단독 제외 범위·지표 기준선/측정
 계획 누락을 P2로 알린다.
 P1이 남아 있으면 등록을 보류하고 인터뷰로 되돌린다.
+
+기획 REQ는 구현 대상이 아니다: tasks 원장·랄프 실행에 넣지 않고,
+생애주기는 기획 승인 → 개발 REQ 파생 → 개발 REQ만 실행이다.
 
 ## 기획 결과에서 개발 요구사항 이어가기
 

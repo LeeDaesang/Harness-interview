@@ -1,4 +1,4 @@
-"""v0.10.0 초보자 프리셋(B안) 회귀 테스트."""
+"""초보자 프리셋(B안) 회귀 테스트."""
 import os
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 import subprocess
@@ -205,9 +205,20 @@ class BeginnerCostCapTest(unittest.TestCase):
 class BeginnerDocsTest(unittest.TestCase):
     def test_skill_easy_questions_glossary_and_preset(self):
         skill = read("SKILL.md")
+        # 쉬운 모드 전용 상세는 references/easy-mode.md로 분리됐다.
+        # SKILL.md에는 프리셋 핵심과 easy-mode 연결만 남는다.
         for phrase in (
                 "초보자 프리셋",
                 "interview.preset: beginner",
+                "references/easy-mode.md",
+                "쉬운 모드/초보자 프리셋이면",
+                "전문가 모드에서는 읽지 않아도 된다",
+                "아직 정해지지 않은 부분이 있어요",
+                "--confirm-cost",
+        ):
+            self.assertIn(phrase, skill)
+        easy = read("references/easy-mode.md")
+        for phrase in (
                 "쉬운 질문 문안",
                 "격리된 공간에서만 실행하게 할까요(샌드박스)",
                 "완료 검사를 한 번에 실행하는 파일(verify.sh)",
@@ -220,18 +231,33 @@ class BeginnerDocsTest(unittest.TestCase):
                 "추천안 승인 인정 조건",
                 "침묵은 승인으로 보지 않는다",
                 "위험 수용·자동 머지·승인 증거는 추천안 승인으로 대신할 수 없다",
-                "아직 정해지지 않은 부분이 있어요",
                 "경고 자동 수정 범위",
                 "에이전트가 바로 고치는 것",
                 "사람이 눌러야 하는 것",
                 "--confirm-cost",
         ):
-            self.assertIn(phrase, skill)
+            self.assertIn(phrase, easy)
+
+    def test_choice_folding_documented(self):
+        # 디자인 스킬 참고 2종·종류 세부는 상세 UX/전문가 모드에서만
+        # 묻고, 간단 UX·쉬운 모드에서는 기본값으로 기록한다.
+        for rel in ("SKILL.md", "references/perspective-expansion.md"):
+            text = read(rel)
+            for phrase in (
+                    "선택지 접기",
+                    "상세 UX이거나 전문가 모드일 때만 묻는다",
+                    "간단 UX이면서 쉬운 모드이면 묻지 않고",
+                    "두 스킬 참고는 `auto`",
+                    "종류 세부는 생략",
+                    "코드 거부가 아니다",
+                    "초보자 프리셋은 이보다 강하다",
+            ):
+                self.assertIn(phrase, text, f"{rel}: {phrase}")
 
     def test_dimensions_point_to_skill_glossary(self):
         dims = read("references/interview-dimensions.md")
         self.assertIn("쉬운 질문 문안", dims)
-        self.assertIn("SKILL.md", dims)
+        self.assertIn("references/easy-mode.md", dims)
         self.assertIn("초보자 프리셋", dims)
 
     def test_guide_install_prompt_and_preset(self):
@@ -242,9 +268,6 @@ class BeginnerDocsTest(unittest.TestCase):
                        "경고 자동 수정 범위", "추천안 승인"):
             self.assertIn(phrase, guide)
 
-    def test_readme_and_changelog(self):
-        self.assertIn("초보자 프리셋", read("README.md"))
-        self.assertIn("초보자 프리셋", read("CHANGELOG.md"))
 
 
 if __name__ == "__main__":

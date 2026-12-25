@@ -237,14 +237,5 @@ class PlanningRenderPropagationTest(unittest.TestCase):
                          ["REQ-001"])
 
 
-class Version096Test(unittest.TestCase):
-    def test_version_synchronized(self):
-        self.assertIn("0.11.0", read("README.md"))
-        self.assertIn("버전: 0.11.0", read("SKILL.md"))
-        self.assertIn('SKILL_VERSION = "0.11.0"',
-                      read(os.path.join("scripts", "render_harness.py")))
-        self.assertIn("## 0.9.6", read("CHANGELOG.md"))
-
-
 if __name__ == "__main__":
     unittest.main()

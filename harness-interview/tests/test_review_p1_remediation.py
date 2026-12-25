@@ -312,22 +312,12 @@ class P1Test(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn("Traceback", r.stdout + r.stderr)
 
-    # --- P1-8 커버리지 도구 ---------------------------------------------
-    def test_coverage_sitecustomize_valid(self):
-        sys.path.insert(0, SCRIPTS)
-        try:
-            import coverage_report
-            compile(coverage_report.SITECUSTOMIZE, "sitecustomize.py", "exec")
-        finally:
-            sys.path.remove(SCRIPTS)
+    # --- P1-8 커버리지 도구 (다이어트로 제거) ---------------------------
+    def test_coverage_report_removed(self):
+        self.assertFalse(os.path.exists(os.path.join(
+            SCRIPTS, "coverage_report.py")))
 
     # --- P1-9/문서 동기화 ------------------------------------------------
-    def test_version_170_docs(self):
-        self.assertIn("0.11.0", read("README.md"))
-        self.assertIn("버전: 0.11.0", read("SKILL.md"))
-        self.assertIn('SKILL_VERSION = "0.11.0"',
-                      read("scripts/render_harness.py"))
-        self.assertIn("## 1.7.0", read("CHANGELOG.md"))
 
 
 if __name__ == "__main__":

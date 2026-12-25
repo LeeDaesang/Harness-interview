@@ -99,9 +99,10 @@ REQ·이벤트·상태·짧은 메시지). 프롬프트 본문·비밀·파일 �
 기록하지 않는다. 파일은 reports/ 관례대로 gitignore·커밋 제외
 대상이며, 2MiB를 넘으면 최근 2,000줄만 남기고 정리한다.
 프로젝트 밖을 가리키는 symlink면 실행을 거부한다. 대시보드
-실행 탭(pm_report.py --html 스냅샷 / --serve 로컬 서버)이 읽는다.
+에이전트 탭(pm_report.py --html 스냅샷 / --serve 로컬 서버)이 읽는다.
 """
 import argparse
+import atexit
 import datetime
 import copy
 import hashlib
@@ -433,7 +434,6 @@ def save_tasks(path, tasks, extra=None):
         f.write("\n".join(lines) + "\n")
 
 
-
 def split_agent_cmd(command, windows=None):
     """--agent-cmd를 argv로 나눈다.
 
@@ -616,6 +616,19 @@ _FILE_POINTER = ("프롬프트 전문은 환경변수 HARNESS_PROMPT_FILE이 가
                  "파일에 있다. 그 파일을 읽어 지시대로 수행하라.")
 
 
+def _cleanup_prompt_file(path):
+    """프롬프트 임시 파일을 덮어쓴 뒤 지운다 (비정상 종료 대비 atexit 등록용)."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "wb") as f:
+            f.write(b"\0" * min(size, 65536))
+    except OSError:
+        pass
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
 @contextmanager
 def prepare_prompt(agent_argv, prompt, mode="stdin", agent_name=None):
     """프롬프트 전달 방식을 준비한다. (argv, input_text, env)를 내준다.
@@ -639,6 +652,7 @@ def prepare_prompt(agent_argv, prompt, mode="stdin", agent_name=None):
         yield argv + [prompt], None, {}
         return
     fd, path = tempfile.mkstemp(prefix="harness-prompt-", suffix=".txt")
+    atexit.register(_cleanup_prompt_file, path)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(prompt)
@@ -650,10 +664,7 @@ def prepare_prompt(agent_argv, prompt, mode="stdin", agent_name=None):
                 argv = argv + ["-"]
             yield argv, prompt, env
     finally:
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
+        _cleanup_prompt_file(path)
 
 
 def run_agent(agent_argv, prompt, cwd, timeout, mode="stdin", agent_name=None):
@@ -807,7 +818,8 @@ GATE_FILES = ("verify.sh", "harness-seed.yaml", "spec-seed.yaml",
               ".harness/policy.json",
               ".claude/hooks/protect_paths.py",
               ".claude/hooks/stop_verify.sh", ".claude/settings.json",
-              ".codex/hooks.json", ".codex/config.toml")
+              ".codex/hooks.json", ".codex/config.toml",
+              "opencode.json", ".opencode/plugins/harness.js")
 
 
 def _sha256_file(path):
@@ -830,8 +842,10 @@ def gate_tamper(root, snapshot):
 
 # ---------------------------------------------------------------- 메인
 
-AGENT_COMMANDS = {"claude": ["claude", "-p"], "codex": ["codex", "exec"]}
-TARGET_TO_AGENT = {"claude-code": "claude", "codex": "codex"}
+AGENT_COMMANDS = {"claude": ["claude", "-p"], "codex": ["codex", "exec"],
+                  "opencode": ["opencode", "run"]}
+TARGET_TO_AGENT = {"claude-code": "claude", "codex": "codex",
+                   "opencode": "opencode"}
 
 
 def load_seed_dict(root):
@@ -923,38 +937,74 @@ def orchestration_warning(root):
     return None
 
 
+def _load_policy_dict(root):
+    """(.harness/policy.json dict, 읽기 실패 여부).
+
+    파일이 없으면 ({}, False). 있는데 깨졌으면 ({}, True) —
+    비용 확인을 fail-closed로 강제하기 위한 표시다.
+    """
+    path = os.path.join(root, ".harness", "policy.json")
+    if not os.path.exists(path):
+        return {}, False
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}, True
+    return (data, False) if isinstance(data, dict) else ({}, True)
+
+
 def cost_caps(root):
-    """seed 비용 상한. 초보자 프리셋은 기본 상한을 강제한다.
+    """seed+policy 비용 상한. 초보자 프리셋은 기본 상한을 강제한다.
 
     반환: {beginner, max_iterations, max_attempts,
     require_confirmation}. 상한이 없으면 None(제한 없음).
-    seed를 읽을 수 없으면 제한 없음으로 본다(doctor/preflight가 별도 경고).
+    seed 파일이 없어도 policy.json 기록만으로 비용 확인·상한을
+    강제한다 (F-1 잔여: seed 삭제·이름 변경으로 확인이 풀리면
+    안 된다). seed와 policy가 다르면 더 엄격한 쪽(확인 요구는
+    OR, 상한은 min)을 쓴다. policy가 깨졌으면 확인을 강제한다.
     """
     seed = load_seed_dict(root)
+    policy, policy_broken = _load_policy_dict(root)
     interview = seed.get("interview") if isinstance(seed, dict) else None
-    preset = interview.get("preset") if isinstance(interview, dict) else None
-    beginner = isinstance(preset, str) and preset.strip().lower() in (
-        "beginner", "초보자", "초보자 프리셋")
-    implementation = seed.get("implementation")
-    implementation = implementation if isinstance(implementation, dict) else {}
-    cost = seed.get("cost")
-    cost = cost if isinstance(cost, dict) else {}
+    presets = [
+        interview.get("preset") if isinstance(interview, dict) else None,
+        policy.get("interview_preset"),
+    ]
+    beginner = any(
+        isinstance(preset, str) and preset.strip().lower() in (
+            "beginner", "초보자", "초보자 프리셋")
+        for preset in presets)
+    implementations = []
+    for source in (seed, policy):
+        impl = source.get("implementation") if isinstance(source, dict) \
+            else None
+        implementations.append(impl if isinstance(impl, dict) else {})
+    costs = []
+    for source in (seed, policy):
+        cost = source.get("cost") if isinstance(source, dict) else None
+        costs.append(cost if isinstance(cost, dict) else {})
 
     def cap(key, beginner_limit):
-        value = implementation.get(key)
-        if isinstance(value, int) and not isinstance(value, bool) \
-                and value >= 1:
-            return min(value, beginner_limit) if beginner else value
-        return beginner_limit if beginner else None
+        values = []
+        for impl in implementations:
+            value = impl.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) \
+                    and value >= 1:
+                values.append(value)
+        if beginner:
+            values.append(beginner_limit)
+        return min(values) if values else None
 
     return {
         "beginner": beginner,
         "max_iterations": cap("ralph_max_iterations", 5),
         "max_attempts": cap("ralph_max_attempts", 2),
         "require_confirmation": bool(
-            cost.get("require_cost_confirmation") is True or beginner),
+            policy_broken or beginner or any(
+                cost.get("require_cost_confirmation") is True
+                for cost in costs)),
     }
-
 
 # ---------------------------------------------------------------- preflight
 
@@ -1296,9 +1346,11 @@ def main(argv=None):
     ap.add_argument("--tasks", default="tasks.yaml")
     ap.add_argument("--max-iterations", type=int, default=20)
     ap.add_argument("--max-attempts", type=int, default=3)
-    ap.add_argument("--agent", choices=("claude", "codex"), default=None,
+    ap.add_argument("--agent", choices=("claude", "codex", "opencode"),
+                    default=None,
                     help="실행할 에이전트 호스트. claude=`claude -p`, "
-                         "codex=`codex exec -` (프롬프트는 stdin 기본). "
+                         "codex=`codex exec -`, opencode=`opencode run` "
+                         "(프롬프트는 stdin 기본, 실세션 미검증). "
                          "기본: harness-seed.yaml targets 첫 항목, 없으면 claude")
     ap.add_argument("--agent-cmd", default=None,
                     help="에이전트 실행 명령 직접 지정 (--agent보다 우선). "
@@ -1365,19 +1417,30 @@ def main(argv=None):
             caps["max_attempts"] is not None:
         cap_msg = (
             "비용 상한: "
-            + ("초보자 프리셋이라 " if caps["beginner"] else "seed 상한이라 ")
+            + ("초보자 프리셋이라 " if caps["beginner"] else "seed/policy 상한이라 ")
             + f"반복 최대 {args.max_iterations}회, "
               f"항목당 시도 최대 {args.max_attempts}회까지만 실행합니다. "
               "상한에 닿으면 멈추고 보고합니다. "
               "이 상한은 반복 횟수 상한이지 토큰 금액 상한이 아닙니다.")
         print(cap_msg)
-        if caps["require_confirmation"] and not args.dry_run \
-                and not args.confirm_cost:
+    if caps["require_confirmation"] and not args.dry_run \
+            and not args.confirm_cost:
+        # 상한 유무와 무관하게 강제한다. 확인을 켠 seed에서 상한이
+        # 없다고 확인이 조용히 꺼지면 안 된다.
+        if caps["max_iterations"] is None and \
+                caps["max_attempts"] is None:
+            print("비용 확인이 필요합니다. seed/policy에 반복 상한이 없어 "
+                  f"반복 최대 {args.max_iterations}회, 항목당 시도 "
+                  f"최대 {args.max_attempts}회(CLI 값)로 실행합니다. "
+                  "확인했으면 --confirm-cost를 붙여 다시 실행하세요. "
+                  "사용자 확인 없이 모델이 임의로 붙여서는 안 됩니다.",
+                  file=sys.stderr)
+        else:
             print("비용 확인이 필요합니다. 위 상한을 확인했으면 "
                   "--confirm-cost를 붙여 다시 실행하세요. "
                   "사용자 확인 없이 모델이 임의로 붙여서는 안 됩니다.",
                   file=sys.stderr)
-            return 2
+        return 2
     if args.agent_cmd is not None:
         try:
             agent_argv = split_agent_cmd(args.agent_cmd)
@@ -1474,7 +1537,7 @@ def main(argv=None):
             if not event_write_warned:
                 event_write_warned.append(True)
                 log(f"경고: 실행 이벤트 기록 실패 ({e}) — "
-                    "대시보드 실행 탭에 표시되지 않을 수 있습니다")
+                    "대시보드 에이전트 탭에 표시되지 않을 수 있습니다")
 
     def finish(status, code, message=""):
         emit("run_finished", status, message)

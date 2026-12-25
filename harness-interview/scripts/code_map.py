@@ -43,6 +43,7 @@ MAX_FILES = 20000
 MAX_PARSE_BYTES = 1024 * 1024
 
 SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", ".claude", ".codex",
+             ".opencode",
              ".harness", ".harness-backup", "target", "build", "dist",
              "out", "vendor", "__pycache__", ".venv", "venv", "reports"}
 SECRET_NAMES = {".env", "id_rsa", "id_ed25519", ".netrc", "credentials"}

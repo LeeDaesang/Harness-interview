@@ -20,10 +20,12 @@ verify_script=false인 프로젝트는 verify.sh/Stop 훅이 없어도 정상으
 
 대상 호스트(seed/policy targets)별로 검사한다: claude-code면 CLAUDE.md/
 .claude/settings.json/에이전트, codex면 AGENTS.md/.codex/config.toml
-(TOML 파싱+매핑 대조)/.codex/hooks.json(파싱+훅 배선)을 본다. 한쪽만
-선택했는데 다른 쪽 잔존 파일이 있으면 WARN이다 (자동 삭제 대상 아님).
-codex만인 프로젝트에 CLAUDE.md가 없어도, claude만인 프로젝트에 AGENTS.md가
-없어도 FAIL이 아니다. 구버전 seed/policy에 targets가 없으면 claude-code만으로
+(TOML 파싱+매핑 대조)/.codex/hooks.json(파싱+훅 배선), opencode면
+AGENTS.md/opencode.json(파싱+permission/mcp 대조)/
+.opencode/plugins/harness.js(보호 훅·세션 배선 마커)를 본다. 선택하지
+않은 호스트 잔존 파일이 있으면 WARN이다 (자동 삭제 대상 아님).
+codex/opencode만인 프로젝트에 CLAUDE.md가 없어도, claude만인 프로젝트에
+AGENTS.md가 없어도 FAIL이 아니다. 구버전 seed/policy에 targets가 없으면 claude-code만으로
 간주한다. Codex 훅 git 루트 검사는 프로젝트 자체가 git 루트(.git 디렉터리/
 worktree·submodule .git 파일)면 상위 레포가 있어도 FAIL로 보지 않는다.
 
@@ -32,10 +34,12 @@ worktree·submodule .git 파일)면 상위 레포가 있어도 FAIL로 보지 �
 버전 관리·서명·CI 같은 외부 기준으로 고정해야 한다. approval_evidence도
 기록의 존재·형식만 검사한다 — 외부 증거가 실제로 존재하는지는 사람이
 대조해야 한다.
-대시보드 세션 시작 자동실행은 v0.9.7에서 제거됐다. 구버전 seed/policy의
+대시보드 브라우저 자동 열기는 v0.9.7에서 제거됐다. 구버전 seed/policy의
 pm.dashboard_on_start·dashboard_on_start_consent는 무시하고 WARN으로
 정리를 안내하며, 기존 scripts/dashboard_on_start.py 생성본과
 SessionStart 배선 잔존은 FAIL로 표시한다 (자동 삭제하지 않음).
+pm.dashboard_server(auto 기본/off)가 켜진 basic/full에서는
+SessionStart 로컬 서버 자동 실행 배선(--ensure-server)을 대조한다.
 YAML 입력(seed/spec-seed/tasks/traceability/거부 기록)은 _yaml_guard 상한
 (크기 1MiB/깊이 64/항목 100,000/문자열 100,000자, 앵커 폭주 포함)을 거친다.
 """
@@ -71,11 +75,13 @@ except Exception:  # _yaml_guard 없이 doctor만 복사된 경우 최소 폴백
 
 try:
     from render_harness import (KNOWN_MCP, SKILL_VERSION, build_policy,
-                                codex_policy, plan as render_plan)
+                                codex_policy, opencode_policy,
+                                plan as render_plan)
 except Exception:  # 렌더러 없이 doctor만 복사된 경우
     SKILL_VERSION = None
     build_policy = None
     codex_policy = None
+    opencode_policy = None
     render_plan = None
     KNOWN_MCP = {}
 
@@ -91,7 +97,7 @@ except Exception:  # _gate 없이 doctor만 복사된 경우 최소 폴백
     def normalize_targets(seed):
         targets = seed.get("targets") if isinstance(seed, dict) else None
         if isinstance(targets, list):
-            out = [t for t in targets if t in ("claude-code", "codex")]
+            out = [t for t in targets if t in ("claude-code", "codex", "opencode")]
             if out:
                 return list(dict.fromkeys(out))
         return ["claude-code"]
@@ -103,7 +109,10 @@ except Exception:  # _gate 없이 doctor만 복사된 경우 최소 폴백
                 "overdue_warn_days": pm.get("overdue_warn_days", 3),
                 "nag_on_start": pm.get("nag_on_start")
                 if pm.get("nag_on_start") in ("off", "summary", "detail")
-                else "summary"}
+                else "summary",
+                "dashboard_server": pm.get("dashboard_server")
+                if pm.get("dashboard_server") in ("auto", "off")
+                else "auto"}
 
     def normalize_model_policy(seed_or_cost):
         cost = seed_or_cost.get("cost") if isinstance(seed_or_cost, dict) else None
@@ -161,7 +170,6 @@ except Exception:  # _gate 없이 doctor만 복사된 경우 최소 폴백
             and a.get("accepted") is True for a in acceptance)
 
 NETWORK_TOOLS = ("WebFetch", "WebSearch")
-
 
 
 def _config_hash(value):
@@ -512,16 +520,6 @@ def hook_command_problems(commands, which=None, runner=None, system=None):
     return problems
 
 
-def hook_python_problems(commands, which=None, runner=None, system=None):
-    """기존 호출 호환용: Python 훅 명령만 실행 프로브한다."""
-    python_commands = [
-        command for command in commands or []
-        if _hook_command_base(command) in
-        ("python3", "python", "python3.exe", "python.exe")]
-    return hook_command_problems(
-        python_commands, which=which, runner=runner, system=system)
-
-
 def _hook_commands(settings, codex_hooks):
     """settings/hooks.json에서 훅 command 문자열을 모은다."""
     commands = []
@@ -732,6 +730,10 @@ def main(project_dir=".", today=None):
                   "seed_sha256 불일치: seed가 렌더 이후 바뀌었습니다 — 재렌더하세요")
         drift = []
         for rel, digest in manifest["files"].items():
+            if rel == ".claude/hooks/execution_event.py":
+                # 기본 생성 중단된 선택 연동 훅: 구버전 manifest에 있어도
+                # 삭제·수정을 드리프트 FAIL로 보지 않는다 (잔존은 WARN).
+                continue
             dest = os.path.join(project_dir, rel)
             if not os.path.exists(dest):
                 drift.append(f"{rel} (삭제됨)")
@@ -777,8 +779,7 @@ def main(project_dir=".", today=None):
             semantic = []
             for rel in (".claude/hooks/protect_paths.py", "verify.sh",
                         "scripts/create_pr.py",
-                        "scripts/nag_on_start.py",
-                        ".claude/hooks/execution_event.py"):
+                        "scripts/nag_on_start.py"):
                 if rel not in expected_plan:
                     continue
                 dest = os.path.join(project_dir, rel)
@@ -802,7 +803,7 @@ def main(project_dir=".", today=None):
                         continue  # .new 거부로 해소된 의도적 수정
                     semantic.append(rel)
             check(not semantic,
-                  "핵심 생성물 의미 대조 OK (보호 훅/verify/create_pr/nag/실행 이벤트 훅)",
+                  "핵심 생성물 의미 대조 OK (보호 훅/verify/create_pr/nag)",
                   "핵심 생성물 의미 대조 실패: " + ", ".join(semantic)
                   + " — 본문이 seed 정책/템플릿 기대값과 다릅니다 (manifest 해시를 "
                   "함께 고쳐도 탐지됩니다). 의도한 수정이면 재렌더 후 .new 제안을 "
@@ -812,7 +813,8 @@ def main(project_dir=".", today=None):
             # 얹은 실행 파일이 드리프트 검사를 피하지 못하게 한다.
             known = set(manifest["files"]) | set(manifest["pending"]) \
                 | expected_files | {
-                    # render_specs가 생성하는 스크립트 (하네스 plan 밖)
+                    # render_specs가 생성하는 스크립트 (하네스 plan 밖)와
+                    # 기본 생성 중단된 선택 연동 훅 잔존 (WARN 전용)
                     "scripts/pm_report.py", "scripts/sync_issues.py",
                     "scripts/nag_on_start.py",
                     ".claude/hooks/execution_event.py"}
@@ -825,12 +827,16 @@ def main(project_dir=".", today=None):
             residual_prefixes = []
             if isinstance(seed_targets, list):
                 if "codex" not in seed_targets:
-                    residual_prefixes += [".codex/", ".agents/",
-                                          "AGENTS.md"]
+                    residual_prefixes += [".codex/", ".agents/"]
+                    if "opencode" not in seed_targets:
+                        residual_prefixes.append("AGENTS.md")
+                if "opencode" not in seed_targets:
+                    residual_prefixes += [".opencode/", "opencode.json"]
                 if "claude-code" not in seed_targets:
                     residual_prefixes += [".claude/", "CLAUDE.md",
                                           ".mcp.json"]
             exec_dirs = ("scripts", ".claude/hooks", ".claude/agents",
+                         ".opencode/plugins", ".opencode/agents",
                          ".github/workflows")
             for base, dirs, files in os.walk(project_dir):
                 dirs[:] = [d for d in dirs if d not in (
@@ -889,13 +895,25 @@ def main(project_dir=".", today=None):
             differing = [k for k in differing if k != "targets"]
         if "codex" not in policy and expected.get("codex") is None:
             differing = [k for k in differing if k != "codex"]
+        if "opencode" not in policy and expected.get("opencode") is None:
+            differing = [k for k in differing if k != "opencode"]
+        if "ux_depth" not in policy and expected.get("ux_depth") == "unset":
+            differing = [k for k in differing if k != "ux_depth"]
+        for _k, _default in (("ux_design_skill", "unset"),
+                             ("ux_design_skill_name", ""),
+                             ("frontend_design_skill", "unset"),
+                             ("frontend_design_skill_name", ""),
+                             ("product_kind", "unset"),
+                             ("product_kind_detail", "")):
+            if _k not in policy and expected.get(_k) == _default:
+                differing = [k for k in differing if k != _k]
         if "approval_evidence" not in policy and \
                 expected.get("approval_evidence") is None:
             differing = [k for k in differing if k != "approval_evidence"]
         policy_pm = policy.get("pm")
         if isinstance(policy_pm, dict):
             # 구버전 policy의 dashboard_on_start(_consent)는 v0.9.7에서
-            # 제거된 자동실행 기록이라 무시하고 WARN으로 정리를 안내한다
+            # 제거된 자동 열기 기록이라 무시하고 WARN으로 정리를 안내한다
             # (불일치 FAIL 아님 — 재렌더하면 기록이 사라진다).
             legacy_pm = [k for k in ("dashboard_on_start",
                                      "dashboard_on_start_consent")
@@ -904,7 +922,7 @@ def main(project_dir=".", today=None):
                 warns.append(
                     "구버전 policy 필드 무시: .harness/policy.json의 pm."
                     + ", pm.".join(legacy_pm)
-                    + "는 v0.9.7에서 대시보드 자동실행이 제거돼 무시합니다. "
+                    + "는 v0.9.7에서 대시보드 자동 열기가 제거돼 무시합니다. "
                       "재렌더하면 정리됩니다.")
             policy_pm_cmp = {k: v for k, v in policy_pm.items()
                              if k not in legacy_pm}
@@ -914,6 +932,12 @@ def main(project_dir=".", today=None):
             if "nag_on_start" not in policy_pm_cmp \
                     and exp_pm.get("nag_on_start") == "summary":
                 exp_pm.pop("nag_on_start", None)
+            # 구버전 policy에는 dashboard_server가 없을 수 있다.
+            # 기대값이 기본(auto)과 같으면 불일치로 보지 않는다
+            # (훅 배선 자체는 아래에서 따로 대조한다).
+            if "dashboard_server" not in policy_pm_cmp \
+                    and exp_pm.get("dashboard_server") == "auto":
+                exp_pm.pop("dashboard_server", None)
             if exp_pm == policy_pm_cmp:
                 differing = [k for k in differing if k != "pm"]
         policy_ver = policy.get("verification")
@@ -969,12 +993,14 @@ def main(project_dir=".", today=None):
     # --- 대상 호스트 (targets) ---
     policy_targets = (policy or {}).get("targets")
     if isinstance(policy_targets, list) and policy_targets and \
-            all(t in ("claude-code", "codex") for t in policy_targets):
+            all(t in ("claude-code", "codex", "opencode")
+                for t in policy_targets):
         targets = list(dict.fromkeys(policy_targets))
     else:
         targets = normalize_targets(seed or {})
     claude_target = "claude-code" in targets
     codex_target = "codex" in targets
+    opencode_target = "opencode" in targets
     oks.append(f"대상 호스트(targets): {', '.join(targets)}")
 
     # --- settings.json ↔ policy (Claude Code 타깃일 때만) ---
@@ -1277,6 +1303,95 @@ def main(project_dir=".", today=None):
                         "옮기거나 hooks.json 경로를 하위 폴더 기준으로 "
                         "고치세요")
 
+    # --- OpenCode 생성물 (opencode 타깃일 때만) ---
+    opencode_plugin_text = ""
+    if opencode_target:
+        agents_path = os.path.join(project_dir, "AGENTS.md")
+        if os.path.exists(agents_path):
+            agents_body = Path(agents_path).read_text(
+                encoding="utf-8", errors="ignore")
+            check("호스트 설정 — OpenCode" in agents_body,
+                  "AGENTS.md에 OpenCode 호스트 절 있음",
+                  "AGENTS.md에 OpenCode 호스트 절이 없습니다 — 재렌더하세요")
+        else:
+            problems.append("AGENTS.md 없음 — opencode 타깃인데 OpenCode "
+                            "지침 파일이 없습니다. 재렌더하세요")
+        expected_opencode = (policy or {}).get("opencode")
+        if not isinstance(expected_opencode, dict) and seed is not None \
+                and opencode_policy is not None:
+            expected_opencode = opencode_policy(seed)
+        config_path = os.path.join(project_dir, "opencode.json")
+        if os.path.exists(config_path):
+            try:
+                with open(config_path, encoding="utf-8") as _f:
+                    config = json.load(_f)
+                if not isinstance(config, dict):
+                    raise ValueError("최상위가 객체가 아님")
+                oks.append("opencode.json 파싱 OK")
+            except Exception as e:
+                config = None
+                problems.append(f"opencode.json 파싱 실패: {e}")
+            if config is not None and isinstance(expected_opencode, dict):
+                check(config.get("permission")
+                      == expected_opencode.get("permission"),
+                      "opencode.json permission 매핑 일치",
+                      "opencode.json permission 불일치 — seed 결정과 "
+                      "다릅니다. .new 제안을 적용하거나 재렌더하세요")
+                servers = _as_dict(config.get("mcp"))
+                mcp_problems = []
+                for name, desired in expected_mcp_entries(seed).items():
+                    if not isinstance(desired, dict):
+                        continue
+                    actual = servers.get(name)
+                    if not isinstance(actual, dict):
+                        mcp_problems.append(f"{name} 없음")
+                    elif desired.get("command"):
+                        want = [desired["command"]] + list(
+                            desired.get("args") or [])
+                        if actual.get("type") != "local" \
+                                or list(actual.get("command") or []) != want:
+                            mcp_problems.append(f"{name} command 불일치")
+                    elif desired.get("url"):
+                        if actual.get("type") != "remote" \
+                                or actual.get("url") != desired["url"]:
+                            mcp_problems.append(f"{name} url 불일치")
+                if expected_mcp_entries(seed):
+                    check(not mcp_problems,
+                          "opencode.json mcp ↔ seed allowlist 일치",
+                          "opencode.json MCP 불일치: "
+                          + "; ".join(mcp_problems)
+                          + " — 재렌더하거나 .new 제안을 적용하세요")
+                extra_servers = [n for n in servers
+                                 if n not in expected_mcp_entries(seed)]
+                check(not extra_servers,
+                      "opencode.json에 allowlist 밖 추가 MCP 서버 없음",
+                      "opencode.json에 seed allowlist에 없는 추가 MCP "
+                      "서버: " + ", ".join(sorted(extra_servers))
+                      + " — seed mcp.allowlist에 적거나 제거하세요")
+        else:
+            problems.append("opencode.json 없음 — 재렌더하세요")
+        plugin_path = os.path.join(project_dir, ".opencode", "plugins",
+                                   "harness.js")
+        if os.path.exists(plugin_path):
+            opencode_plugin_text = Path(plugin_path).read_text(
+                encoding="utf-8", errors="ignore")
+            check("protect_paths.py" in opencode_plugin_text
+                  and "tool.execute.before" in opencode_plugin_text
+                  and "session.created" in opencode_plugin_text,
+                  "OpenCode 플러그인 보호 훅·세션 배선 마커 있음",
+                  "OpenCode 플러그인(.opencode/plugins/harness.js)에 "
+                  "보호 훅/session.created 배선이 없습니다 — 재렌더하세요")
+            oks.append("안내: OpenCode 플러그인 V1/V2 로드 여부는 "
+                       "doctor가 확인할 수 없습니다 (실세션에서 .env 읽기 "
+                       "차단으로 확인하세요).")
+        else:
+            problems.append(".opencode/plugins/harness.js 없음 — "
+                            "재렌더하세요")
+        for skill_name in (policy or {}).get("skills") or []:
+            rel = f".opencode/skills/{skill_name}/SKILL.md"
+            check(os.path.exists(os.path.join(project_dir, rel)),
+                  f"{rel} 있음", f"{rel} 없음 — 재렌더하세요")
+
     # --- 다른 호스트 잔존 파일 (자동 삭제 안 함 → WARN) ---
     residual_checks = []
     if not claude_target:
@@ -1284,9 +1399,15 @@ def main(project_dir=".", today=None):
             ("claude-code", ("CLAUDE.md", ".claude/settings.json", ".claude/agents",
                              ".claude/rules", ".claude/skills", ".mcp.json")))
     if not codex_target:
+        codex_residual = [".codex/config.toml", ".codex/hooks.json",
+                          ".agents/skills"]
+        if not opencode_target:
+            codex_residual.append("AGENTS.md")
+        residual_checks.append(("codex", tuple(codex_residual)))
+    if not opencode_target:
         residual_checks.append(
-            ("codex", ("AGENTS.md", ".codex/config.toml", ".codex/hooks.json",
-                       ".agents/skills")))
+            ("opencode", ("opencode.json", ".opencode/plugins/harness.js",
+                          ".opencode/skills", ".opencode/agents")))
     for host, rels in residual_checks:
         residual = [rel for rel in rels
                     if os.path.exists(os.path.join(project_dir, rel))]
@@ -1481,13 +1602,18 @@ def main(project_dir=".", today=None):
         problems.append(f"pm.nag_on_start 값 오류: {nag_on_start!r} "
                         "(가능: off/summary/detail)")
         nag_on_start = "off"
+    dashboard_server = pm.get("dashboard_server", "auto")
+    if dashboard_server not in ("auto", "off"):
+        problems.append(f"pm.dashboard_server 값 오류: "
+                        f"{dashboard_server!r} (가능: auto/off)")
+        dashboard_server = "off"
     for rel, needed in (("scripts/pm_report.py", pm_mode != "none"),
                         ("scripts/sync_issues.py", pm_mode == "full"),
                         ("scripts/dashboard_on_start.py", False),
                         ("scripts/nag_on_start.py",
                          pm_mode != "none" and nag_on_start != "off"),
-                        (".claude/hooks/execution_event.py",
-                         pm_mode != "none")):
+                        # execution_event 훅은 기본 생성 중단 — 잔존 WARN 전용
+                        (".claude/hooks/execution_event.py", False)):
         script_path = os.path.join(project_dir, rel)
         body = ""
         if os.path.exists(script_path):
@@ -1495,22 +1621,32 @@ def main(project_dir=".", today=None):
         generated = (f"harness-interview가 프로젝트 {rel}로 생성" in body
                      or f"harness-interview가 {rel}로 생성" in body)
         if rel == "scripts/dashboard_on_start.py":
-            # v0.9.7 자동실행 제거 잔존 감지 (자동 삭제 금지)
+            # v0.9.7 자동 열기 제거 잔존 감지 (자동 삭제 금지)
             if generated:
                 problems.append(
-                    "대시보드 자동실행 잔존: 생성된 "
+                    "대시보드 자동 열기 잔존: 생성된 "
                     "scripts/dashboard_on_start.py가 남아 있습니다 — "
-                    "v0.9.7부터 세션 시작 자동 최신화/열기를 하지 않습니다. "
+                    "v0.9.7부터 세션 시작 자동 최신화/브라우저 열기를 하지 않습니다. "
                     "자동 삭제하지 않으니 직접 지우고 SessionStart 배선도 "
                     "제거한 뒤 재렌더하세요")
             elif os.path.exists(script_path):
                 warns.append(
                     "scripts/dashboard_on_start.py가 있지만 "
                     "harness-interview 생성본이 아닙니다 — v0.9.7부터 "
-                    "대시보드 자동실행은 없으니 SessionStart 배선이 "
+                    "대시보드 자동 열기는 없으니 SessionStart 배선이 "
                     "있으면 직접 제거하세요")
             else:
-                oks.append("대시보드 자동실행 스크립트 없음 (정상)")
+                oks.append("대시보드 자동 열기 스크립트 없음 (정상)")
+            continue
+        if rel == ".claude/hooks/execution_event.py":
+            # 기본 생성하지 않는 선택 연동 훅: 없어도 정상, 남아 있으면
+            # 자동 삭제·FAIL 없이 WARN만 한다 (수동 배선 프로젝트 보호).
+            if os.path.exists(script_path):
+                warns.append(
+                    "선택 연동 훅 .claude/hooks/execution_event.py가 "
+                    "남아 있습니다 — 이제 기본 생성하지 않으니, 수동 "
+                    "배선해 쓰는 경우가 아니면 직접 지우세요 "
+                    "(자동 삭제하지 않습니다)")
             continue
         if not needed:
             if generated:
@@ -1533,7 +1669,7 @@ def main(project_dir=".", today=None):
                   f"{rel} 실행 권한 OK",
                   f"{rel} 실행 권한 없음 (chmod +x 필요)")
 
-    # SessionStart 잔소리 훅 배선 ↔ policy + 대시보드 자동실행 배선 잔존
+    # SessionStart 잔소리 훅 배선 ↔ policy + 대시보드 자동 열기 배선 잔존
     session_hosts = []
     if claude_target:
         session_hosts.append(("Claude Code settings.json", json.dumps(
@@ -1543,19 +1679,39 @@ def main(project_dir=".", today=None):
         session_hosts.append(("Codex .codex/hooks.json", json.dumps(
             codex_hooks.get("SessionStart", [])
             if codex_hooks is not None else [])))
+    if opencode_target:
+        session_hosts.append(("OpenCode 플러그인 session.created",
+                              opencode_plugin_text))
     for label, marker, value in (
-            ("대시보드", "dashboard_on_start.py", "off"),
+            ("대시보드 자동 열기", "dashboard_on_start.py", "off"),
+            ("대시보드 서버", "--ensure-server", dashboard_server),
             ("잔소리", "nag_on_start.py", nag_on_start)):
         for where, session_text in session_hosts:
             session_wired = marker in session_text
             if marker == "dashboard_on_start.py":
                 check(not session_wired,
-                      f"SessionStart 대시보드 자동실행 배선 없음 ({where}, 정상)",
-                      f"대시보드 자동실행 잔존: {where}에 SessionStart "
+                      f"SessionStart 대시보드 자동 열기 배선 없음 ({where}, 정상)",
+                      f"대시보드 자동 열기 잔존: {where}에 SessionStart "
                       "대시보드 훅(dashboard_on_start.py)이 배선돼 남아 "
-                      "있습니다 — v0.9.7부터 자동 최신화/열기를 하지 "
+                      "있습니다 — v0.9.7부터 자동 최신화/브라우저 열기를 하지 "
                       "않으니 재렌더해 배선을 제거하거나 직접 지우세요 "
                       "(스크립트도 자동 삭제하지 않으니 직접 지우세요)")
+            elif marker == "--ensure-server":
+                if pm_mode != "none" and value == "auto":
+                    check(session_wired,
+                          f"SessionStart 대시보드 서버 자동 실행 배선됨 "
+                          f"({where}, dashboard_server=auto)",
+                          f"pm.dashboard_server=auto인데 {where}에 "
+                          "SessionStart 대시보드 서버 자동 실행 훅"
+                          "(--ensure-server)이 배선되지 않았습니다 — "
+                          "재렌더하세요")
+                else:
+                    check(not session_wired,
+                          f"dashboard_server={value if pm_mode != 'none' else 'none'}"
+                          f" — SessionStart 대시보드 서버 훅 미배선 ({where}, 정상)",
+                          f"대시보드 서버 자동 실행이 꺼져 있는데 {where}에 "
+                          "SessionStart 대시보드 서버 훅(--ensure-server)이 "
+                          "배선돼 있습니다 — 재렌더하거나 훅을 제거하세요")
             elif pm_mode != "none" and value != "off":
                 check(session_wired,
                       f"SessionStart {label} 훅 배선됨 ({where}, {marker[:-3]}={value})",
@@ -1649,7 +1805,7 @@ def main(project_dir=".", today=None):
             oks.append(f"PM 기한 초과 없음 (기준일 {today_date.isoformat()}, "
                        f"{len(pm_items)}건 검사)")
 
-    # --- .mcp.json (Claude Code 타깃일 때만; codex 전용은 잔존 WARN으로 표시) ---
+    # --- .mcp.json (Claude Code 타깃일 때만; 그 외는 잔존 WARN으로 표시) ---
     mcp_path = os.path.join(project_dir, ".mcp.json")
     if claude_target and not os.path.exists(mcp_path) \
             and expected_mcp_entries(seed):
@@ -1815,7 +1971,7 @@ def main(project_dir=".", today=None):
             ("빈 설정 항목", ".mcp.json의 해당 서버에 command/args 또는 url을 채우거나 항목을 지우세요."),
             ("메타데이터 예산 초과", "에이전트/스킬 description을 줄이세요. 목록 예산을 넘으면 설명이 잘려 트리거가 약해집니다."),
             ("남아 있습니다", "seed 결정이 꺼졌는데 이전 생성물이 남아 있습니다. 삭제하거나 seed를 되돌린 뒤 재렌더하세요."),
-            ("잔존", "v0.9.7에서 제거된 대시보드 자동실행 잔존입니다. scripts/dashboard_on_start.py와 SessionStart 배선을 직접 지우고 재렌더하세요 (자동 삭제하지 않습니다)."),
+            ("잔존", "v0.9.7에서 제거된 대시보드 자동 열기 잔존입니다. scripts/dashboard_on_start.py와 SessionStart 배선을 직접 지우고 재렌더하세요 (자동 삭제하지 않습니다)."),
             ("config.toml 매핑 불일치", "기존 .codex/config.toml을 덮어쓰지 않아 생긴 불일치일 수 있습니다. "
              "config.toml.new 제안을 검토해 적용하거나, seed 결정을 기존 설정에 맞추세요."),
             ("공통 본문", "CLAUDE.md/AGENTS.md는 같은 공통 본문으로 생성됩니다. 직접 고친 쪽을 seed에 반영해 재렌더하세요."),

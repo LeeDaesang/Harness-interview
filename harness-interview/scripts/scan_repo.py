@@ -210,6 +210,8 @@ def scan(root):
     for rel in ("CLAUDE.md", "AGENTS.md", ".claude/settings.json", ".claude/agents",
                 ".claude/skills", ".claude/rules", ".mcp.json",
                 ".codex/config.toml", ".codex/hooks.json", ".agents/skills",
+                "opencode.json", ".opencode/plugins/harness.js",
+                ".opencode/skills", ".opencode/agents",
                 "verify.sh", "harness-seed.yaml", "traceability.yaml"):
         if exists(root, rel):
             found["existing_harness"].append(rel)

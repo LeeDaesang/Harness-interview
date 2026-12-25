@@ -8,7 +8,7 @@ seed를 포함한 모든 YAML 입력에는 상한이 적용된다: 크기 1MiB, 
 
 ```yaml
 version: 1
-targets: [claude-code, codex]   # 대상 호스트. claude-code|codex 목록, both=[claude-code, codex] (선권고 both)
+targets: [claude-code, codex]   # 대상 호스트. claude-code|codex|opencode 조합 목록, both=[claude-code, codex] (선권고 both)
                                 # 없으면 구버전 seed로 보고 [claude-code]로 간주. 빈 배열/알 수 없는 값/중복은 거부
 presets: [spring, private-aks]   # 복수 가능 (구 preset 단수도 하위호환)
 project:
@@ -102,6 +102,7 @@ pm:                      # 요구사항 PM (선택). 섹션 자체가 없으면 
   mode: basic            # none(기본) | basic(선권고) | full. 모드 표는 아래 규칙 참고
   report_path: docs/pm-report.md   # pm_report --write 저장 위치 (프로젝트 안 상대경로)
   overdue_warn_days: 3   # 기한 임박 표시 기준 일수 (0~365)
+  dashboard_server: auto  # auto(기본)|off — basic/full에서 세션 시작 시 로컬 서버 자동 실행+주소 출력(브라우저는 열지 않음, 중복 실행 없음). 구버전 seed에 없으면 auto
   nag_on_start: summary  # off|summary(선권고)|detail — 세션 시작 잔소리. 구버전 seed에 없으면 summary
 
 agents: []               # 전문가 에이전트 [{name, role, model_tier, verification}] — 기본 model: inherit(현재 모델 상속). tiered/검증 상향은 승인 기록 있을 때만 fast=haiku|standard=sonnet|deep=opus, Codex: AGENTS.md 역할 기술만
@@ -194,8 +195,9 @@ interview:
   manifest·fan-in·외부 연동 계약은 `references/orchestration.md`
   참고. 원본은 spec-seed·tasks.yaml이며 외부 도구가 이중 원본을
   만들지 않는다.
-- `targets`는 대상 호스트 목록이다. 인터뷰에서 claude-code / codex / both 중
-  고르고(선권고 both) seed에는 `[claude-code, codex]`처럼 목록으로 기록한다
+- `targets`는 대상 호스트 목록이다. 인터뷰에서 claude-code / codex /
+  opencode 조합 중 고르고(선권고 both=[claude-code, codex]) seed에는
+  `[claude-code, codex]`처럼 목록으로 기록한다
   (`both`라는 값 자체는 허용하지 않는다). 빈 배열, 알 수 없는 값, 중복,
   문자열 하나는 validate/render가 거부한다. `targets`가 없는 구버전 seed는
   `[claude-code]`로 간주해 기존 동작 그대로다. 호스트별 생성물과 매핑은
@@ -240,7 +242,7 @@ interview:
   (.mcp.json/config.toml)에 `--registry=<url>`이 반영되고 policy.json에
   기록되며 doctor가 대조한다. 없으면 npx 자동 설치·무결성 미검증 경고다.
 - 구버전 `pm.dashboard_on_start`·`pm.dashboard_on_start_consent`는
-  v0.9.7에서 대시보드 자동실행이 제거돼 더 이상 쓰지 않는다. 남아 있으면
+  v0.9.7에서 대시보드 자동 열기가 제거돼 더 이상 쓰지 않는다. 남아 있으면
   값과 무관하게 읽되 무시하고 WARN으로 정리를 안내한다 (오류 아님,
   policy에 다시 기록하지 않음).
 - `pm` 섹션은 선택이다. 없거나 `mode: none`이면 기존 동작 그대로이며 PM
@@ -252,9 +254,13 @@ interview:
   | 기본 PM | `basic` (선권고) | `scripts/pm_report.py` 생성, 진행현황 보고 + HTML 대시보드 | 원장 파일 갱신 |
   | 전체 PM | `full` | basic + 승인 게이트 + `scripts/sync_issues.py` 생성 | 이슈 실제 생성은 `--execute` 명시 시에만 |
 
-  기본값은 `report_path: docs/pm-report.md`, `overdue_warn_days: 3`이다.
-  대시보드는 세션 시작 자동실행 없이 `pm_report.py --html`로 수동
-  생성한다. `nag_on_start`(off/summary/detail, 선권고 summary)는
+  기본값은 `report_path: docs/pm-report.md`, `overdue_warn_days: 3`,
+  `dashboard_server: auto`다. basic/full에서 auto면 SessionStart 훅이
+  로컬 서버(127.0.0.1)를 자동 실행해 주소만 출력하고 브라우저는 열지
+  않으며, 이미 떠 있으면 중복 실행하지 않는다. `off`면 자동 실행하지
+  않고 수동 `--serve`만 쓴다. pm.mode=none이면 서버도 없다. 정적
+  대시보드는 `pm_report.py --html`로 수동 생성한다.
+  `nag_on_start`(off/summary/detail, 선권고 summary)는
   세션 시작 잔소리다. 구버전 seed에 없으면 summary가 기본이며,
   텍스트 출력만이라 동의 게이트가 필요 없다.
   기한 초과·장기 차단(3일 이상)·담당 미정·기한 임박이 없으면
@@ -303,27 +309,28 @@ seed 결정이 어떤 파일로 반영되는지 한눈에 보는 표다. 표에 
 
 | seed 결정 | 산출물 |
 |---|---|
-| `targets` | 호스트별 생성물 선택 (아래 표의 Claude/Codex 행) + `.harness/policy.json`의 targets·codex 매핑 기록 |
+| `targets` | 호스트별 생성물 선택 (아래 표의 Claude/Codex/OpenCode 행) + `.harness/policy.json`의 targets·codex/opencode 매핑 기록 |
 | `project`, `autonomy`, `stack` 명령 | `CLAUDE.md`/`AGENTS.md` 공통 본문 (목적·명령·자율성·가드레일·프리셋 규칙·에이전트 역할·PM/PR 요약) + 호스트 절 |
-| `permission.sandbox`/`sandbox_auto_allow`/`deny_paths`/`deny_commands`/`network` | Claude: `.claude/settings.json`의 sandbox·permissions.deny (deep merge). Codex: `.codex/config.toml`의 sandbox_mode·network_access. 공통: `.claude/hooks/protect_paths.py` (Claude file_path + Codex apply_patch/Bash 검사) |
+| `permission.sandbox`/`sandbox_auto_allow`/`deny_paths`/`deny_commands`/`network` | Claude: `.claude/settings.json`의 sandbox·permissions.deny (deep merge). Codex: `.codex/config.toml`의 sandbox_mode·network_access. OpenCode: `opencode.json` permission 패턴 규칙(sandbox 격리는 강제 안 됨). 공통: `.claude/hooks/protect_paths.py` (Claude file_path + Codex apply_patch/Bash + OpenCode 플러그인 변환 입력 검사) |
 | `verification.verify_script: true` | `verify.sh` + Stop 훅 배선 (`false`면 둘 다 없음) |
 | `verification.ci_gate: true` | `.github/workflows/harness-verify.yml` |
-| `verification.reviewer: true` (기본) | Claude: `.claude/agents/reviewer.md`. Codex: AGENTS.md 에이전트 역할 절의 reviewer 기술. 공통: 가드레일의 완료 전 판정 규칙 (`false`면 제외) |
+| `verification.reviewer: true` (기본) | Claude: `.claude/agents/reviewer.md`. Codex: AGENTS.md 에이전트 역할 절의 reviewer 기술. OpenCode: `.opencode/agents/reviewer.md`. 공통: 가드레일의 완료 전 판정 규칙 (`false`면 제외) |
 | `verification.review_lenses` | reviewer 에이전트의 검토 렌즈 |
 | `verification.tdd: recommended`/`required` | CLAUDE.md/AGENTS.md 가드레일·검증 절 + `.claude/rules/guardrails.md` TDD 문구, reviewer TDD 점검 항목 (required면 증거 없을 때 FAIL 지시), 랄프 프롬프트 단계 |
 | `presets` | Claude: `.claude/rules/` 프리셋 규칙 (`paths:` 스코프). Codex: AGENTS.md 프리셋 규칙 절. AKS/VM이면 정책 체커 복사본 |
 | `cost.model_policy`/`verification_model_tier`/`model_upgrade_approval`, `agents[]` | Claude: `.claude/agents/<name>.md`와 reviewer에 기본 `model: inherit`(현재 사용자가 쓰는 모델 상속). tiered 구분과 reviewer·`verification: true` 역할의 standard/deep 상향은 `model_upgrade_approval` 명시 승인이 있을 때만 fast=haiku/standard=sonnet/deep=opus로 반영하고, 승인 없으면 inherit로 되돌린다. Codex: AGENTS.md에 현재 모델 사용과 승인 규칙을 기술한다 |
-| `skills[]` | Claude: `.claude/skills/<name>/SKILL.md`, Codex: `.agents/skills/<name>/SKILL.md` (같은 내용, description에 "Use when ...") |
-| `mcp.allowlist` (비어 있지 않을 때만) | Claude: `.mcp.json` additive 병합. Codex: `.codex/config.toml` `[mcp_servers.<name>]` command/args (url 방식은 변환 안 하고 주석) |
-| `mcp.registry` | 양쪽 npx MCP args에 `--registry=<url>` 반영 + `.harness/policy.json`의 mcp.registry 기록 (doctor 대조) |
+| `skills[]` | Claude: `.claude/skills/<name>/SKILL.md`, Codex: `.agents/skills/<name>/SKILL.md`, OpenCode: `.opencode/skills/<name>/SKILL.md` (같은 내용, description에 "Use when ...") |
+| `mcp.allowlist` (비어 있지 않을 때만) | Claude: `.mcp.json` additive 병합. Codex: `.codex/config.toml` `[mcp_servers.<name>]` command/args (url 방식은 변환 안 하고 주석). OpenCode: `opencode.json` `mcp` local command 배열/remote url |
+| `mcp.registry` | 모든 호스트 npx MCP args에 `--registry=<url>` 반영 + `.harness/policy.json`의 mcp.registry 기록 (doctor 대조) |
 | `interview.approval_evidence` | `.harness/policy.json` 기록 + auto-merge/full/고위험 게이트 (형식+오프라인 실존 검사, PR·승인 여부는 사람 대조) |
 | `traceability.enabled: true` | `traceability.yaml`, `docs/adr/` |
-| `topology.kind: multi-repo-msa` | 서비스별 override — Claude: `CLAUDE.md` + `.claude/settings.json`, Codex: `AGENTS.md` |
+| `topology.kind: multi-repo-msa` | 서비스별 override — Claude: `CLAUDE.md` + `.claude/settings.json`, Codex/OpenCode: `AGENTS.md` |
 | `team.managed_settings: true` 또는 `team.sharing: managed` | `.harness/managed-settings.json` + `.harness/managed-settings.README.md` (Claude 전용, 배포는 수동. codex만이면 경고 후 미생성) |
 | `pr.automation: draft`/`ready`/`auto-merge` | `scripts/create_pr.py` (pr 설정 내장, 단계 표기. 단계 변경 재렌더 시 갱신, `none` 전환 시 자동 삭제 없이 경고 + doctor FAIL) |
 | `pr` 결정 (렌더마다) | `.harness/policy.json`의 pr 결정 기록 (doctor가 seed·생성 스크립트와 대조) |
 | `pm.mode: basic`/`full` | `scripts/pm_report.py` (pm 설정 내장, 모드 표기. `--html`로 `docs/pm-dashboard.html` 생성. 모드 변경 재렌더 시 갱신, 하향 전환 시 자동 삭제 없이 경고 + doctor FAIL) |
-| 구버전 `pm.dashboard_on_start`/`dashboard_on_start_consent` | 무시 + WARN (v0.9.7 자동실행 제거. 기존 `scripts/dashboard_on_start.py`·SessionStart 배선 잔존은 재렌더/doctor 감지, 자동 삭제 없음) |
+| 구버전 `pm.dashboard_on_start`/`dashboard_on_start_consent` | 무시 + WARN (v0.9.7 자동 열기 제거. 기존 `scripts/dashboard_on_start.py`·SessionStart 배선 잔존은 재렌더/doctor 감지, 자동 삭제 없음) |
+| `pm.dashboard_server: auto` (basic/full, 기본) | SessionStart 훅이 `pm_report.py --ensure-server`로 로컬 서버 자동 실행+주소 출력 (브라우저 자동 열기 없음, 중복 실행 없음). `off`/`none`이면 미배선 |
 | `pm.nag_on_start: summary`/`detail` (basic/full) | `scripts/nag_on_start.py` + SessionStart 훅 배선 (`off`/`none`이면 미배선, 구버전 seed 기본 summary) |
 | `pm.mode: full` | `scripts/sync_issues.py` (GitHub Issues 연동, 기본 dry-run) |
 | `pm` 결정 (렌더마다) | `.harness/policy.json`의 pm 결정 기록 (doctor가 seed·생성 스크립트와 대조) |
@@ -358,4 +365,49 @@ seed 결정이 어떤 파일로 반영되는지 한눈에 보는 표다. 표에 
   validate/render가 강제한다(위반 시 거부). policy.json에
   `interview_preset`로, interview-state에 `preset`으로 기록된다.
   프리셋은 질문 축소와 안전 상한일 뿐 게이트 기준·권한 승인·위험
-  수용 기록을 낮추거나 대신하지 않는다.
+  수용 기록을 낮추거나 대신하지 않는다. 디자인 선택은 형태·종류만
+  묻고 종류 세부·UX 깊이(간단 UX 고정, 화면 없으면
+  not_applicable)·디자인 스킬 참고(auto 고정)는 묻지 않으며,
+  벗어난 값(detailed·none·세부 값)은 거부한다.
+- `interview.stage`: `interview`(인터뷰) | `spec`(스펙 확정) |
+  `implementation`(구현) | `verification`(검증) | `done`(완료).
+  현재 진행 단계이며 단계가 바뀔 때 seed와 interview-state `stage`에
+  함께 기록한다. 대시보드 상단은 state 기록만 읽고, 없거나 알 수 없는
+  값이면 원장 상태로 추정하지 않고 "기록 없음"으로 표시한다.
+- `interview.ux_depth`: `unset`(아직 안 고름) | `simple`(간단 UX,
+  선권고) | `detailed`(상세 UX) | `not_applicable`(화면 없는 형태).
+  화면 있는 형태(web/mobile-app/desktop)이거나 화면 신호가 있으면
+  구성 단계에서 간단/상세 중 골라 기록한다. 간단 UX는 화면 흐름·
+  빈 화면/오류/로딩·기기 대응 대표 질문 2~3개(최소 질문 필수),
+  상세 UX는 접근성·디자인 시스템 재사용·형태별 질문까지 묻는다.
+  policy.json에 `ux_depth`로, interview-state에 `ux_depth`로
+  기록되고, design 기록의 `depth`와 맞지 않거나 기록이 없으면
+  req_check가 P1로 잡는다.
+- `interview.ux_design_skill`: `unset` | `auto`(선권고) | `none`.
+  인터뷰 단계에서 설치된 외부 UX 설계 스킬(예: ui-ux-pro-max)을
+  참고할지 고른다. auto면 스타일·팔레트·폰트·UX 규칙을 근거로
+  상세 UX 파생 후보를 제안하고 간단 UX 답변을 대조하며, 스킬이
+  없으면 내장 질문으로 폴백해 인터뷰를 막지 않는다. none이면
+  내장 질문만 쓴다. 실제로 참고한 이름은
+  `interview.ux_design_skill_name`(설치된 스킬 이름만, 경로·URL
+  금지)과 design 기록 `skill`에 남기고 폴백이면 비운다. 스킬은
+  동봉·복사하지 않는다. policy·state에 같은 이름으로 기록된다.
+- `interview.frontend_design_skill`: `unset` | `auto`(선권고) |
+  `none`. 구현 단계에서 설치된 외부 화면 구성 스킬(예:
+  frontend-design)을 참고해 화면을 만들지 고른다. auto면 생성
+  하네스 규칙(CLAUDE.md/AGENTS.md 공통 본문)에 참고 지시를
+  명시하고, 없으면 내장 규칙으로 폴백해 구현을 막지 않는다.
+  참고한 이름은 `interview.frontend_design_skill_name`에 남긴다.
+  스킬은 동봉·복사하지 않는다. policy·state에 같은 이름으로
+  기록된다.
+- `interview.product_kind`: `unset` | `game`(게임) |
+  `data-management`(정보 관리) | `commerce`(쇼핑/결제) |
+  `content`(콘텐츠/미디어) | `work-tool`(업무 도구) |
+  `community`(커뮤니티/소셜) | `education`(교육) | `custom`(직접
+  입력). 형태 다음 단계에서 고르고, 종류별 세부(게임 장르, 관리
+  대상 데이터 등)는 `interview.product_kind_detail`(한 줄 100자
+  이하)에 적는다. custom이면 detail 필수다. 형태·종류·세부는
+  단계별로 좁혀 묻고 각 단계 선권고·예시를 붙이며, 모르겠으면
+  추천으로 진행해 가정으로 기록한다. 종류에 따라 UX 인터뷰
+  질문과 파생 후보가 달라진다. policy·state에 같은 이름으로
+  기록된다.

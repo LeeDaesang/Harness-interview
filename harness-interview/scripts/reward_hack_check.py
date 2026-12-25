@@ -64,6 +64,7 @@ GATE_FILES = {
     ".harness/policy.json", ".claude/hooks/protect_paths.py",
     ".claude/hooks/stop_verify.sh", ".claude/settings.json",
     ".codex/hooks.json", ".codex/config.toml",
+    "opencode.json", ".opencode/plugins/harness.js",
 }
 TEST_PATH_RE = re.compile(
     r"(^|/)(tests?|spec|__tests__)/|(^|/)test_[^/]+$|_test\.[^/]+$|"
@@ -1079,17 +1080,6 @@ def resolve_base_info(root):
         "최근 정상 커밋이 오탐될 수 있고, 검사 범위보다 오래된 "
         "커밋은 보지 않습니다. 정확한 작업 시작 지점이나 PR base는 "
         "--base REF로 명시하세요."), True
-
-
-def resolve_base_with_warning(root):
-    """(비교 기준, 경고 또는 None). 폴백 여부는 resolve_base_info 참조."""
-    base, warning, _fallback = resolve_base_info(root)
-    return base, warning
-
-
-def resolve_base(root):
-    """기본 비교 기준 (경고는 resolve_base_with_warning 참조)."""
-    return resolve_base_with_warning(root)[0]
 
 
 def _commit_touches_gate_or_test(paths):

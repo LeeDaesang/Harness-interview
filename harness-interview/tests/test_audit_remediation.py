@@ -585,13 +585,15 @@ class V120Test(unittest.TestCase):
         self.assertIn("미실측", readme)
         self.assertIn("trace", readme)
         self.assertNotIn("Claude Code 시작 시 SessionStart", readme)
-        # v0.9.7: 자동 최신화/열기 없음, 수동 생성과 잔존 안내가 문서에 있다
-        self.assertIn("자동실행", readme)
+        # v0.9.7: 자동 최신화/브라우저 열기 없음. 로컬 서버 자동 실행
+        # (dashboard_server)과 수동 생성·잔존 안내가 문서에 있다
+        self.assertIn("자동 실행", readme)
+        self.assertIn("dashboard_server", readme)
         self.assertIn("pm_report.py --html", readme)
         self.assertIn("잔존", readme)
-        evals = Path(os.path.join(ROOT, "evals", "trigger-cases.yaml")).read_text(encoding="utf-8")
-        self.assertIn("Codex", evals)
-        self.assertIn("results: []", evals)
+        # 트리거 케이스는 패키지 밖으로 이동 — 패키지 안에 두지 않는다
+        self.assertFalse(os.path.exists(os.path.join(
+            ROOT, "evals", "trigger-cases.yaml")))
         self.assertFalse(os.path.exists(os.path.join(
             SCRIPTS, "dashboard_on_start_template.py")))
 

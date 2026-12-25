@@ -763,7 +763,7 @@ def _path_exists_inside(project_dir, rel_path):
 def _path_existence_findings(req_by_id, project_dir):
     """AC verification이 가리키는 tests[].path와 code_paths 실재 (P2).
 
-    선언만 있고 파일이 없으면 품질 탭·영향 목록이 거짓 안심을 준다.
+    선언만 있고 파일이 없으면 검증 탭·영향 목록이 거짓 안심을 준다.
     차단이 아닌 경고라 아직 만들지 않은 테스트를 먼저 선언하는
     흐름(TDD)은 막지 않는다.
     """
@@ -857,6 +857,81 @@ def _perspective_decision_findings(seed, req_by_id, force_audit=False):
                 "중복됩니다",
                 "관점마다 기록은 하나로 합치세요")
         recorded.add(item["perspective"])
+        if item["perspective"] == "design":
+            chosen = schema.normalize_ux_depth(seed)
+            if item.get("depth_raw") is not None and \
+                    item.get("depth") not in ("simple", "detailed",
+                                              "not_applicable"):
+                _finding(
+                    findings, "P1", "ux-depth-invalid",
+                    f"design 기록 depth가 올바르지 않습니다: "
+                    f"{item.get('depth_raw')!r}",
+                    "depth는 simple(간단 UX)|detailed(상세 UX)로 적으세요")
+            if chosen in ("simple", "detailed") and \
+                    item["status"] == "not_applicable":
+                _finding(
+                    findings, "P1", "ux-depth-mismatch",
+                    f"간단/상세 UX 인터뷰({chosen})를 골랐는데 design "
+                    "기록이 not_applicable입니다",
+                    "고른 깊이로 UX 인터뷰를 진행해 reviewed+depth로 "
+                    "기록하거나, 화면 없는 형태로 바뀌었으면 "
+                    "interview.ux_depth를 not_applicable로 바꾸고 "
+                    "사유를 남기세요")
+            elif chosen in ("simple", "detailed") and \
+                    item.get("depth") not in (None, chosen):
+                _finding(
+                    findings, "P1", "ux-depth-mismatch",
+                    f"선택한 UX 깊이({chosen})와 design 기록 "
+                    f"depth({item.get('depth')})가 다릅니다",
+                    "실제로 진행한 깊이로 기록을 맞추세요")
+            skill_choice = schema.normalize_ux_design_skill(seed)
+            record_skill = item.get("skill")
+            if item.get("skill_raw") is not None and not (
+                    isinstance(record_skill, str) and record_skill
+                    and schema.UX_DESIGN_SKILL_NAME_RE.match(
+                        record_skill)):
+                _finding(
+                    findings, "P1", "ux-design-skill-invalid",
+                    f"design 기록 skill이 올바르지 않습니다: "
+                    f"{item.get('skill_raw')!r}",
+                    "skill은 실제로 참고한 설치된 UX 설계 스킬 이름만 "
+                    "적으세요 (경로·URL 금지). 스킬이 없어 내장 질문으로 "
+                    "폴백했으면 skill을 비우세요 — 폴백은 차단 사유가 "
+                    "아닙니다")
+            elif record_skill and skill_choice["mode"] != "auto":
+                _finding(
+                    findings, "P1", "ux-design-skill-mismatch",
+                    f"UX 설계 스킬 참고를 고르지 않았는데"
+                    f"({skill_choice['mode']}) design 기록에 참고 스킬 "
+                    f"{record_skill!r}이 있습니다",
+                    "참고했다면 interview.ux_design_skill: auto와 "
+                    "ux_design_skill_name에 이름을 기록하고, 내장 "
+                    "질문만 썼으면 design 기록 skill을 비우세요")
+            elif record_skill and skill_choice["name"] and \
+                    record_skill != skill_choice["name"]:
+                _finding(
+                    findings, "P1", "ux-design-skill-mismatch",
+                    f"선택 기록의 UX 설계 스킬"
+                    f"({skill_choice['name']})과 design 기록 "
+                    f"skill({record_skill})이 다릅니다",
+                    "실제로 참고한 스킬 이름으로 두 기록을 맞추세요")
+            elif item["status"] == "reviewed" and \
+                    skill_choice["name"] and not record_skill:
+                _finding(
+                    findings, "P2", "ux-design-skill-record-missing",
+                    f"UX 설계 스킬 {skill_choice['name']} 참고 기록이 "
+                    "design 항목에 없습니다",
+                    "design 기록에 skill: "
+                    f"{skill_choice['name']}을 남기세요. 실제로는 "
+                    "스킬이 없어 폴백했다면 ux_design_skill_name을 "
+                    "비우세요")
+            if item["status"] == "reviewed" and not item.get("depth"):
+                _finding(
+                    findings, "P2", "ux-depth-missing",
+                    "design reviewed 기록에 UX 깊이(depth)가 없습니다",
+                    "간단 UX(simple)인지 상세 UX(detailed)인지 "
+                    "depth로 남기세요. 간단이어도 화면 흐름·빈 화면/"
+                    "오류/로딩·기기 대응 최소 질문은 거쳤어야 합니다")
         if item["status"] == "not_applicable" and (
                 not item["reason"]
                 or item["reason"].lower() in schema._NONE_ONLY_REASONS):
@@ -896,8 +971,12 @@ def _perspective_decision_findings(seed, req_by_id, force_audit=False):
     for perspective, keywords in sorted(signal_map.items()):
         if perspective not in recorded:
             label = schema.PERSPECTIVE_LABELS[perspective]
-            ux_note = ("화면 있는 형태·화면 신호가 있으면 UX 인터뷰"
-                       "(디자인 담당 관점 대표 질문 묶음)를 진행하세요. "
+            ux_note = ("화면 있는 형태·화면 신호가 있으면 간단 UX"
+                       "(선권고, 화면 흐름·빈 화면/오류/로딩·기기 대응 "
+                       "대표 질문 2~3개) 또는 상세 UX(접근성·디자인 "
+                       "시스템 재사용·형태별 질문까지) 중 골라 진행하고 "
+                       "interview.ux_depth와 design 기록 depth에 "
+                       "남기세요. "
                        if perspective == "design" else "")
             _finding(
                 findings, "P1", "perspective-review-missing",
@@ -1406,7 +1485,7 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                 f"{req_id} status가 done인데 완료 증거가 없습니다 "
                 "(links.pr·verify 기록 모두 없음)",
                 "PR 링크(links.pr)나 verify 실행 기록(verify)을 "
-                "남기세요. 증거 없는 done은 대시보드 품질 탭에도 "
+                "남기세요. 증거 없는 done은 대시보드 검증 탭에도 "
                 "'증거 없음'으로 표시됩니다", req_id)
 
     # 경로 실재(P2): 프로젝트 폴더를 알 때만 검사한다. 모르면

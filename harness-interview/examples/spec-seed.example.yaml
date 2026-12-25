@@ -92,8 +92,8 @@ requirements:
     # links: {doc: "docs/adr/0001-order.md", pr: "https://github.com/example-org/example-repo/pull/12"}
     # blocked_since: "2026-12-11"   # status=blocked일 때 차단 시작일 (기간 표시)
     # blocked_reason: "결제 PG 계약 대기"  # 차단 사유 (상세 패널 표시)
-    # verify: "verify.sh"           # verify 연결 기록 (품질 탭)
-    # tdd_evidence: "red 실패 로그 후 green 통과"  # TDD 증거 기록 (품질 탭)
+    # verify: "verify.sh"           # verify 연결 기록 (검증 탭)
+    # tdd_evidence: "red 실패 로그 후 green 통과"  # TDD 증거 기록 (검증 탭)
   - id: REQ-002
     requirement_kind: development
     title: "주문 조회 API"
@@ -147,9 +147,12 @@ perspective_reviews:  # 관점 검토 기록 최소형 (선택). reviewer 금지
   # 핵심 여섯 관점은 기록을 강제하지 않는다. 조건부 관점(디자인/감리/데이터/운영)은
   # 신호가 있을 때만 대표 질문을 묻고 기록한다. not_applicable이면 reason 필수.
   - {perspective: audit, status: reviewed, requirements: ["REQ-002"]}
-  # form: web이라 UX 인터뷰(디자인 담당 관점) 대상이다. 화면 없는 형태면
-  # not_applicable + 건너뛴 사유로 기록한다.
-  - {perspective: design, status: reviewed, requirements: ["REQ-001"]}
+  # form: web이라 UX 인터뷰 대상이다. 구성 단계에서 간단 UX(simple,
+  # 선권고)/상세 UX(detailed) 중 골라 interview.ux_depth에 기록하고
+  # design 기록 depth와 맞춘다. 화면 없는 형태면 not_applicable +
+  # 건너뛴 사유로 기록한다.
+  # UX 설계 스킬을 참고했으면 skill에 이름을 남긴다(폴백이면 생략).
+  - {perspective: design, status: reviewed, depth: simple, skill: ui-ux-pro-max, requirements: ["REQ-001"]}
 decisions:  # 결정 로그 (선택). 충돌·되돌리기 비싼 결정만 남긴다
   - id: DEC-002
     topic: "제품 방향: 형태와 구조"
@@ -168,6 +171,13 @@ assumptions:  # 검증 시점·담당 표기 권고
   - "초기 사용자는 국내 고객만 — 검증: 베타 출시 전, 담당: 기획"
 open_questions: []
 interview:
+  ux_depth: simple
+  ux_design_skill: auto
+  ux_design_skill_name: ui-ux-pro-max
+  frontend_design_skill: auto
+  frontend_design_skill_name: frontend-design
+  product_kind: data-management
+  product_kind_detail: 주문·재고 관리
   ambiguity: 0.15
   clarity:
     problem: 0.9

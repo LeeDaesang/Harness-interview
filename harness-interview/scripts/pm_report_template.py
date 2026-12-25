@@ -9,19 +9,28 @@ pm.mode basic/full 프로젝트 전용이다 (none이면 생성되지 않는다)
   spec-seed.yaml    요구사항 원본 (담당·기한·마일스톤·우선순위 보완)
   traceability.yaml REQ→코드/테스트 연결 (연결 건수만 집계)
   .harness/spec-snapshot.yaml  render_specs가 남긴 직전 스냅샷 (--changes 비교 기준)
-  .harness/last-verify.json    verify.sh 마지막 실행 기록 (품질 탭 신선도)
-  reports/execution-events.jsonl 실행 이벤트 원장 (실행 탭 오피스/타임라인)
+  .harness/last-verify.json    verify.sh 마지막 실행 기록 (검증 탭 신선도)
+  reports/execution-events.jsonl 실행 이벤트 원장 (에이전트 탭 오피스/타임라인, 검증 탭 게이트·리워드 해킹 기록)
+  .harness/interview-state.yaml  현재 진행 단계(stage 기록만, 없으면 기록 없음)
 
 모든 쓰기 경로(--write/--output/--html)는 실경로 기준 프로젝트 안이어야
 하며, 밖을 가리키는 symlink면 거부한다.
 파일 기반 보고다. 대시보드는 두 가지로 본다. 정적 파일
 (--html, 기본 docs/pm-dashboard.html)은 생성 시점 스냅샷이며
 실시간이 아니다. 서버 접속(--serve)은 별도 대시보드가 아니라
-같은 대시보드(기존 탭+실행 탭)를 로컬 서버 프로세스 하나로
-127.0.0.1에만 띄우는 수동 모드다. 주소만 출력하고 자동으로
-열지 않으며, 실행 탭이 /api/execution-events를 polling해
-갱신된다. 종료는 서버를 띄운 터미널에서 Ctrl+C다.
-세션 시작 자동 생성/열기는 없다. 대시보드에서는 모든 탭의 REQ 행과
+같은 대시보드(개요/요구사항/진척율/검증/변경이력/에이전트/그래프
+탭)를 로컬 서버 프로세스 하나로 127.0.0.1에만 띄운다. 주소만
+출력하고 브라우저를 자동으로 열지 않으며, 에이전트 탭과
+개요의 에이전트 상태 요약이 /api/execution-events를 polling해
+갱신된다. 기록이 없는 탭(검증/변경이력/에이전트/그래프)은
+버튼·패널을 만들지 않으며, 기록이 생긴 뒤 다시 생성하면
+(서버 모드는 새로고침하면) 다시 나타난다. 개요/요구사항/
+진척율은 항상 표시한다. pm.dashboard_server=auto(기본)면 SessionStart 훅이
+--ensure-server로 서버를 자동 실행해 주소를 출력하고, 이미 떠
+있으면 중복 실행하지 않는다 (off면 자동 실행 없음, 수동 --serve는
+가능). --server-status/--stop-server로 확인·종료한다. 수동
+--serve 종료는 서버를 띄운 터미널에서 Ctrl+C다.
+세션 시작 자동 생성/브라우저 열기는 없다. 대시보드에서는 모든 탭의 REQ 행과
 그래프 노드를 선택하면 같은 상세 패널에 원장 필드(있는 것만)가 열린다. 상태값은
 todo|in-progress|in-review|done|blocked이며 구버전 pending은 todo로
 매핑해 읽는다.
@@ -34,8 +43,13 @@ import html as _html
 import json
 import os
 import re
+import signal
+import subprocess
 import sys
+import time
+import urllib.error
 import urllib.parse
+import urllib.request
 for _stream in (sys.stdout, sys.stderr):
     try:
         _stream.reconfigure(encoding="utf-8", errors="replace")
@@ -64,7 +78,7 @@ DIFF_FIELDS = ("title", "priority", "owner", "due", "milestone", "status",
 # (합격 기준이 조용히 바뀌는 것을 변경 이력에서 보이게 하되, 본문
 # 전체를 diff에 복제하지 않는다).
 CONTENT_DIFF_FIELDS = ("acceptance", "policy_rules", "exceptions")
-# verify 신선도: 마지막 실행이 이보다 오래되면 품질 탭에 오래됨 경고.
+# verify 신선도: 마지막 실행이 이보다 오래되면 검증 탭에 오래됨 경고.
 LAST_VERIFY_STALE_DAYS = 7
 
 # --- YAML 입력 상한 (생성 스크립트 내장 복사본) ---
@@ -198,7 +212,6 @@ def _yaml_check_value(value):
 
     measure(value)
     return value
-
 
 
 _ANCHOR_TOKEN_RE = re.compile(
@@ -909,7 +922,7 @@ def load_last_verify(root, today=None):
     """verify.sh가 남긴 .harness/last-verify.json 신선도 판정.
 
     기록이 없거나 깨졌으면 available=False — 오래된 통과 기록이
-    최신처럼 보이지 않게 품질 탭에 '기록 없음'으로 표시한다.
+    최신처럼 보이지 않게 검증 탭에 '기록 없음'으로 표시한다.
     """
     path = os.path.join(root, ".harness", "last-verify.json")
     try:
@@ -949,6 +962,49 @@ EXECUTION_STATUS_LABELS = {
     "blocked": "차단됨", "done": "완료", "skipped": "건너뜀",
     "waiting": "대기 중",
 }
+# 상단 에이전트 요약용 짧은 상태 표기 (작업 중/대기/완료/차단 중심)
+AGENT_STATUS_LABELS = {
+    "running": "작업 중", "passed": "완료", "failed": "실패",
+    "blocked": "차단", "done": "완료", "skipped": "건너뜀",
+    "waiting": "대기",
+}
+INTERVIEW_STATE_REL = ".harness/interview-state.yaml"
+STAGE_LABELS = {
+    "interview": "인터뷰", "spec": "스펙 확정",
+    "implementation": "구현", "verification": "검증",
+    "done": "완료",
+}
+_STAGE_ALIASES = {
+    "interview": "interview", "인터뷰": "interview",
+    "spec": "spec", "스펙": "spec", "스펙 확정": "spec",
+    "implementation": "implementation", "구현": "implementation",
+    "verification": "verification", "검증": "verification",
+    "done": "done", "완료": "done",
+}
+
+
+def load_stage(root):
+    """현재 진행 단계는 state의 stage 기록만 읽는다.
+
+    파일이 없거나 stage가 없거나 알 수 없는 값이면 원장 상태로
+    추정하지 않고 기록 없음(available=False)으로 둔다. 프로젝트
+    밖을 가리키는 symlink도 읽지 않는다.
+    """
+    empty = {"available": False, "stage": None, "label": "기록 없음",
+             "path": INTERVIEW_STATE_REL}
+    path = os.path.join(root, INTERVIEW_STATE_REL)
+    if _check_write_path(root, path, "인터뷰 상태 경로"):
+        return empty
+    data, _err = load_yaml_file(path)
+    if not isinstance(data, dict):
+        return empty
+    raw = data.get("stage")
+    stage = (_STAGE_ALIASES.get(raw.strip().lower())
+             if isinstance(raw, str) else None)
+    if stage is None:
+        return empty
+    return {"available": True, "stage": stage,
+            "label": STAGE_LABELS[stage], "path": INTERVIEW_STATE_REL}
 
 
 def _execution_text(value, limit=160):
@@ -1070,7 +1126,8 @@ def summarize_execution(events, now=None):
 
 
 def build_report(items, today, warn_days, trace_entries, warnings,
-                 tdd_mode="off", last_verify=None, execution=None):
+                 tdd_mode="off", last_verify=None, execution=None,
+                 stage=None):
     by_status = {s: 0 for s in STATUSES}
     by_owner, by_milestone = {}, {}
     overdue, due_soon, blocked = [], [], []
@@ -1197,6 +1254,9 @@ def build_report(items, today, warn_days, trace_entries, warnings,
         "execution": execution or {"available": False,
                                     "path": EXECUTION_EVENTS_REL,
                                     "events": [], "agents": []},
+        "stage": stage or {"available": False, "stage": None,
+                           "label": "기록 없음",
+                           "path": INTERVIEW_STATE_REL},
         "traceability": {
             "entries": len(trace_entries),
             "linked": len(linked),
@@ -1315,7 +1375,14 @@ def render_markdown(report):
              f"> 읽은 파일: {', '.join(report['sources']) or '(없음)'}",
              ""]
     comp = report["completion"]
+    stage = report.get("stage") or {}
     lines += ["## 요약",
+              f"- 현재 진행 단계: {stage.get('label') or '기록 없음'}"
+              + ("" if stage.get("available") else
+                 " (.harness/interview-state.yaml stage 기록 없음 — "
+                 "원장 상태로 추정하지 않음)"),
+              f"- 요구사항 구현 진척율: {comp['rate'] * 100:.1f}% "
+              f"(완료 {comp['done']}/전체 {report['total']}건)",
               f"- 전체 {report['total']}건, 완료 {comp['done']}건",
               f"- 완료율 (건수 기준): {comp['rate'] * 100:.1f}%",
               f"- 완료율 (우선순위 가중 must=3/should=2/could=1): "
@@ -1382,17 +1449,24 @@ def render_markdown(report):
             if not (changes["added"] or changes["removed"] or changes["changed"]):
                 lines.append("- 변경 없음")
     execution = report.get("execution") or {}
+    lines += ["", "## 에이전트 상태"]
     if execution.get("events"):
-        lines += ["", "## 실행 이벤트",
-                  f"- 최근 이벤트 {len(execution['events'])}건, "
-                  f"에이전트 {len(execution.get('agents') or [])}개 "
-                  f"({execution.get('path')})"]
+        lines.append(
+            f"- 최근 이벤트 {len(execution['events'])}건, "
+            f"에이전트 {len(execution.get('agents') or [])}개 "
+            f"({execution.get('path')})")
         for agent in execution.get("agents") or []:
+            label = AGENT_STATUS_LABELS.get(
+                agent.get("status"), agent.get("status") or "대기")
             lines.append(
-                f"- {agent.get('agent_label')}: "
-                f"{agent.get('task_id') or '-'} "
-                f"{agent.get('status')} "
+                f"- {agent.get('agent_label')}: {label} · "
+                f"맡은 요구사항 "
+                f"{agent.get('req_id') or agent.get('task_id') or '-'} · "
+                f"마지막 이벤트 {agent.get('last_ts') or '-'} "
                 f"(시도 {agent.get('attempts') or 0})")
+    else:
+        lines.append("- 에이전트 상태: 기록 없음 "
+                     "(실행 이벤트 원장에 이벤트 없음 — 추정하지 않음)")
     if report["warnings"]:
         lines += ["", "## 경고"] + [f"- {w}" for w in report["warnings"]]
     return "\n".join(lines) + "\n"
@@ -1469,6 +1543,21 @@ select{font:inherit;color:var(--text);background:var(--panel);
 border:1px solid var(--border);border-radius:6px;padding:4px 8px}
 .summary-line{color:var(--muted);font-size:12px;margin:0 0 12px}
 .summary-line strong{color:var(--text);font-weight:600}
+.progress-overview{border:1px solid var(--border);border-radius:8px;
+padding:16px;margin-bottom:24px}
+.progress-overview h2{margin-bottom:8px}
+.progress-line{margin:0 0 8px;font-variant-numeric:tabular-nums}
+.progress-line .label{color:var(--muted);font-size:12px;margin-right:8px}
+.progress-line strong{font-weight:600}
+.progress-counts{color:var(--muted);font-size:12px;margin:0 0 12px;
+font-variant-numeric:tabular-nums}
+.agent-status-list{list-style:none;margin:0;padding:0}
+.agent-status-list li{display:flex;flex-wrap:wrap;gap:4px 12px;
+padding:6px 0;border-top:1px solid var(--border);font-size:12px;
+font-variant-numeric:tabular-nums}
+.agent-status-list li:first-child{border-top:none}
+.agent-status-list .who{font-weight:600}
+.agent-status-list .what{color:var(--muted);overflow-wrap:anywhere}
 ul.plain{margin:0;padding-left:18px}
 .skeleton{margin-bottom:24px}
 .skeleton-bar{height:14px;background:var(--surface);border:1px solid var(--border);
@@ -1697,12 +1786,12 @@ _DASHBOARD_JS = """
   if(filter){
     filter.addEventListener('change',function(){
       var owner=filter.value,visible=0;
-      document.querySelectorAll('#dev-req-table tbody tr[data-owner]').forEach(function(row){
+      document.querySelectorAll('#requirements-table tbody tr[data-owner]').forEach(function(row){
         var show=!owner||row.getAttribute('data-owner')===owner;
         row.hidden=!show;
         if(show){visible+=1;}
       });
-      var empty=document.getElementById('dev-filter-empty');
+      var empty=document.getElementById('requirements-filter-empty');
       if(empty){empty.hidden=visible>0;}
     });
   }
@@ -1925,7 +2014,9 @@ _DASHBOARD_JS = """
       });
     });
   }
-  // 실행 탭: 서버 모드에서만 이벤트 엔드포인트를 polling한다.
+  // 에이전트 탭·개요 요약: 서버 모드에서만 이벤트를 polling한다.
+  // 에이전트 탭이 숨겨진 경우에도 앵커(execution-root)가 남아
+  // 개요 요약만 갱신되고, 오피스 영역 부재는 renderExec가 넘긴다.
   // 이벤트 문자열은 textContent로만 넣는다 (XSS 방지).
   var execRoot=document.getElementById('execution-root');
   if(execRoot){
@@ -2088,8 +2179,57 @@ _DASHBOARD_JS = """
       return Math.floor(sec/3600)+'시간 '+
         Math.floor((sec%3600)/60)+'분';
     }
+    var agentLabels={running:'작업 중',passed:'완료',failed:'실패',
+      blocked:'차단',done:'완료',skipped:'건너뜀',waiting:'대기'};
+    function renderAgentSummary(agents){
+      var tbody=document.getElementById('agent-summary-body');
+      if(tbody){
+        tbody.textContent='';
+        if(!agents.length){
+          var tr0=el('tr');
+          var td0=el('td',null,
+            '기록 없음 — 실행 이벤트 원장에 이벤트가 없습니다. '+
+            '추정하지 않습니다.');
+          td0.colSpan=4;tr0.appendChild(td0);tbody.appendChild(tr0);
+        }
+        agents.forEach(function(agent){
+          var tr=el('tr');
+          tr.appendChild(el('td',null,agent.agent_label||'에이전트'));
+          tr.appendChild(el('td',null,
+            agentLabels[agent.status]||agent.status||'대기'));
+          tr.appendChild(el('td',null,
+            agent.req_id||agent.task_id||'-'));
+          tr.appendChild(el('td',null,
+            String(agent.last_ts||'-').replace('T',' ').slice(0,19)));
+          tbody.appendChild(tr);
+        });
+      }
+      var list=document.getElementById('agent-status-list');
+      if(!list){return;}
+      list.textContent='';
+      if(!agents.length){
+        var li0=el('li');
+        li0.appendChild(el('span','what',
+          '기록 없음 — 실행 이벤트 원장에 이벤트가 없습니다. '+
+          '추정하지 않습니다.'));
+        list.appendChild(li0);
+        return;
+      }
+      agents.forEach(function(agent){
+        var li=el('li');
+        li.appendChild(el('span','who',agent.agent_label||'에이전트'));
+        li.appendChild(el('span',null,
+          agentLabels[agent.status]||agent.status||'대기'));
+        li.appendChild(el('span','what',
+          '맡은 요구사항 '+(agent.req_id||agent.task_id||'-')+
+          ' · 마지막 이벤트 '+
+          String(agent.last_ts||'-').replace('T',' ').slice(0,19)));
+        list.appendChild(li);
+      });
+    }
     function renderExec(data){
       lastData=data;
+      renderAgentSummary((data&&data.agents)||[]);
       var office=document.getElementById('exec-office');
       var detail=document.getElementById('exec-detail');
       var timeline=document.getElementById('exec-timeline');
@@ -2184,11 +2324,11 @@ _DASHBOARD_JS = """
 
 _TAB_ICONS = {
     "overview": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
-    "dev": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6"/></svg>',
-    "pm": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>',
-    "quality": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>',
+    "requirements": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>',
+    "progress": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+    "verification": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>',
     "changes": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/><path d="M12 7v5l3 3"/></svg>',
-    "execution": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="m10 8 5 2-5 2zM9 20h6"/></svg>',
+    "agents": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c.6-3.2 3-5 6-5s5.4 1.8 6 5"/><circle cx="17.5" cy="9.5" r="2.5"/><path d="M16.5 15.2c2.4.3 4 1.9 4.5 4.8"/></svg>',
     "graph": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.5 6h9M6.5 8l4 7.5M17.5 8l-4 7.5"/></svg>',
 }
 
@@ -2277,7 +2417,6 @@ def _yes_no(value, na=False):
         return '<span class="na">해당 없음</span>'
     return '<span class="yes">있음</span>' if value \
         else '<span class="no">없음</span>'
-
 
 
 def _truncate_text(text, limit):
@@ -2615,7 +2754,6 @@ def _req_detail_panel(report):
             + "".join(articles) + "</aside>")
 
 
-
 def _fmt_elapsed(seconds):
     if seconds is None:
         return "-"
@@ -2778,8 +2916,8 @@ def _desk_svg(agent):
           '<path d="M24 89v14M136 89v14" class="desk-leg"/></svg>')
 
 
-def _execution_panel(report, live=False):
-    """실행 탭: 오피스(책상) + 에이전트 상세 + 타임라인.
+def _agents_panel(report, live=False):
+    """에이전트 탭: 에이전트별 상태 표 + 오피스(책상) + 상세 + 타임라인.
 
     정적 파일에서는 생성 시점 스냅샷, 서버 모드에서는 JS가
     /api/execution-events를 polling해 같은 영역을 갱신한다.
@@ -2788,9 +2926,9 @@ def _execution_panel(report, live=False):
     agents = execution.get("agents") or []
     events = execution.get("events") or []
     if live:
-        note = ("로컬 서버 접속 중입니다. 실행 탭은 이벤트를 "
-                "2초마다 polling해 갱신됩니다. 서버 종료는 띄운 "
-                "터미널에서 Ctrl+C입니다.")
+        note = ("로컬 서버 접속 중입니다. 에이전트 탭과 개요의 "
+                "에이전트 상태 요약은 이벤트를 2초마다 polling해 "
+                "갱신됩니다. 서버 종료는 띄운 터미널에서 Ctrl+C입니다.")
     else:
         note = ("정적 파일, 생성 시점 스냅샷입니다. "
                 "실시간이 아닙니다. 실시간으로 보려면 "
@@ -2852,12 +2990,31 @@ def _execution_panel(report, live=False):
     empty_hidden = " hidden" if agents else ""
     data_json = json.dumps(execution, ensure_ascii=False).replace(
         "</", "<\\/")
+    if agents:
+        summary_rows = "".join(
+            f"<tr><td>{_esc(a.get('agent_label'))}</td>"
+            f"<td>{_esc(_agent_status_text(a)[0])}</td>"
+            f"<td>{_esc(_agent_status_text(a)[1])}</td>"
+            f"<td>{_esc(_agent_status_text(a)[2])}</td></tr>"
+            for a in agents)
+    else:
+        summary_rows = ('<tr><td colspan="4">기록 없음 — 실행 이벤트 '
+                        '원장에 이벤트가 없습니다. 추정하지 않습니다.'
+                        "</td></tr>")
+    summary = (
+        '<section class="panel"><h2>에이전트별 상태</h2>'
+        '<div class="table-wrap"><table id="agent-summary-table">'
+        "<thead><tr><th>에이전트</th><th>상태</th>"
+        "<th>맡은 요구사항</th><th>마지막 이벤트</th></tr></thead>"
+        f'<tbody id="agent-summary-body">{summary_rows}</tbody>'
+        "</table></div></section>")
     return (
-        '<section class="panel"><h2>에이전트 오피스</h2>'
+        summary
+        + '<section class="panel"><h2>에이전트 오피스</h2>'
         f'<p class="exec-note">{_esc(note)}</p>'
         f'<div id="execution-root" data-live="{"1" if live else "0"}">'
         f'<div class="empty-state" id="exec-empty"{empty_hidden}>'
-        '실행 이벤트가 없습니다. 랄프 루프가 '
+        '기록 없음 — 실행 이벤트가 없습니다. 랄프 루프가 '
         'reports/execution-events.jsonl에 이벤트를 기록하면 '
         '여기에 표시됩니다.</div>'
         f'<div class="exec-office" id="exec-office">'
@@ -2874,11 +3031,153 @@ def _execution_panel(report, live=False):
         '</div></section>')
 
 
+def _agent_status_text(agent):
+    label = AGENT_STATUS_LABELS.get(
+        agent.get("status"), agent.get("status") or "대기")
+    req = agent.get("req_id") or agent.get("task_id") or "-"
+    ts = str(agent.get("last_ts") or "-").replace("T", " ")[:19]
+    return label, req, ts
+
+
+def _progress_overview(report):
+    """개요 탭 요약: 현재 진행 단계·구현 진척율·에이전트 상태.
+
+    단계는 state stage 기록만, 에이전트는 실행 이벤트 원장 요약만
+    읽는다. 기록이 없으면 '기록 없음'으로 두고 추정하지 않는다.
+    """
+    comp = report["completion"]
+    rate = comp["rate"] * 100
+    stage = report.get("stage") or {}
+    stage_text = stage.get("label") or "기록 없음"
+    counts = " · ".join(
+        f"{STATUS_LABELS[s]} {report['by_status'].get(s, 0)}건"
+        for s in STATUSES)
+    agents = (report.get("execution") or {}).get("agents") or []
+    if agents:
+        rows = []
+        for agent in agents:
+            label, req, ts = _agent_status_text(agent)
+            rows.append(
+                f'<li><span class="who">'
+                f'{_esc(agent.get("agent_label"))}</span>'
+                f'<span>{_esc(label)}</span>'
+                f'<span class="what">맡은 요구사항 {_esc(req)} · '
+                f'마지막 이벤트 {_esc(ts)}</span></li>')
+        agent_html = ('<ul class="agent-status-list" '
+                      'id="agent-status-list">' + "".join(rows) + "</ul>")
+    else:
+        agent_html = ('<ul class="agent-status-list" '
+                      'id="agent-status-list"><li>'
+                      '<span class="what">기록 없음 — 실행 이벤트 '
+                      '원장에 이벤트가 없습니다. 추정하지 않습니다.'
+                      "</span></li></ul>")
+    return (
+        '<section class="progress-overview" '
+        'aria-label="진행 현황 요약">'
+        "<h2>진행 현황</h2>"
+        f'<p class="progress-line"><span class="label">'
+        f"현재 진행 단계</span><strong>{_esc(stage_text)}</strong></p>"
+        f'<p class="progress-line"><span class="label">'
+        f"요구사항 구현 진척율</span><strong>{rate:.1f}%</strong> "
+        f"(완료 {comp['done']}/전체 {report['total']}건)</p>"
+        f"{_bar(rate)}"
+        f'<p class="progress-counts">{_esc(counts)}</p>'
+        '<p class="progress-line"><span class="label">'
+        "에이전트 상태</span></p>"
+        + agent_html + "</section>")
+
+
+def _is_verify_event(event):
+    return event.get("event") == "verify_finished" \
+        or event.get("agent_role") == "verify"
+
+
+def _is_gate_event(event):
+    name = str(event.get("event") or "")
+    return name.startswith("gate_") \
+        or name.startswith("preflight_") \
+        or event.get("agent_role") == "gate"
+
+
+def _is_reward_event(event):
+    text = f"{event.get('event') or ''} {event.get('message') or ''}"
+    return "리워드 해킹" in text or "reward" in text.lower()
+
+
+def _dashboard_tab_visibility(report):
+    """기록이 있는 탭만 표시한다 (개요/요구사항/진척율은 항상).
+
+    - 검증: last-verify 기록이나 verify/게이트/리워드 해킹 이벤트가
+      하나라도 있을 때. 전부 없으면 품질 표까지 함께 숨긴다.
+    - 변경이력: 스냅샷 대비 추가/삭제/변경이 실제로 있을 때.
+      스냅샷이 없거나 변경이 없으면 '없음'만 보여 주는 탭이라 숨긴다.
+    - 에이전트: 실행 이벤트가 있을 때.
+    - 그래프: 요구사항이 있을 때.
+    기록이 생긴 뒤 다시 생성하면(서버 모드는 새로고침하면) 나타난다.
+    """
+    events = (report.get("execution") or {}).get("events") or []
+    last_verify = (report.get("quality") or {}).get("last_verify") or {}
+    changes = report.get("changes") or {}
+    return {
+        "verification": bool(last_verify.get("available")) or any(
+            _is_verify_event(e) or _is_gate_event(e)
+            or _is_reward_event(e) for e in events),
+        "changes": bool(changes.get("available")) and bool(
+            changes.get("added") or changes.get("removed")
+            or changes.get("changed")),
+        "agents": bool(events),
+        "graph": bool(report.get("items") or report.get("total")),
+    }
+
+
+def _verification_records(report):
+    """검증 탭 기록: verify·게이트·리워드 해킹 이벤트만 추린다.
+
+    실행 이벤트 원장에 있는 기록만 표시하고, 없으면 각 절에
+    '기록 없음'으로 둔다. 게이트는 실패 이벤트만 기록되므로
+    기록이 없다고 통과로 읽지 않게 문구를 함께 둔다.
+    """
+    events = (report.get("execution") or {}).get("events") or []
+
+    def section(title, matched, empty_text):
+        if not matched:
+            return (f'<section class="panel"><h2>{title}</h2>'
+                    + _empty(empty_text) + "</section>")
+        rows = []
+        for e in reversed(matched[-20:]):
+            status = e.get("status") or ""
+            rows.append(
+                f"<tr><td>{_esc(str(e.get('ts') or '')[:19].replace('T', ' '))}</td>"
+                f"<td>{_esc(e.get('req_id') or e.get('task_id') or '-')}</td>"
+                f"<td>{_esc(EXECUTION_STATUS_LABELS.get(status, status))}</td>"
+                f"<td>{_esc(e.get('message') or e.get('event') or '')}</td></tr>")
+        return (f'<section class="panel"><h2>{title}</h2>'
+                '<div class="table-wrap"><table><thead><tr><th>시각</th>'
+                "<th>요구사항</th><th>결과</th><th>내용</th></tr></thead>"
+                f"<tbody>{''.join(rows)}</tbody></table></div></section>")
+
+    return (
+        section("verify 결과 기록",
+                [e for e in events if _is_verify_event(e)],
+                "기록 없음 — verify 실행 이벤트가 없습니다. "
+                "추정하지 않습니다.")
+        + section("게이트 기록",
+                  [e for e in events if _is_gate_event(e)],
+                  "기록 없음 — 게이트 이벤트가 없습니다. 게이트는 "
+                  "실패할 때만 기록되므로 통과를 뜻하지 않습니다.")
+        + section("리워드 해킹 검사 기록",
+                  [e for e in events if _is_reward_event(e)],
+                  "기록 없음 — 리워드 해킹 검사 이벤트가 없습니다. "
+                  "추정하지 않습니다."))
+
+
 def render_html(report, live=False):
-    """자급자족 HTML 대시보드 (탭: 개요/개발/PM/품질/변경 이력/실행/그래프).
+    """자급자족 HTML 대시보드 (탭: 개요/요구사항/진척율/검증/변경이력/에이전트/그래프).
 
     정적 파일(--html)과 로컬 서버(--serve)가 같은 렌더러를 쓴다.
-    live=True면 실행 탭이 이벤트 엔드포인트를 polling한다.
+    live=True면 에이전트 탭과 개요 요약이 이벤트 엔드포인트를
+    polling한다. 기록이 없는 검증/변경이력/에이전트/그래프 탭은
+    만들지 않는다 (_dashboard_tab_visibility 참조).
 
     외부 참조 없이 인라인 CSS/JS만 쓴다. 무채색 위주에 강조색은
     --accent 하나, 상태 표시(정상/주의/위험)에만 상태 색을 쓴다.
@@ -2919,48 +3218,28 @@ def render_html(report, live=False):
         if s not in STATUSES:
             status_rows += (f"<tr><td>{_badge(s)} (알 수 없는 상태)</td>"
                             f'<td class="num">{n}</td></tr>')
-    milestone_mini = "".join(
-        f"<tr><td>{_esc(name)}</td>"
-        f'<td class="num">{v["done"]}/{v["total"]}</td>'
-        f"<td>{_bar(v['done'] / v['total'] * 100 if v['total'] else 0)}</td></tr>"
-        for name, v in sorted(report["by_milestone"].items()))
     overview = (
-        '<section class="panel"><h2>완료율</h2>'
-        f'<p class="summary-line">건수 기준 <strong>{rate:.1f}%</strong>'
-        f' · 우선순위 가중 <strong>{wrate:.1f}%</strong>'
-        f' ({comp["weighted_done"]}/{comp["weighted_total"]})</p>'
-        f'{_bar(rate)}</section>'
-        '<section class="panel"><h2>상태별 건수</h2>'
-        '<div class="table-wrap"><table><thead><tr><th>상태</th>'
-        f'<th class="num">건수</th></tr></thead><tbody>{status_rows}'
-        "</tbody></table></div></section>"
-        '<section class="panel"><h2>마일스톤 진행</h2>'
-        + (f'<div class="table-wrap"><table><thead><tr><th>마일스톤</th>'
-           f'<th class="num">완료</th><th>진행</th></tr></thead>'
-           f"<tbody>{milestone_mini}</tbody></table></div>"
-           if milestone_mini else _empty("마일스톤이 없습니다."))
-        + "</section>"
-        '<section class="panel"><h2>요구사항</h2>'
-        '<p class="summary-line">REQ를 선택하면 상세 패널이 열립니다.</p>'
-        + _req_table(items) + "</section>")
-
-    # --- 개발 ---
+        _progress_overview(report)
+        + '<section class="panel"><h2>오늘 할 일</h2>'
+        '<p class="summary-line">기한 초과·차단·기한 임박 순으로 먼저 '
+        "처리할 항목입니다. REQ를 선택하면 상세 패널이 열립니다.</p>"
+        + _req_table(report.get("today_actions") or [],
+                     extra=_reason_cell)
+        + "</section>")
+    # --- 요구사항 ---
     owners = sorted({i["owner"] for i in items if i.get("owner")})
     options = '<option value="">전체 담당자</option>' + "".join(
         f'<option value="{_esc(o)}">{_esc(o)}</option>' for o in owners)
-    dev = (
-        '<section class="panel"><h2>오늘 할 일</h2>'
-        '<p class="summary-line">기한 초과·차단·기한 임박 순으로 먼저 '
-        "처리할 항목입니다.</p>"
-        + _req_table(report.get("today_actions") or [], extra=_reason_cell)
-        + '</section><section class="panel"><h2>전체 요구사항</h2>'
+    requirements_panel = (
+        '<section class="panel"><h2>전체 요구사항</h2>'
+        '<p class="summary-line">REQ를 선택하면 상세 패널이 열립니다.</p>'
         f'<div class="filter-row"><label for="owner-filter">담당자</label>'
         f'<select id="owner-filter">{options}</select></div>'
-        + _req_table(items, table_id="dev-req-table", owner_attr=True)
-        + '<div class="empty-state" id="dev-filter-empty" hidden>'
-          "선택한 담당자의 요구사항이 없습니다.</div></section>")
-
-    # --- PM ---
+        + _req_table(items, table_id="requirements-table",
+                     owner_attr=True)
+        + '<div class="empty-state" id="requirements-filter-empty" '
+          'hidden>선택한 담당자의 요구사항이 없습니다.</div></section>')
+    # --- 진척율 ---
     milestone_rows = []
     for name, v in sorted(report["by_milestone"].items()):
         pct = v["done"] / v["total"] * 100 if v["total"] else 0.0
@@ -2991,7 +3270,17 @@ def render_html(report, live=False):
             f"<td>{_esc(since or '미기록')}</td>"
             f'<td class="num">{duration}</td>'
             f"<td>{_links_html(i)}</td></tr>")
-    pm_panel = (
+    progress_panel = (
+        '<section class="panel"><h2>완료율</h2>'
+        f'<p class="summary-line">건수 기준 <strong>{rate:.1f}%</strong>'
+        f' (완료 {comp["done"]}/전체 {report["total"]}건)'
+        f' · 우선순위 가중 <strong>{wrate:.1f}%</strong>'
+        f' ({comp["weighted_done"]}/{comp["weighted_total"]})</p>'
+        f'{_bar(rate)}</section>'
+        '<section class="panel"><h2>상태별 건수</h2>'
+        '<div class="table-wrap"><table><thead><tr><th>상태</th>'
+        f'<th class="num">건수</th></tr></thead><tbody>{status_rows}'
+        "</tbody></table></div></section>"
         '<section class="panel"><h2>마일스톤</h2>'
         + (f'<div class="table-wrap"><table><thead><tr><th>마일스톤</th>'
            f'<th class="num">완료</th><th>진행</th>'
@@ -3005,7 +3294,7 @@ def render_html(report, live=False):
            f'<th class="num">차단 기간</th><th>링크</th></tr></thead>'
            f"<tbody>{''.join(blocked_rows)}</tbody></table></div>"
            if blocked_rows else _empty("차단된 요구사항이 없습니다."))
-        + '</section><section class="panel"><h2>담당자별 현황</h2>'
+        + '</section><section class="panel"><h2>담당자별 진척율</h2>'
         + (f'<div class="table-wrap"><table><thead><tr><th>담당자</th>'
            f'<th class="num">전체</th><th class="num">완료</th>'
            f'<th class="num">완료율</th></tr></thead>'
@@ -3014,7 +3303,7 @@ def render_html(report, live=False):
         + f'<p class="summary-line">담당 미정 {len(report["owner_missing"])}건'
           f' · 기한 미정 {len(report["due_missing"])}건</p></section>')
 
-    # --- 품질 ---
+    # --- 검증 ---
     tdd_mode = quality.get("tdd_mode") or "off"
     last_verify = quality.get("last_verify") or {}
     if last_verify.get("available"):
@@ -3048,8 +3337,8 @@ def render_html(report, live=False):
             f"<td>{_yes_no(q['verify_linked'])}</td>"
             f"<td>{evidence_cell}</td>"
             f"<td>{_yes_no(q['tdd_evidence'], na=(tdd_mode == 'off'))}</td></tr>")
-    quality_panel = (
-        '<section class="panel"><h2>검증 상태</h2>'
+    verification_panel = (
+        '<section class="panel"><h2>verify 결과</h2>'
         f'<p class="summary-line">{verify_freshness}</p>'
         f'<p class="summary-line">TDD 모드 <strong>{_esc(tdd_mode)}</strong>'
         f' · 수용 기준 없음 {quality.get("acceptance_missing", 0)}건'
@@ -3070,9 +3359,10 @@ def render_html(report, live=False):
           "TDD 증거는 REQ의 tdd_evidence 기록 기준입니다. "
           "마지막 verify 실행은 verify.sh가 남긴 "
           ".harness/last-verify.json 기준이라, 기록이 없거나 오래됐으면 "
-          "통과 기록을 최신으로 보지 마세요.</p></section>")
+          "통과 기록을 최신으로 보지 마세요.</p></section>"
+        + _verification_records(report))
 
-    # --- 변경 이력 ---
+    # --- 변경이력 ---
     if not changes or not changes.get("available"):
         message = (changes or {}).get(
             "message", "변경 이력을 계산할 수 없습니다.")
@@ -3114,11 +3404,38 @@ def render_html(report, live=False):
         warnings_html = ('<section class="panel"><h2>경고</h2>'
                          f'<ul class="plain">{lis}</ul></section>')
 
-    tabs = [("overview", "개요", overview), ("dev", "개발", dev),
-            ("pm", "PM", pm_panel), ("quality", "품질", quality_panel),
-            ("changes", "변경 이력", changes_panel),
-            ("execution", "실행", _execution_panel(report, live=live)),
-            ("graph", "그래프", _graph_panel(report))]
+    # 기록이 없는 탭은 버튼·패널을 만들지 않는다. 탭 JS는 존재하는
+    # 탭만 순회하고, 숨긴 탭을 가리키는 해시는 무시된다.
+    visible = _dashboard_tab_visibility(report)
+    tabs = [("overview", "개요", overview),
+            ("requirements", "요구사항", requirements_panel),
+            ("progress", "진척율", progress_panel)]
+    if visible["verification"]:
+        tabs.append(("verification", "검증", verification_panel))
+    if visible["changes"]:
+        tabs.append(("changes", "변경이력", changes_panel))
+    if visible["agents"]:
+        tabs.append(("agents", "에이전트",
+                     _agents_panel(report, live=live)))
+    if visible["graph"]:
+        tabs.append(("graph", "그래프", _graph_panel(report)))
+    # 서버 모드에서 에이전트 탭이 숨겨져도 개요의 에이전트 상태
+    # 요약 polling은 유지한다 (기록이 생기면 새로고침 시 탭 표시).
+    live_anchor = ('<div id="execution-root" data-live="1" hidden></div>'
+                   if live and not visible["agents"] else "")
+    if live and visible["agents"]:
+        mode_text = ("로컬 서버 접속 중 — 에이전트 탭과 개요 요약은 "
+                     "실시간 갱신, 다른 탭은 새로고침 시 최신화됩니다. "
+                     "기록 없는 탭은 숨겨집니다. 종료는 Ctrl+C.")
+    elif live:
+        mode_text = ("로컬 서버 접속 중 — 개요의 에이전트 상태 요약은 "
+                     "실시간 갱신되며, 실행 기록이 생기면 새로고침 시 "
+                     "에이전트 탭이 표시됩니다. 기록 없는 탭은 "
+                     "숨겨집니다. 종료는 Ctrl+C.")
+    else:
+        mode_text = ("정적 파일 스냅샷 — 생성 시점 기준이며 실시간이 "
+                     "아닙니다. 기록 없는 탭은 숨겨지며, 원장을 고친 "
+                     "뒤 다시 생성하세요.")
     tab_buttons = "".join(
         f'<button class="tab" role="tab" id="tab-{key}" '
         f'aria-controls="panel-{key}" '
@@ -3145,13 +3462,14 @@ def render_html(report, live=False):
 <h1>{_esc(project)} PM 대시보드</h1>
 <p class="meta">생성 시각 {_esc(report.get('generated_at') or '')} ·
 기준일 {_esc(report['today'])} · pm.mode={_esc(report['pm_mode'])} ·
-{'로컬 서버 접속 중 — 실행 탭은 실시간 갱신, 다른 탭은 새로고침 시 최신화됩니다. 종료는 Ctrl+C.' if live else '정적 파일 스냅샷 — 생성 시점 기준이며 실시간이 아닙니다. 원장을 고친 뒤 다시 생성하세요.'}</p>
+{mode_text}</p>
 <div class="skeleton" id="skeleton" aria-hidden="true">
 <div class="skeleton-bar short"></div><div class="skeleton-bar"></div>
 <div class="skeleton-bar mid"></div></div>
 <div class="kpis">{kpis}</div>
 <div class="tabs" role="tablist" aria-label="대시보드 보기">{tab_buttons}</div>
 {panels}
+{live_anchor}
 {_req_detail_panel(report)}
 {warnings_html}
 </main>
@@ -3194,14 +3512,231 @@ def _resolve_write_dest(root, dest, label):
     return os.path.normpath(joined), None
 
 
-def serve_dashboard(root, port, build_current_report):
+DASHBOARD_SERVICE = "harness-interview-dashboard"
+DASHBOARD_DEFAULT_PORT = 8765
+DASHBOARD_PORT_SCAN = 20
+
+
+def _dashboard_project_id(root):
+    """서버 신원 확인용 프로젝트 식별자 (경로 자체는 노출하지 않는다)."""
+    return hashlib.sha256(
+        os.path.realpath(root).encode("utf-8")).hexdigest()[:16]
+
+
+def _dashboard_state_path(root):
+    return os.path.join(root, ".harness", "dashboard-server.json")
+
+
+def _dashboard_log_path(root):
+    return os.path.join(root, ".harness", "dashboard-server.log")
+
+
+def _dashboard_health(port, timeout=0.7):
+    """127.0.0.1:port의 대시보드 신원. 아니면 None."""
+    try:
+        with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/health",
+                timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+    if not isinstance(data, dict) \
+            or data.get("service") != DASHBOARD_SERVICE:
+        return None
+    return data
+
+
+def _read_dashboard_state(root):
+    path = _dashboard_state_path(root)
+    if os.path.islink(path) or not os.path.isfile(path):
+        return None
+    try:
+        if os.path.getsize(path) > 64 * 1024:
+            return None
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write_dashboard_state(root, port):
+    """서버 상태 기록. 프로젝트 밖 symlink면 쓰지 않는다."""
+    if _check_write_path(root, ".harness/dashboard-server.json",
+                         "대시보드 서버 상태 경로"):
+        return
+    path = _dashboard_state_path(root)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + f".tmp{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            json.dump({
+                "service": DASHBOARD_SERVICE,
+                "project_id": _dashboard_project_id(root),
+                "pid": os.getpid(),
+                "port": port,
+                "url": f"http://127.0.0.1:{port}/",
+                "started_at": datetime.datetime.now().astimezone()
+                .isoformat(timespec="seconds"),
+            }, f, ensure_ascii=False, indent=2, sort_keys=True)
+            f.write("\n")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def _clear_dashboard_state(root):
+    state = _read_dashboard_state(root)
+    if state and state.get("pid") == os.getpid():
+        try:
+            os.remove(_dashboard_state_path(root))
+        except OSError:
+            pass
+
+
+def _running_dashboard(root):
+    """신원이 확인된 실행 중 서버 상태. 없으면 None (추정 안 함)."""
+    state = _read_dashboard_state(root)
+    if not state or state.get("project_id") != _dashboard_project_id(root):
+        return None
+    port = state.get("port")
+    if not isinstance(port, int) or not 1 <= port <= 65535:
+        return None
+    health = _dashboard_health(port)
+    if not health or health.get("project_id") != state["project_id"] \
+            or health.get("pid") != state.get("pid") \
+            or health.get("port") != port:
+        return None
+    return state
+
+
+def ensure_dashboard_server(root, port):
+    """세션 시작용: 서버가 없으면 띄우고 주소만 출력한다.
+
+    브라우저는 열지 않는다. 어떤 실패도 세션 시작을 막지 않도록
+    항상 0을 반환한다.
+    """
+    if PM_CONFIG.get("dashboard_server", "auto") == "off":
+        print("대시보드 서버 자동 실행이 꺼져 있습니다 "
+              "(pm.dashboard_server=off). 수동 실행: "
+              "python3 scripts/pm_report.py --serve")
+        return 0
+    running = _running_dashboard(root)
+    if running:
+        print(f"대시보드 서버: {running['url']} "
+              "(이미 실행 중이라 중복 실행하지 않았습니다. "
+              "브라우저는 자동으로 열지 않습니다)")
+        return 0
+    if _check_write_path(root, ".harness/dashboard-server.log",
+                         "대시보드 서버 로그 경로"):
+        print("대시보드 서버를 자동 실행하지 못했습니다: "
+              ".harness가 프로젝트 밖을 가리킵니다. "
+              "수동 실행: python3 scripts/pm_report.py --serve")
+        return 0
+    log_path = _dashboard_log_path(root)
+    try:
+        os.makedirs(os.path.dirname(log_path), exist_ok=True)
+        log = open(log_path, "a", encoding="utf-8", newline="\n")
+    except OSError as e:
+        print(f"대시보드 서버를 자동 실행하지 못했습니다: {e} — "
+              "수동 실행: python3 scripts/pm_report.py --serve")
+        return 0
+    cmd = [sys.executable, os.path.abspath(__file__),
+           "--project-dir", root, "--serve", "--port", str(port),
+           "--server-auto-child"]
+    kwargs = {"cwd": root, "stdin": subprocess.DEVNULL,
+              "stdout": log, "stderr": log, "close_fds": True}
+    if os.name == "nt":
+        kwargs["creationflags"] = (getattr(subprocess,
+                                           "CREATE_NEW_PROCESS_GROUP", 0)
+                                   | getattr(subprocess,
+                                             "DETACHED_PROCESS", 0))
+    else:
+        kwargs["start_new_session"] = True
+    try:
+        child = subprocess.Popen(cmd, **kwargs)
+    except OSError as e:
+        log.close()
+        print(f"대시보드 서버를 자동 실행하지 못했습니다: {e} — "
+              "수동 실행: python3 scripts/pm_report.py --serve")
+        return 0
+    log.close()
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        running = _running_dashboard(root)
+        if running:
+            print(f"대시보드 서버: {running['url']} "
+                  "(127.0.0.1 전용, 브라우저는 자동으로 열지 않습니다. "
+                  "종료: python3 scripts/pm_report.py --stop-server)")
+            return 0
+        if child.poll() is not None:
+            break
+        time.sleep(0.1)
+    # 자식이 같은 프로젝트 서버를 발견하고 종료한 경우 한 번 더 확인
+    running = _running_dashboard(root)
+    if running:
+        print(f"대시보드 서버: {running['url']} "
+              "(이미 실행 중이라 중복 실행하지 않았습니다. "
+              "브라우저는 자동으로 열지 않습니다)")
+        return 0
+    print("대시보드 서버 자동 실행을 확인하지 못했습니다. "
+          ".harness/dashboard-server.log를 확인하거나 수동 실행하세요: "
+          "python3 scripts/pm_report.py --serve")
+    return 0
+
+
+def dashboard_server_status(root):
+    running = _running_dashboard(root)
+    if running:
+        print(f"대시보드 서버 실행 중: {running['url']} "
+              f"(pid {running['pid']})")
+    else:
+        print("대시보드 서버가 실행 중이 아닙니다.")
+    return 0
+
+
+def stop_dashboard_server(root):
+    """신원이 확인된 이 프로젝트 서버만 종료한다."""
+    running = _running_dashboard(root)
+    if not running:
+        print("대시보드 서버가 실행 중이 아닙니다 "
+              "(신원이 확인된 서버가 없어 종료하지 않았습니다).")
+        return 0
+    try:
+        os.kill(int(running["pid"]), signal.SIGTERM)
+    except OSError as e:
+        print(f"대시보드 서버를 종료하지 못했습니다: {e}")
+        return 0
+    deadline = time.time() + 3
+    while time.time() < deadline:
+        if _dashboard_health(running["port"], timeout=0.3) is None:
+            break
+        time.sleep(0.1)
+    # 상태 파일은 서버가 스스로 지우지만, 남아 있으면 pid 대조 후 정리
+    state = _read_dashboard_state(root)
+    if state and state.get("pid") == running["pid"]:
+        try:
+            os.remove(_dashboard_state_path(root))
+        except OSError:
+            pass
+    print(f"대시보드 서버를 종료했습니다: {running['url']} "
+          f"(pid {running['pid']})")
+    return 0
+
+
+def serve_dashboard(root, port, build_current_report, auto_child=False):
     """같은 대시보드를 로컬 서버 하나로 127.0.0.1에만 띄운다.
 
-    별도 대시보드가 아니다. GET /는 기존 탭+실행 탭을 다시
-    렌더링하고, 실행 탭은 /api/execution-events를 polling한다.
+    별도 대시보드가 아니다. GET /는 같은 탭 대시보드를 다시
+    렌더링하고, 에이전트 탭과 개요 요약은
+    /api/execution-events를 polling한다.
     그 외 경로는 전부 404다 (디렉터리 목록·파일 서빙 없음).
-    자동으로 브라우저를 열지 않으며 종료는 Ctrl+C다.
+    /api/health는 중복 실행 방지용 신원(프로젝트 식별자·pid·포트)만
+    돌려준다. 브라우저를 자동으로 열지 않는다. auto_child면 포트
+    충돌 시 신원을 확인해 같은 프로젝트면 중복 실행하지 않고,
+    다른 프로젝트/프로그램이면 다음 포트로 넘어간다.
     """
+    project_id = _dashboard_project_id(root)
     class Handler(http.server.BaseHTTPRequestHandler):
         server_version = "pm-report"
         sys_version = ""
@@ -3236,6 +3771,14 @@ def serve_dashboard(root, port, build_current_report):
                     return
                 self._send(200, render_html(report, live=True),
                            "text/html; charset=utf-8")
+            elif path == "/api/health":
+                self._send(200, json.dumps({
+                    "service": DASHBOARD_SERVICE,
+                    "project_id": project_id,
+                    "pid": os.getpid(),
+                    "port": self.server.server_address[1],
+                }, ensure_ascii=False),
+                    "application/json; charset=utf-8")
             elif path == "/api/execution-events":
                 payload = load_execution_events(root)
                 self._send(200, json.dumps(payload,
@@ -3255,24 +3798,48 @@ def serve_dashboard(root, port, build_current_report):
         do_DELETE = _reject
         do_PATCH = _reject
 
-    try:
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", port),
-                                                 Handler)
-    except OSError as e:
+    # 빈 포트는 probing이 아니라 실제 bind 시도로 정한다 (Windows에서
+    # 닫힌 포트 거부가 느려 probing이 오판할 수 있다).
+    candidates = [port]
+    if auto_child and port:
+        candidates = list(range(port, min(port + DASHBOARD_PORT_SCAN,
+                                          65536)))
+    server = None
+    last_error = None
+    for candidate in candidates:
+        try:
+            server = http.server.ThreadingHTTPServer(
+                ("127.0.0.1", candidate), Handler)
+            break
+        except OSError as e:
+            last_error = e
+            health = _dashboard_health(candidate)
+            if health and health.get("project_id") == project_id:
+                print(f"대시보드 서버: http://127.0.0.1:{candidate}/ "
+                      "(이미 실행 중이라 중복 실행하지 않았습니다. "
+                      "브라우저는 자동으로 열지 않습니다)", flush=True)
+                return 0
+            if not auto_child:
+                break
+    if server is None:
         print(f"오류: 로컬 서버를 띄울 수 없습니다 (127.0.0.1:{port}): "
-              f"{e.strerror or e} — 다른 포트를 --port로 지정하세요.",
-              file=sys.stderr)
+              f"{(last_error.strerror or last_error) if last_error else ''} "
+              "— 다른 포트를 --port로 지정하세요.", file=sys.stderr)
         return 2
     actual_port = server.server_address[1]
+    _write_dashboard_state(root, actual_port)
     print(f"대시보드 서버: http://127.0.0.1:{actual_port}/ "
-          "(기존 대시보드+실행 탭, 자동으로 열지 않습니다. "
-          "종료: 이 터미널에서 Ctrl+C)", flush=True)
+          "(같은 대시보드, 브라우저는 자동으로 열지 않습니다. "
+          + ("종료: python3 scripts/pm_report.py --stop-server)"
+             if auto_child else "종료: 이 터미널에서 Ctrl+C)"),
+          flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\n서버를 종료했습니다.")
     finally:
         server.server_close()
+        _clear_dashboard_state(root)
     return 0
 
 
@@ -3280,7 +3847,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(
         description=f"요구사항 PM 진행현황 보고 (pm.mode={PM_MODE}, harness-interview 생성). "
                     "정적 파일(--html)은 스냅샷, --serve는 같은 대시보드를 "
-                    "127.0.0.1 로컬 서버로 띄우는 수동 모드입니다.")
+                    "127.0.0.1 로컬 서버로 띄웁니다. "
+                    "pm.dashboard_server=auto면 세션 시작 훅이 "
+                    "--ensure-server로 자동 실행합니다 (브라우저 자동 열기 없음).")
     ap.add_argument("--project-dir", default=".", help="프로젝트 루트 (기본: 현재 폴더)")
     ap.add_argument("--today", help="기준일 YYYY-MM-DD (기본: 오늘). 테스트·재현용")
     ap.add_argument("--json", action="store_true", help="마크다운 대신 JSON 출력")
@@ -3295,22 +3864,39 @@ def main(argv=None):
                     help="단일 파일 HTML 대시보드 저장 (기본: docs/pm-dashboard.html). "
                          "실경로가 프로젝트 안이어야 하며(밖 symlink 거부), --write와 동시 사용 가능")
     ap.add_argument("--serve", action="store_true",
-                    help="같은 대시보드(기존 탭+실행 탭)를 로컬 서버 하나로 "
-                         "127.0.0.1에만 띄운다. 주소만 출력하고 자동으로 "
-                         "열지 않는다. 종료는 Ctrl+C")
-    ap.add_argument("--port", type=int, default=8765,
-                    help="--serve 포트 (기본: 8765, 0이면 빈 포트 자동)")
+                    help="같은 대시보드를 로컬 서버 하나로 "
+                         "127.0.0.1에만 띄운다. 주소만 출력하고 브라우저를 "
+                         "자동으로 열지 않는다. 종료는 Ctrl+C")
+    ap.add_argument("--ensure-server", action="store_true",
+                    help="세션 시작 훅용: 로컬 서버가 없으면 자동 실행하고 "
+                         "주소만 출력한다. 이미 떠 있으면 중복 실행하지 "
+                         "않고, 브라우저는 열지 않는다. "
+                         "pm.dashboard_server=off면 실행하지 않는다")
+    ap.add_argument("--server-status", action="store_true",
+                    help="대시보드 로컬 서버 실행 상태와 주소·pid 표시")
+    ap.add_argument("--stop-server", action="store_true",
+                    help="신원이 확인된 이 프로젝트 대시보드 서버만 종료")
+    ap.add_argument("--server-auto-child", action="store_true",
+                    help=argparse.SUPPRESS)
+    ap.add_argument("--port", type=int, default=DASHBOARD_DEFAULT_PORT,
+                    help="--serve/--ensure-server 포트 (기본: 8765, "
+                         "--serve에서 0이면 빈 포트 자동)")
     ap.add_argument("--spec-seed", help="spec-seed 경로 (기본: <project>/spec-seed.yaml)")
     ap.add_argument("--tasks", help="작업 원장 경로 (기본: <project>/tasks.yaml)")
     args = ap.parse_args(argv)
-    if args.serve and (args.html or args.write or args.output
-                       or args.json):
-        print("오류: --serve는 --html/--write/--output/--json과 "
-              "함께 쓸 수 없습니다.", file=sys.stderr)
+    server_modes = [args.serve, args.ensure_server,
+                    args.server_status, args.stop_server]
+    if sum(bool(m) for m in server_modes) > 1 or (
+            any(server_modes) and (args.html or args.write or args.output
+                                   or args.json)):
+        print("오류: --serve/--ensure-server/--server-status/"
+              "--stop-server는 서로, 그리고 --html/--write/--output/"
+              "--json과 함께 쓸 수 없습니다.", file=sys.stderr)
         return 2
-    if args.port != 8765 and not args.serve:
-        print("오류: --port는 --serve와 함께만 쓸 수 있습니다.",
-              file=sys.stderr)
+    if args.port != DASHBOARD_DEFAULT_PORT and not (
+            args.serve or args.ensure_server):
+        print("오류: --port는 --serve/--ensure-server와 함께만 "
+              "쓸 수 있습니다.", file=sys.stderr)
         return 2
     if not 0 <= args.port <= 65535:
         print(f"오류: --port 범위 오류: {args.port} (0-65535)",
@@ -3322,6 +3908,12 @@ def main(argv=None):
               "재렌더하세요.", file=sys.stderr)
         return 2
     root = os.path.abspath(args.project_dir)
+    if args.ensure_server:
+        return ensure_dashboard_server(root, args.port)
+    if args.server_status:
+        return dashboard_server_status(root)
+    if args.stop_server:
+        return stop_dashboard_server(root)
     if args.today:
         today = parse_date(args.today)
         if today is None:
@@ -3356,7 +3948,7 @@ def main(argv=None):
         if isinstance(trace, dict):
             sources.append("traceability.yaml")
         items = merge_items(spec_reqs, tasks)
-        # TDD 모드는 harness-seed verification.tdd에서 읽는다 (품질 탭 표시용).
+        # TDD 모드는 harness-seed verification.tdd에서 읽는다 (검증 탭 표시용).
         # 없으면 off로 보고 증거 열을 해당 없음으로 둔다 (구버전 호환).
         seed_data, _ = load_yaml_file(os.path.join(root, "harness-seed.yaml"))
         tdd_mode = "off"
@@ -3371,7 +3963,8 @@ def main(argv=None):
                               req_items(trace, "requirements", warnings), warnings,
                               tdd_mode=tdd_mode,
                               last_verify=load_last_verify(root, today),
-                              execution=load_execution_events(root))
+                              execution=load_execution_events(root),
+                              stage=load_stage(root))
         project = None
         if isinstance(spec, dict) and spec.get("project"):
             project = spec["project"].get("name") \
@@ -3400,7 +3993,8 @@ def main(argv=None):
         return 2
     if args.serve:
         return serve_dashboard(root, args.port,
-                               build_current_report)
+                               build_current_report,
+                               auto_child=args.server_auto_child)
 
     def save(dest_path, content, label):
         try:

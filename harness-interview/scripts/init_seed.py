@@ -6,8 +6,9 @@ scan_repo.py가 같은 디렉터리에 있으면 Phase 0 스캔 결과를 seed �
 반영한다 (presets/stack/서비스 후보 — 인터뷰에서 확인할 후보값이며,
 clarity는 그대로 0이라 게이트를 우회하지 않는다).
 프로젝트 이름 등에 :, #, 따옴표가 있어도 깨지지 않게 YAML 인용으로 출력한다.
-대시보드는 세션 시작 시 자동으로 열리지 않는다 (v0.9.7 자동실행 제거 —
-pm_report.py --html 수동 생성).
+대시보드 브라우저는 세션 시작 시 자동으로 열리지 않는다 (v0.9.7 자동
+열기 제거). 로컬 서버는 pm.dashboard_server=auto(기본)인 basic/full에서
+세션 시작 훅이 자동 실행해 주소만 출력한다.
 usage: init_seed.py [project-dir] [project-name]
 """
 import json
@@ -63,7 +64,7 @@ def build_seed(name, scan):
     scan_note = ("# scan_repo 반영: presets/stack/서비스는 후보값이다. "
                  "인터뷰에서 확인하기 전에는 확정으로 보지 않는다.\n") if scan else ""
     return f"""{scan_note}version: 1
-targets: [claude-code, codex]   # 대상 호스트: claude-code|codex|both(=[claude-code, codex]) 인터뷰에서 선택, 선권고 both
+targets: [claude-code, codex]   # 대상 호스트: claude-code|codex|opencode 조합, both=[claude-code, codex] 인터뷰에서 선택, 선권고 both
 presets: {yaml_list(presets)}   # private-aks | spring | python | vm-onprem | blank-pm (복수 가능)
 project:
   name: {yaml_str(name)}
@@ -139,6 +140,7 @@ pm:
   mode: none   # none|basic|full (인터뷰에서 모드 선택, 선권고 basic)
   report_path: docs/pm-report.md
   overdue_warn_days: 3
+  dashboard_server: auto  # auto|off. basic/full에서 세션 시작 시 대시보드 로컬 서버(127.0.0.1) 자동 실행+주소 출력(기본 auto, 브라우저는 열지 않음, 중복 실행 없음). off면 수동 --serve만
   nag_on_start: summary  # off|summary|detail. 세션 시작 잔소리(기한 초과·장기 차단·담당 미정·기한 임박 텍스트 요약, 선권고 summary). 항목 없으면 무출력
 pr:
   automation: none   # none|draft|ready|auto-merge (인터뷰에서 단계 선택, 선권고 draft)
@@ -151,7 +153,15 @@ agents: []
 skills: []
 interview:
   mode: easy   # easy(쉬운 모드, 기본 권고: 쉬운 말·묶음 질문·권고안 기본값) | expert(전문가 모드: 전문 용어·디테일 설정). 인터뷰 시작 때 선택해 기록하고 중간 변경 가능. 판정 기준은 모드와 무관하게 동일
+  stage: interview   # interview(인터뷰)|spec(스펙 확정)|implementation(구현)|verification(검증)|done(완료). 단계가 바뀔 때 seed와 state에 함께 기록, 대시보드 상단 표시용
   preset: none   # none | beginner(초보자 프리셋: 쉬운 모드+안전 기본값 고정+기획 중심 질문 축소+비용 상한 강제). beginner면 안전값·상한 위반 시 렌더 거부
+  ux_depth: unset   # unset(아직 안 고름) | simple(간단 UX, 선권고) | detailed(상세 UX) | not_applicable(화면 없는 형태). 화면 있는 형태·화면 신호면 구성 단계에서 간단/상세 중 골라 기록
+  ux_design_skill: unset   # unset | auto(선권고: 설치된 UX 설계 스킬이 있으면 참고, 없으면 내장 질문 폴백) | none(내장 질문만). 간단/상세 UX 선택 때 함께 고름. 스킬은 동봉하지 않음
+  ux_design_skill_name: ""   # 실제로 참고한 UX 설계 스킬 이름(예: ui-ux-pro-max). 폴백했으면 빈 값
+  frontend_design_skill: unset   # unset | auto(선권고: 구현 때 설치된 화면 구성 스킬이 있으면 참고, 없으면 내장 규칙 폴백) | none(참고 안 함). 스킬은 동봉하지 않음
+  frontend_design_skill_name: ""   # 실제로 참고한 화면 구성 스킬 이름(예: frontend-design). 폴백했으면 빈 값
+  product_kind: unset   # unset | game(게임) | data-management(정보 관리) | commerce(쇼핑/결제) | content(콘텐츠/미디어) | work-tool(업무 도구) | community(커뮤니티/소셜) | education(교육) | custom(직접 입력). 형태 다음 단계에서 고름
+  product_kind_detail: ""   # 종류별 세부(게임 장르, 관리 대상 데이터 등). custom이면 직접 입력한 종류
   ambiguity: 1.0
   clarity:
     goal: 0.0
@@ -177,7 +187,15 @@ interview:
 
 STATE = """# 인터뷰 상태 — 재개/재인터뷰 시 이 파일과 harness-seed.yaml을 읽는다
 mode: easy   # easy(쉬운 모드)|expert(전문가 모드). seed interview.mode와 동기화, 다음 세션 유지
+stage: interview   # interview|spec(스펙 확정)|implementation(구현)|verification(검증)|done(완료). seed interview.stage와 동기화, 대시보드 상단 표시용
 preset: none   # none|beginner(초보자 프리셋). seed interview.preset과 동기화, 다음 세션 유지
+ux_depth: unset   # unset|simple(간단 UX)|detailed(상세 UX)|not_applicable. seed interview.ux_depth와 동기화, 다음 세션 유지
+ux_design_skill: unset   # unset|auto(설치돼 있으면 참고, 없으면 내장 질문 폴백)|none. seed interview.ux_design_skill와 동기화
+ux_design_skill_name: ""   # 참고한 UX 설계 스킬 이름. 폴백이면 빈 값
+frontend_design_skill: unset   # unset|auto(구현 때 설치돼 있으면 참고, 없으면 폴백)|none. seed interview.frontend_design_skill와 동기화
+frontend_design_skill_name: ""   # 참고한 화면 구성 스킬 이름. 폴백이면 빈 값
+product_kind: unset   # unset|game|data-management|commerce|content|work-tool|community|education|custom. seed interview.product_kind와 동기화
+product_kind_detail: ""   # 종류별 세부. custom이면 직접 입력한 종류
 ambiguity: 1.0
 clarity:
   goal: 0.0

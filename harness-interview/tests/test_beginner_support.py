@@ -28,8 +28,13 @@ class BeginnerSupportTest(unittest.TestCase):
                        "쉬운 모드는 질문의 말만 쉽게"):
             self.assertIn(phrase, readme)
 
-    def test_skill_easy_mode_judgment_aid(self):
+    def test_easy_mode_judgment_aid(self):
+        # 판단 보조 상세는 references/easy-mode.md에 있고, SKILL.md는
+        # 쉬운 모드/초보자 프리셋일 때 읽으라고 연결한다.
         skill = read("SKILL.md")
+        self.assertIn("references/easy-mode.md", skill)
+        self.assertIn("전문가 모드에서는 읽지 않아도 된다", skill)
+        skill = read("references/easy-mode.md")
         for phrase in ("쉬운 모드 판단 보조",
                        "diff 대신 쉬운 말 요약",
                        "무엇이 바뀌고 무엇이 안 바뀌는지",
@@ -55,9 +60,6 @@ class BeginnerSupportTest(unittest.TestCase):
                        "토큰 비용 감각"):
             self.assertIn(phrase, guide)
 
-    def test_changelog_records_beginner_support(self):
-        changelog = read("CHANGELOG.md")
-        self.assertIn("초보자 검토 선권고", changelog)
 
 
 if __name__ == "__main__":

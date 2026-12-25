@@ -1,7 +1,7 @@
 """v0.10.0 안에서 다관점 검토 우선 추가 4묶음.
 
-1. 거짓 안심 제거: TEST/code_paths 실재(P2), done 증거 없음(P2+품질 탭),
-   verify 신선도(.harness/last-verify.json 기록+품질 탭 표시)
+1. 거짓 안심 제거: TEST/code_paths 실재(P2), done 증거 없음(P2+검증 탭),
+   verify 신선도(.harness/last-verify.json 기록+검증 탭 표시)
 2. risk 차등 게이트: 고위험이면 approval_evidence 필수, 감리 기록 강제,
    interviewer=approver 경고
 3. 변경 diff 확장: acceptance/policy_rules/exceptions 변경 요약 표시
@@ -194,8 +194,13 @@ class DoneEvidenceTest(unittest.TestCase):
             [dict(dev_req(), status="done"),
              dict(dev_req(id="REQ-002", title="주문 생성"), status="done",
                   links={"pr": "https://example.com/pull/2"})], [])
-        report = pm.build_report(items, datetime.date(2026, 12, 19), 3, [],
-                                 [])
+        # 검증 탭은 verify 기록이 있을 때 표시되므로 기록을 둔다
+        report = pm.build_report(
+            items, datetime.date(2026, 12, 19), 3, [], [],
+            last_verify={"available": True,
+                         "finished_at": "2026-12-19T09:00:00Z",
+                         "result": "pass", "stale": False,
+                         "stale_days": 7})
         quality = {q["id"]: q for q in report["quality"]["items"]}
         self.assertTrue(quality["REQ-001"]["done_evidence_missing"])
         self.assertFalse(quality["REQ-002"]["done_evidence_missing"])
@@ -264,9 +269,13 @@ class LastVerifyTest(unittest.TestCase):
                        "today": "2026-12-19", "pm_mode": "basic",
                        "overdue_warn_days": 3, "sources": [],
                        "warnings": [], "changes": None})
-        self.assertIn("기록 없음", pm.render_html(report))
+        # verify/게이트/리워드 기록이 전부 없으면 검증 탭 자체가 없다
+        missing_html = pm.render_html(report)
+        self.assertNotIn('id="tab-verification"', missing_html)
+        self.assertIn("기록 없음", missing_html)
         report["quality"]["last_verify"] = stale
         html = pm.render_html(report)
+        self.assertIn('id="tab-verification"', html)
         self.assertIn("오래됨", html)
         self.assertIn("2026-12-01", html)
 

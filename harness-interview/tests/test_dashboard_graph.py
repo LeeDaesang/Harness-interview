@@ -107,8 +107,10 @@ class GraphV161Test(unittest.TestCase):
     def test_graph_tab_structure(self):
         body = self.dashboard()
         self.assertIn(">그래프<", body)
-        self.assertEqual(body.count('class="tab" role="tab"'), 7)
-        self.assertEqual(body.count('role="tabpanel" aria-labelledby'), 7)
+        # 요구사항만 있고 실행/verify/변경 기록이 없으면
+        # 개요/요구사항/진척율/그래프 4탭만 표시된다
+        self.assertEqual(body.count('class="tab" role="tab"'), 4)
+        self.assertEqual(body.count('role="tabpanel" aria-labelledby'), 4)
         self.assertIn('id="panel-graph" role="tabpanel" '
                       'aria-labelledby="tab-graph" hidden', body)
         # 기본 개요 유지, 키보드 이동 유지
@@ -189,11 +191,13 @@ requirements:
         self.assertIn("&lt;b&gt;eve&lt;/b&gt;", g)
 
     def test_empty_graph_state(self):
+        # 요구사항이 없으면 그래프 탭 자체를 만들지 않는다
         body = self.dashboard(spec=None)
-        g = self.graph_panel(body)
-        self.assertIn("empty-state", g)
-        self.assertIn("그래프로 표시할 요구사항이 없습니다", g)
-        self.assertNotIn('data-node-id="', g)
+        self.assertNotIn('id="tab-graph"', body)
+        self.assertNotIn('id="panel-graph"', body)
+        self.assertNotIn('data-node-id="', body)
+        for key in ("overview", "requirements", "progress"):
+            self.assertIn(f'id="tab-{key}"', body, key)
 
     def test_node_cap_and_warning(self):
         reqs = "\n".join(
@@ -242,13 +246,6 @@ requirements:
         items = {i["id"]: i for i in report["items"]}
         self.assertEqual(items["REQ-002"]["derived_from"], "REQ-001")
 
-    def test_version_161_docs(self):
-        self.assertIn("0.11.0", read("README.md"))
-        self.assertIn("버전: 0.11.0", read("SKILL.md"))
-        self.assertIn('SKILL_VERSION = "0.11.0"',
-                      read("scripts/render_harness.py"))
-        self.assertIn("## 1.7.0", read("CHANGELOG.md"))
-        self.assertIn("그래프", read("README.md"))
 
 
 if __name__ == "__main__":

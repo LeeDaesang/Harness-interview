@@ -51,7 +51,6 @@ measure({owner, when, source} 측정 담당·시점·관찰 방법)를 가질 �
 git diff 변경 파일에서 영향 REQ를 역추적한다. 없으면 그 REQ는
 영향 목록에 잡히지 않는다 — 간접 의존은 테스트가 잡는 영역이다.
 """
-import os
 import re
 import sys
 import os as _os
@@ -396,8 +395,6 @@ def declared_test_ids(req):
     return ids
 
 
-
-
 def bdd_decision(req):
     """bdd 판정 정규화: {decision, rationale, not_applicable} 또는 None."""
     raw = req.get("bdd")
@@ -476,10 +473,126 @@ def normalize_perspective(value):
         str(value).strip())
 
 
+UX_DEPTH_ALIASES = {
+    "simple": "simple", "간단": "simple", "간단 ux": "simple",
+    "detailed": "detailed", "상세": "detailed", "상세 ux": "detailed",
+    "not_applicable": "not_applicable", "해당 없음": "not_applicable",
+    "해당없음": "not_applicable", "none": "not_applicable",
+    "unset": "unset", "미정": "unset",
+}
+
+
+def _normalize_ux_depth_value(value):
+    if isinstance(value, str):
+        return UX_DEPTH_ALIASES.get(value.strip().lower())
+    return None
+
+
+_PRESET_BEGINNER_ALIASES = {"beginner", "초보자", "초보자 프리셋"}
+
+
+def _is_beginner_preset(seed):
+    interview = seed.get("interview") if isinstance(seed, dict) else None
+    preset = interview.get("preset") if isinstance(interview, dict) else None
+    return isinstance(preset, str) and \
+        preset.strip().lower() in _PRESET_BEGINNER_ALIASES
+
+
+def normalize_ux_depth(seed):
+    """seed interview.ux_depth 정규화. 미지정은 unset.
+
+    초보자 프리셋에서는 깊이를 묻지 않고 간단 UX(simple)로 접는다
+    (_gate와 동일). 화면 없는 형태는 not_applicable을 명시한다.
+    """
+    interview = seed.get("interview") if isinstance(seed, dict) else None
+    depth = interview.get("ux_depth") if isinstance(interview, dict) else None
+    value = _normalize_ux_depth_value(depth) or "unset"
+    if value == "unset" and _is_beginner_preset(seed):
+        return "simple"
+    return value
+
+
+UX_DESIGN_SKILL_ALIASES = {
+    "auto": "auto", "참고": "auto", "설치돼 있으면 참고": "auto",
+    "none": "none", "내장": "none", "내장 질문": "none",
+    "사용 안 함": "none", "사용안함": "none",
+    "unset": "unset", "미정": "unset",
+}
+UX_DESIGN_SKILL_NAME_RE = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def _normalize_skill_ref(seed, key):
+    interview = seed.get("interview") if isinstance(seed, dict) else None
+    if not isinstance(interview, dict):
+        return {"mode": "unset", "name": ""}
+    mode = interview.get(key)
+    mode = (UX_DESIGN_SKILL_ALIASES.get(mode.strip().lower(), "unset")
+            if isinstance(mode, str) else "unset")
+    if mode == "unset" and _is_beginner_preset(seed):
+        mode = "auto"  # 프리셋에서는 묻지 않고 auto로 접는다 (_gate 동일)
+    name = interview.get(key + "_name")
+    name = name.strip() if isinstance(name, str) else ""
+    if mode != "auto":
+        name = ""
+    return {"mode": mode, "name": name}
+
+
+def normalize_ux_design_skill(seed):
+    """seed interview.ux_design_skill(_name) 정규화 (_gate와 동일)."""
+    return _normalize_skill_ref(seed, "ux_design_skill")
+
+
+def normalize_frontend_design_skill(seed):
+    """seed interview.frontend_design_skill(_name) 정규화."""
+    return _normalize_skill_ref(seed, "frontend_design_skill")
+
+
+PRODUCT_KIND_ALIASES = {
+    "game": "game", "게임": "game",
+    "data-management": "data-management", "정보 관리": "data-management",
+    "정보관리": "data-management", "데이터 관리": "data-management",
+    "commerce": "commerce", "쇼핑/결제": "commerce",
+    "쇼핑·결제": "commerce", "쇼핑": "commerce", "결제": "commerce",
+    "content": "content", "콘텐츠/미디어": "content",
+    "콘텐츠·미디어": "content", "콘텐츠": "content",
+    "미디어": "content",
+    "work-tool": "work-tool", "업무 도구": "work-tool",
+    "업무도구": "work-tool",
+    "community": "community", "커뮤니티": "community",
+    "커뮤니티/소셜": "community", "소셜": "community",
+    "education": "education", "교육": "education",
+    "custom": "custom", "직접 입력": "custom", "직접입력": "custom",
+    "기타": "custom",
+    "unset": "unset", "미정": "unset",
+}
+PRODUCT_KIND_LABELS = {
+    "game": "게임", "data-management": "정보 관리",
+    "commerce": "쇼핑/결제", "content": "콘텐츠/미디어",
+    "work-tool": "업무 도구", "community": "커뮤니티/소셜",
+    "education": "교육", "custom": "직접 입력", "unset": "미정",
+}
+
+
+def normalize_product_kind(seed):
+    """seed interview.product_kind(_detail) 정규화 (_gate와 동일)."""
+    interview = seed.get("interview") if isinstance(seed, dict) else None
+    if not isinstance(interview, dict):
+        return {"kind": "unset", "detail": ""}
+    kind = interview.get("product_kind")
+    kind = (PRODUCT_KIND_ALIASES.get(kind.strip().lower(), "unset")
+            if isinstance(kind, str) else "unset")
+    detail = interview.get("product_kind_detail")
+    detail = detail.strip() if isinstance(detail, str) else ""
+    return {"kind": kind, "detail": detail}
+
+
 def normalize_perspective_reviews(value):
     """perspective_reviews 최소형 정규화.
 
-    항목은 {perspective, status, reason, requirements}만 허용한다.
+    항목은 {perspective, status, reason, requirements}만 허용하고,
+    design 항목은 UX 깊이 depth(simple|detailed)와 참고한 UX 설계
+    스킬 skill(이름)을 함께 적을 수 있다.
     reviewer 등 그 외 필드는 raw에 남겨 검사가 거부하게 한다 —
     AI가 관점을 연기한 기록이 실제 승인으로 읽히면 안 된다.
     """
@@ -502,10 +615,15 @@ def normalize_perspective_reviews(value):
             or None,
             "reason": str(item.get("reason") or "").strip(),
             "requirements": _str_list(item.get("requirements")),
+            "depth": _normalize_ux_depth_value(item.get("depth")),
+            "depth_raw": item.get("depth"),
+            "skill": (item.get("skill").strip()
+                      if isinstance(item.get("skill"), str) else None),
+            "skill_raw": item.get("skill"),
             "extra_keys": sorted(
                 k for k in item
                 if k not in ("perspective", "status", "reason",
-                             "requirements")),
+                             "requirements", "depth", "skill")),
         })
     return out
 
@@ -548,6 +666,11 @@ def conditional_perspective_signals(seed):
         if form in SCREEN_FORMS:
             out.setdefault("design", []).append(
                 f"제품 방향 형태 {form} (화면 있는 형태)")
+        # 구성 단계에서 간단/상세 UX를 골랐으면 형태 기록이 없어도
+        # 디자인 기록이 있어야 한다 (선택만 하고 질문을 건너뛰는 경로 차단).
+        if normalize_ux_depth(seed) in ("simple", "detailed"):
+            out.setdefault("design", []).append(
+                f"선택한 UX 인터뷰 깊이 {normalize_ux_depth(seed)}")
     return out
 
 

@@ -30,8 +30,10 @@
   단 판정 기준과 게이트 엄격함은 모드와 무관하게 동일합니다.
 - **초보자 프리셋**: 쉬운 모드+안전 기본값(gated·샌드박스·네트워크 ask·
   PR draft까지·모델 상속)+비용 상한(랄프 반복 최대 5회·시도 최대 2회·
-  실행 전 `--confirm-cost` 확인)을 코드가 강제합니다. 안전값을 벗어난
-  seed는 렌더가 거부됩니다. 게이트 하향·권한 승인 자동화는 하지 않습니다.
+  실행 전 `--confirm-cost` 확인)을 코드가 강제합니다. 디자인 선택은
+  형태·종류만 묻고 종류 세부·UX 깊이(간단 UX 고정)·디자인 스킬
+  참고(auto 고정)는 묻지 않습니다. 안전값을 벗어난 seed는 렌더가
+  거부됩니다. 게이트 하향·권한 승인 자동화는 하지 않습니다.
 
 ## 최소 경로와 확장 경로
 
@@ -70,12 +72,18 @@
   제목 유사 중복, scope_out 충돌, 측정 불가 수용 기준, PM 필드 누락,
   비기능·보안·데이터·KPI 신호와 여섯 관점 커버리지 부재를 휴리스틱으로 수집합니다
   (아래 "요구사항 생성·적합성 점검" 참고).
-- **대상 호스트 (1.0.0)**: 인터뷰에서 Claude Code / Codex / both(선권고)를 고르면
-  seed `targets`에 기록되고 호스트별 생성물이 갈라집니다. Claude Code는
+- **대상 호스트 (1.0.0, OpenCode는 v0.11.0에서 추가·실험적 — 실세션 미검증)**: 인터뷰에서 Claude Code / Codex / OpenCode(실험적 — 실세션 미검증) 조합
+  (선권고 both=Claude Code+Codex)을 고르면 seed `targets`에 기록되고
+  호스트별 생성물이 갈라집니다. Claude Code는
   CLAUDE.md·`.claude/settings.json`·규칙·에이전트, Codex는 AGENTS.md·
-  `.codex/config.toml`·`.codex/hooks.json`·`.agents/skills`를 만들며,
+  `.codex/config.toml`·`.codex/hooks.json`·`.agents/skills`, OpenCode는
+  AGENTS.md·`opencode.json`·`.opencode/skills`·`.opencode/agents`·
+  `.opencode/plugins/harness.js`를 만들며,
   공통 파일(seed/policy/verify/훅 스크립트 등)은 한 벌만 생성합니다.
   구버전 seed에 `targets`가 없으면 claude-code만으로 간주합니다.
+  OpenCode 라벨 제거 조건: 실제 OpenCode 세션에서 `.env`·`.env.local`
+  읽기 차단과 session.created 대시보드 서버 자동 실행이 확인되면
+  그때 실험적 표기를 제거합니다.
 - **TDD 모드**: 하네스 구성 인터뷰에서 묻지 않습니다 (v0.9.8). 기본값
   recommended + `verification.tdd_confirmed: false`로 두고, 요구사항·스펙
   문서가 확정된 뒤 첫 구현 착수 전에 off / recommended(선권고) / required를
@@ -163,14 +171,22 @@
 - **요구사항 PM (선택, 0.8.0)**: 인터뷰의 autonomy/team 라운드에서 모드를 정하면
   (none/basic/full, 선권고 basic) 요구사항에 담당·기한·마일스톤·상태를 기록하고
   `scripts/pm_report.py`로 진행현황(완료율·기한 초과·차단·미정)을 보고하고
-  단일 파일 HTML 대시보드(`docs/pm-dashboard.html`)를 생성합니다.
-  대시보드는 세션 시작 시 자동으로 최신화·열리지 않습니다 (v0.9.7에서
-  자동실행 제거 — `pm_report.py --html` 수동 생성). 구버전 seed/policy의
+  단일 파일 HTML 대시보드(`docs/pm-dashboard.html`)를 생성합니다. 대시보드
+  개요 탭에는 현재 진행 단계(state `stage` 기록만, 없으면 기록 없음)·
+  요구사항 구현 진척율(완료/전체·상태별 건수)·에이전트 상태(실행 이벤트
+  원장 기준 작업 중/대기/완료/차단, 맡은 요구사항, 마지막 이벤트 시각,
+  이벤트 없으면 기록 없음)가 표시됩니다.
+  대시보드 브라우저는 세션 시작 시 자동으로 최신화·열리지 않습니다
+  (v0.9.7에서 자동 열기 제거 — `pm_report.py --html` 수동 생성). 대신
+  basic/full에서 `pm.dashboard_server: auto`(기본)면 SessionStart 훅이
+  로컬 서버(127.0.0.1)를 자동 실행해 접속 주소만 출력하고, 이미 떠
+  있으면 중복 실행하지 않습니다. `off`면 자동 실행하지 않습니다.
+  구버전 seed/policy의
   `pm.dashboard_on_start`·`dashboard_on_start_consent`는 읽되 무시하고
   경고 후 정리하게 하며, 기존 `scripts/dashboard_on_start.py`와
   SessionStart 배선 잔존은 재렌더/doctor가 감지해 안내합니다 (스크립트
-  자동 삭제 없음). 모든 탭(개요·개발·PM·품질·변경 이력·실행·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/개발 REQ·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
-  실행 탭은 `reports/execution-events.jsonl` 원장을 오피스/카드/타임라인으로 보여주고, 같은 대시보드를 `pm_report.py --serve`로 로컬 서버(127.0.0.1 전용, 주소만 출력·자동 열기 없음, 종료 Ctrl+C)에 띄우면 실시간 갱신됩니다 (아래 "요구사항 PM" 참고).
+  자동 삭제 없음). 모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/개발 REQ·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
+  에이전트 탭은 `reports/execution-events.jsonl` 원장을 에이전트별 상태 표·오피스/카드/타임라인으로 보여주고, 같은 대시보드를 로컬 서버(127.0.0.1 전용, 주소만 출력·브라우저 자동 열기 없음. dashboard_server=auto면 세션 시작 자동 실행, off면 수동 `--serve`)에 띄우면 실시간 갱신됩니다 (아래 "요구사항 PM" 참고).
   세션 시작 잔소리(`pm.nag_on_start`: off/summary/detail,
   선권고 summary, 구버전 seed 기본 summary)는 SessionStart 훅에서 기한 초과·장기 차단(3일 이상)·담당 미정·기한
   임박을 텍스트로 상기시키며, 항목이 없으면 아무것도 출력하지 않습니다. full 모드는 승인 게이트와 GitHub Issues
@@ -183,16 +199,19 @@
    (이미 폴더로 받았다면 이 단계는 건너뜁니다.)
 2. 설치: 이 폴더를 호스트의 스킬 경로에 복사합니다.
    Claude Code는 프로젝트 `.claude/skills/` 또는 전역 `~/.claude/skills/`,
-   Codex는 프로젝트 `.agents/skills/` 또는 전역 `~/.agents/skills/`입니다.
-3. 해당 호스트(Claude Code/Codex)를 **새 세션으로 다시 시작**합니다. 스킬은 세션 시작 시 로드되므로,
+   Codex는 프로젝트 `.agents/skills/` 또는 전역 `~/.agents/skills/`,
+   OpenCode는 프로젝트 `.opencode/skills/` 또는 전역
+   `~/.config/opencode/skills/`입니다.
+3. 해당 호스트(Claude Code/Codex/OpenCode)를 **새 세션으로 다시 시작**합니다. 스킬은 세션 시작 시 로드되므로,
    이미 열려 있던 세션에서는 새로 복사한 스킬이 보이지 않을 수 있습니다.
-4. Claude Code 또는 Codex에서: "이 프로젝트에 맞는 하네스를 인터뷰로 구성해줘"
+4. Claude Code, Codex 또는 OpenCode에서: "이 프로젝트에 맞는 하네스를 인터뷰로 구성해줘"
 5. 스펙이 없으면 스펙 인터뷰부터 할지 물어봅니다. 질문에 답하면 게이트 통과 후
    승인받고 하네스가 생성됩니다.
 6. 자동 개발까지(확장): 작업 원장(`tasks.yaml`) 작성 후 랄프 루프 실행.
    경로는 설치 위치에 따라 다릅니다.
    - Claude 프로젝트 설치: `python3 .claude/skills/harness-interview/scripts/ralph_loop.py --project-dir . --dry-run`
    - Codex 프로젝트 설치: `python3 .agents/skills/harness-interview/scripts/ralph_loop.py --project-dir . --dry-run`
+   - OpenCode 프로젝트 설치: `python3 .opencode/skills/harness-interview/scripts/ralph_loop.py --project-dir . --dry-run`
    - 전역 설치: `python3 ~/.claude/skills/harness-interview/scripts/ralph_loop.py --project-dir . --dry-run`
      (Codex 전역은 `~/.agents/skills/...`)
 
@@ -256,10 +275,12 @@
 ```
 harness-interview/
 ├── SKILL.md                          # 메타 스킬 본체 (Phase 0~5, 본문에 버전 표기)
+├── harness-interview-가이드-v0.11.0.html  # 사용 가이드 (zip에 함께 포함)
 ├── CHANGELOG.md                      # 버전별 변경 내역
 ├── LICENSE                           # MIT
 ├── references/
 │   ├── interview-dimensions.md       # 차원·가중치·질문 뱅크·채점 가이드
+│   ├── easy-mode.md                  # 쉬운 모드 상세 (쉬운 질문 문안·용어표·판단 보조, 쉬운 모드/프리셋에서만 읽음)
 │   ├── harness-seed-schema.md        # seed 스키마
 │   ├── generation-rules.md           # 생성 규칙 (무덮어쓰기, 최소 생성 등)
 │   ├── spec-interview.md             # 스펙 인터뷰 차원 (인프라 포함 8개)
@@ -280,26 +301,23 @@ harness-interview/
 │   ├── render_harness.py             # seed → 하네스 파일 렌더 (게이트 검사, dry-run/diff/백업, .new 거부 기록)
 │   ├── ralph_loop.py                 # 랄프 루프 자율 개발 (원장→구현→verify 게이트)
 │   ├── doctor.py                     # 생성 후 무결성 점검 (게이트 재검증·의미 대조, 하위 폴더 상향 탐색)
-│   ├── coverage_report.py            # 커버리지 측정 (표준 라이브러리 trace 방식)
 │   ├── check_k8s_policy.py           # k8s 정책 경량 검사 (:latest·평문 Secret 등)
 │   ├── create_pr_template.py         # 프로젝트 scripts/create_pr.py 생성 템플릿
 │   ├── pm_report_template.py         # 프로젝트 scripts/pm_report.py 생성 템플릿
 │   ├── nag_on_start_template.py     # 프로젝트 scripts/nag_on_start.py 생성 템플릿
 │   ├── sync_issues_template.py       # 프로젝트 scripts/sync_issues.py 생성 템플릿
-│   ├── execution_event_template.py   # 프로젝트 .claude/hooks/execution_event.py 생성 템플릿 (실행 이벤트 기록)
+│   ├── execution_event_template.py   # 서브에이전트 이벤트 훅 템플릿 (기본 생성 없음, 배선 요청 시 수동 생성)
 │   ├── _gate.py                      # 모호성 게이트 공유 로직 (validate/render/render_specs 공용)
 │   ├── _pyversion.py                 # Python 3.8+ 버전 가드 (모든 스크립트 공용)
 │   ├── _spec_schema.py               # 구조화 AC·ID·BDD 판정 정규화 (v0.10.0, 구형 문자열 호환)
 │   ├── _yaml_guard.py                # YAML 입력 상한 가드 (모든 로딩 경로 공용, 1.5.0)
 │   └── _yaml_lite.py                 # 내장 최소 YAML 파서 (PyYAML 없을 때, 같은 상한 적용)
 ├── .github/workflows/ci.yml          # Python·OS 매트릭스 CI 설정 (실행 실측은 별도)
-├── evals/
-│   └── trigger-cases.yaml            # 트리거 평가 세트 (발동/near-miss, 수동 기록)
 ├── examples/
 │   ├── harness-seed.example.yaml      # MSA 예시 seed
 │   ├── spec-seed.example.yaml         # 스펙 인터뷰 예시 seed
 │   └── tasks.example.yaml             # 랄프 루프 작업 원장 예시
-└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 797개)
+└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 878개)
     ├── test_harness.py
     ├── test_audit_remediation.py
     ├── test_perspective_questions.py
@@ -309,7 +327,8 @@ harness-interview/
     ├── test_perspectives.py    # v0.10.0 조건부 관점·기록·결정 로그 테스트 21개
     ├── test_impact.py          # v0.10.0 영향 목록 검사 테스트 15개
     ├── test_code_map.py        # v0.10.0 코드 지도 테스트 14개
-    ├── test_ux_interview.py    # v0.10.0 UX 인터뷰 테스트 13개
+    ├── test_ux_interview.py    # UX 인터뷰·디자인 스킬·종류 선택 테스트 32개
+    ├── test_pilot_security_bundle.py  # 파일럿 전 보안 묶음·프리셋 접기·r2 후속 테스트 22개
     └── ...                          # 이하 주제별 테스트 파일 생략 (전체 목록은 tests/ 폴더 참고)
 ```
 
@@ -320,15 +339,12 @@ full이면 `scripts/sync_issues.py`도 생성됩니다 (패키지 `scripts/`와 
 
 자동 테스트 실행 (패키지 루트에서): `python3 -m unittest discover -s tests -v`
 
-커버리지 측정 (표준 라이브러리만 사용, coverage.py 불필요):
-`python3 scripts/coverage_report.py` — sitecustomize 주입 + `sys.settrace`
-(trace 방식)로 테스트 서브프로세스가 실행하는 `scripts/*.py` 라인 실행을
-수집합니다. 생성 스크립트 사본과 `*_template.py`는 제외한 수치입니다.
-현재 수치(0.9.2, 222개 테스트): 합계 81.9% (4978/6080). 이후 테스트가 797개로 늘었고 커버리지는 재측정하지 않았다.
+커버리지 측정 도구와 트리거 평가 세트는 개발 자산이라 패키지에 동봉하지
+않습니다(다이어트). 커버리지는 재측정하지 않아 수치를 표기하지 않습니다.
 
 모든 스크립트는 `--help`를 지원합니다.
 
-## 설치 (Claude Code / Codex)
+## 설치 (Claude Code / Codex / OpenCode)
 
 ```bash
 # 0) zip으로 받았다면 먼저 압축 해제
@@ -341,6 +357,10 @@ cp -r harness-interview .claude/skills/
 # Codex 프로젝트 전용 (전역은 ~/.agents/skills/)
 mkdir -p .agents/skills
 cp -r harness-interview .agents/skills/
+
+# OpenCode 프로젝트 전용 (전역은 ~/.config/opencode/skills/)
+mkdir -p .opencode/skills
+cp -r harness-interview .opencode/skills/
 ```
 
 복사 후에는 해당 호스트를 새 세션으로 다시 시작하세요. 스킬 목록은 세션 시작 시
@@ -353,17 +373,24 @@ verify·SessionStart 대시보드가 동작하지 않습니다. 승인 후에는
 차단이 실제로 되는지 한 번 확인하세요 (실제 Codex 세션 동작은 아직
 미검증입니다 — 아래 한계 참고).
 
+OpenCode에서 생성된 하네스를 쓸 때는 플러그인
+(`.opencode/plugins/harness.js`)이 실제로 로드되는지 첫 세션에서
+`.env` 읽기가 차단되는지로 확인하세요. V1/V2 이중 export의 실제
+로드는 아직 미검증이며, 로드되지 않으면 `opencode.json` permission
+규칙만 남습니다. 샌드박스 격리는 OpenCode permission 설정으로
+강제되지 않습니다.
+
 ### 호스트별 차이
 
-| 항목 | Claude Code | Codex |
-|---|---|---|
-| 스킬 설치 | `.claude/skills/` (전역 `~/.claude/skills/`) | `.agents/skills/` (전역 `~/.agents/skills/`) |
-| 지침 파일 | `CLAUDE.md` | `AGENTS.md` (공통 본문 동일, 호스트 절만 다름) |
-| 설정 | `.claude/settings.json` (deep merge) | `.codex/config.toml` (병합 안 함, 다르면 `.new`) |
-| 훅 배선 | settings.json hooks | `.codex/hooks.json` (deep merge, 사용자 훅 보존) |
-| 에이전트/규칙 | `.claude/agents/`, `.claude/rules/` | 파일 형식 미확인 — AGENTS.md 본문 기술 |
-| MCP | `.mcp.json` | config.toml `[mcp_servers.<name>]` |
-| 적용 전제 | — | 프로젝트 신뢰 + `/hooks` 훅 신뢰 승인 |
+| 항목 | Claude Code | Codex | OpenCode |
+|---|---|---|---|
+| 스킬 설치 | `.claude/skills/` (전역 `~/.claude/skills/`) | `.agents/skills/` (전역 `~/.agents/skills/`) | `.opencode/skills/` (전역 `~/.config/opencode/skills/`) |
+| 지침 파일 | `CLAUDE.md` | `AGENTS.md` (공통 본문 동일, 호스트 절만 다름) | `AGENTS.md` (Codex와 공유) |
+| 설정 | `.claude/settings.json` (deep merge) | `.codex/config.toml` (병합 안 함, 다르면 `.new`) | `opencode.json` (병합 안 함, 다르면 `.new`) |
+| 훅 배선 | settings.json hooks | `.codex/hooks.json` (deep merge, 사용자 훅 보존) | `.opencode/plugins/harness.js` |
+| 에이전트/규칙 | `.claude/agents/`, `.claude/rules/` | 파일 형식 미확인 — AGENTS.md 본문 기술 | `.opencode/agents/`, 규칙은 본문 기술 |
+| MCP | `.mcp.json` | config.toml `[mcp_servers.<name>]` | opencode.json `mcp` |
+| 적용 전제 | — | 프로젝트 신뢰 + `/hooks` 훅 신뢰 승인 | 플러그인 로드 실세션 확인 |
 
 ### 환경 안내 (Windows/macOS)
 
@@ -453,10 +480,10 @@ sync_issues issue-map 등)는 실경로(realpath) 기준 프로젝트 안이어�
 
 ## 생성되는 것 (seed 결정에 따라)
 
-대상 호스트는 seed `targets`(claude-code/codex, both=[claude-code, codex])가
+대상 호스트는 seed `targets`(claude-code/codex/opencode 조합, both=[claude-code, codex])가
 정합니다. 아래에서 호스트 표기가 없는 것은 공통 생성물(한 벌만)입니다.
 
-- `CLAUDE.md` (Claude) / `AGENTS.md` (Codex) — 프로젝트 지침. 공통 본문은
+- `CLAUDE.md` (Claude) / `AGENTS.md` (Codex/OpenCode) — 프로젝트 지침. 공통 본문은
   같은 렌더 소스에서 생성돼 동일하고 호스트 절만 다릅니다. 가드레일·프리셋
   규칙·에이전트 역할·PM/PR 정책 요약을 포함합니다
 - `.codex/config.toml` (Codex) — autonomy→approval_policy, sandbox→sandbox_mode,
@@ -467,6 +494,16 @@ sync_issues issue-map 등)는 실경로(realpath) 기준 프로젝트 안이어�
   (Bash|apply_patch), Stop verify. 기존 파일은 deep merge로 사용자 훅을 보존합니다.
   프로젝트 신뢰와 `/hooks` 훅 신뢰 승인이 있어야 동작합니다
 - `.agents/skills/` (Codex) — 프로젝트 스킬 (Claude 쪽 `.claude/skills/`와 같은 내용)
+- `opencode.json` (OpenCode) — permission 패턴 규칙(deny 경로는 뒤에 두어
+  마지막 매칭 우선으로 차단, `.env`는 `*.env`·`*.env.*` 패턴이라
+  `.env.local`·하위 `.env`도 deny되고 예시 파일만 허용)과 MCP
+  local/remote 변환. 기존 파일이
+  다르면 덮어쓰지 않고 `.new`로 제안합니다. 샌드박스 격리는 강제되지 않습니다
+- `.opencode/plugins/harness.js` (OpenCode) — 보호 훅 위임, 세션 시작
+  잔소리·대시보드 서버 자동 실행, 세션 idle Stop verify. V1/V2 이중
+  export이며 실제 로드는 미검증입니다
+- `.opencode/skills/`, `.opencode/agents/` (OpenCode) — 프로젝트 스킬과
+  전문가 에이전트·reviewer (모델 고정 없음)
 - `.claude/settings.json` (Claude) — permissions deny baseline, sandbox 명시(filesystem denyRead에 deny_paths 렌더 — 설정 반영까지 doctor가 검증하고 실제 강제는 플랫폼/세션이 결정),
   Stop 훅(verify, 120초 timeout, 세션 종료 비차단), PreCompact 핸드오프 훅.
   기존 파일이 있으면 deep merge를 시도해 기존 allow 목록·model 같은 설정을 보존하고(보존 allow·MCP 설정은 해시를 policy에 기록해 doctor가 변경·광역 권한을 경고합니다. 렌더 이후 새로 생긴 allow·MCP는 재렌더로 자동 승인되지 않으며 사용자 승인 후 `--accept-preserved`로 재렌더할 때만 보존 기록에 들어갑니다. settings.local.json도 같은 기준으로 검사합니다),
@@ -474,7 +511,7 @@ sync_issues issue-map 등)는 실경로(realpath) 기준 프로젝트 안이어�
 - `.claude/rules/` (Claude) — guardrails.md(항상) + 프리셋 규칙 (private-aks, spring, python, vm-onprem, blank-pm;
   `paths:` 스코프로 관련 작업에서만 로드)
 - `.claude/agents/`, `.claude/skills/` (Claude) — 인터뷰에서 확정된 것 + 검증 리뷰어(reviewer, 기본 포함).
-  Codex는 에이전트 파일 대신 AGENTS.md 에이전트 역할 절에 reviewer/전문가 역할을 기술합니다.
+  Codex는 에이전트 파일 대신 AGENTS.md 에이전트 역할 절에 reviewer/전문가 역할을 기술하고, OpenCode는 `.opencode/agents/`에 만듭니다.
   서브에이전트와 reviewer는 기본 `model: inherit`로 현재 사용자가 쓰는
   모델을 상속합니다. 티어 구분(fast=haiku / standard=sonnet / deep=opus)과
   reviewer 등 검증 역할 상향은 상위 모델 사용 승인 기록
@@ -482,11 +519,11 @@ sync_issues issue-map 등)는 실경로(realpath) 기준 프로젝트 안이어�
   inherit로 되돌아갑니다. 현재 모델이 낮은 모델이면 reviewer 품질이
   떨어질 수 있음을 인터뷰에서 경고하고 검증 역할만 상향할지 묻습니다.
   description에는 발동 조건을 "Use when ..." 형태로 적습니다
-- `.mcp.json` (Claude) — 승인된 allowlist가 있을 때만 (기존 항목 보존). Codex는 config.toml `[mcp_servers]`로 변환합니다
+- `.mcp.json` (Claude) — 승인된 allowlist가 있을 때만 (기존 항목 보존). Codex는 config.toml `[mcp_servers]`, OpenCode는 opencode.json `mcp`로 변환합니다
 - `verify.sh` — 테스트+lint 단일 진입점 (로컬 훅과 CI 공용, 프리셋 정책 검사 연결).
   실행이 끝나면 결과·시각·커밋을 `.harness/last-verify.json`에 남깁니다
   (best-effort라 기록 실패가 verify 결과를 바꾸지 않고, `.gitignore`에
-  등록됩니다). 대시보드 품질 탭이 이 기록으로 신선도를 표시합니다.
+  등록됩니다). 대시보드 검증 탭이 이 기록으로 신선도를 표시합니다.
   `verification.verify_script: false`면 verify.sh를 만들지 않고 Stop 훅도 배선하지 않습니다.
   lint/test 명령이 비어 있으면 경고가 출력되고 파일에도 WARNING이 남습니다.
   이 상태로는 항상 통과하므로 게이트로 쓸 수 없습니다.
@@ -501,11 +538,13 @@ sync_issues issue-map 등)는 실경로(realpath) 기준 프로젝트 안이어�
   HTML 대시보드를 만듭니다. `pm.mode=full`이면
   `scripts/sync_issues.py`(GitHub Issues 연동)도 생성됩니다.
   `pm.nag_on_start`가 `off`가 아니면 `scripts/nag_on_start.py`도
-  생성되고 SessionStart 훅으로 배선됩니다. 대시보드 자동실행 스크립트는
-  생성되지 않습니다. 모드를 바꿔 재렌더하면 갱신되고,
+  생성되고 SessionStart 훅으로 배선됩니다. `pm.dashboard_server`가
+  `auto`(기본)면 SessionStart 훅(OpenCode는 플러그인 session.created)이 `pm_report.py --ensure-server`로
+  로컬 서버를 자동 실행해 주소만 출력합니다 (브라우저 자동 열기 없음,
+  중복 실행 없음). 구 대시보드 자동 열기 스크립트는 생성되지 않습니다. 모드를 바꿔 재렌더하면 갱신되고,
   모드를 낮추면 기존 생성 스크립트를 자동 삭제하지 않고 경고하며 doctor가
   FAIL을 냅니다 (수동 삭제 필요)
-- `.harness/policy.json` — targets·codex 매핑·TDD 모드·pr·pm 결정 기록. doctor가 seed·생성물과 대조합니다
+- `.harness/policy.json` — targets·codex/opencode 매핑·TDD 모드·pr·pm 결정 기록. doctor가 seed·생성물과 대조합니다
 - `.harness/managed-settings.json` + `.harness/managed-settings.README.md` —
   `team.managed_settings: true` 또는 `team.sharing: managed`일 때 생성되는 조직 배포용 설정과 배포 안내.
   실제 배포(관리자 권한·조직 정책 적용)는 이 스킬이 하지 않으니 README 안내대로 수동으로 진행하세요.
@@ -513,12 +552,12 @@ sync_issues issue-map 등)는 실경로(realpath) 기준 프로젝트 안이어�
   (기존 줄 보존, 중복 추가 없음).
 - `traceability.yaml` — REQ→설계→코드→테스트 원장 (추적 켜진 경우). 빈 원장만 생성되며 행은 사람이 채웁니다 (자동 등록 없음)
 - `docs/adr/` — 결정 기록 시작점
-- `.claude/hooks/` — 공통 훅 스크립트 위치 (codex만인 프로젝트에도 여기 생깁니다).
-  protect_paths(금지 경로 강제, fail-closed, Claude file_path + Codex apply_patch/Bash 검사),
+- `.claude/hooks/` — 공통 훅 스크립트 위치 (codex/opencode만인 프로젝트에도 여기 생깁니다).
+  protect_paths(금지 경로 강제, fail-closed, Claude file_path + Codex apply_patch/Bash + OpenCode 플러그인 변환 입력 검사),
   stop_verify, precompact_handoff(Claude 전용)
 - `.harness/` — interview-state.yaml(인터뷰 재개), manifest.yaml(생성 파일 해시·드리프트 검사.
   무덮어쓰기 규칙의 유일한 예외로 렌더마다 직접 갱신됩니다)
-- MSA인 경우 서비스별 override (Claude: `CLAUDE.md` + `.claude/settings.json`, Codex: `AGENTS.md`)
+- MSA인 경우 서비스별 override (Claude: `CLAUDE.md` + `.claude/settings.json`, Codex/OpenCode: `AGENTS.md`)
 - AKS/VM 프리셋인 경우 `scripts/check_k8s_policy.py` 복사본 (verify.sh 연결)
 - `reports/.gitkeep` — Stop 훅 로그 폴더
 - `.mcp.json`은 additive 병합이라 manifest 드리프트 검사에서 제외됩니다
@@ -610,7 +649,7 @@ doctor FAIL에는 항목별 조치 안내가 함께 출력됩니다.
   검사는 참조 형식에 더해 오프라인으로 가능한 실존 확인(git 커밋·CODEOWNERS
   파일)을 합니다. PR 실존과 승인자가 실제로 승인했는지는 사람이
   git/PR/CODEOWNERS에서 대조해야 합니다.
-- **대시보드 자동실행 제거 (v0.9.7)**: 세션 시작 자동 최신화/열기와
+- **대시보드 자동 열기 제거 (v0.9.7)**: 세션 시작 자동 최신화/브라우저 열기와
   자동 열기 동의 게이트(`dashboard_on_start_consent`)는 없습니다.
   구버전 seed/policy에 `pm.dashboard_on_start`·
   `dashboard_on_start_consent`가 남아 있으면 값과 무관하게 무시하고
@@ -717,8 +756,9 @@ pr:
 
 인터뷰에서 새 차원을 만들지 않고 autonomy/team frontier 라운드에서 함께 묻습니다.
 선권고는 `basic`이며, 모드 차이와 한계(파일 기반 보고, 생성 시점 기준·
-실시간 아님, 세션 시작 자동실행 없음)를 질문 시점에 고지합니다.
-basic/full이면 세션 시작 잔소리(`nag_on_start`, 선권고 `summary`)도
+실시간 아님, 브라우저 자동 열기 없음)를 질문 시점에 고지합니다.
+basic/full이면 세션 시작 잔소리(`nag_on_start`, 선권고 `summary`)와
+대시보드 로컬 서버 자동 실행(`dashboard_server`, 선권고 `auto`)도
 함께 묻습니다. 결정은 seed의
 `pm` 섹션에 기록됩니다.
 
@@ -727,6 +767,7 @@ pm:
   mode: basic              # none | basic | full (기본 none, 선권고 basic)
   report_path: docs/pm-report.md   # pm_report --write 저장 위치
   overdue_warn_days: 3     # 기한 임박으로 표시할 일수
+  dashboard_server: auto  # auto(기본)|off — 세션 시작 시 로컬 서버 자동 실행+주소 출력(브라우저는 열지 않음, 중복 실행 없음)
   nag_on_start: summary  # off|summary(선권고)|detail — 세션 시작 잔소리. 구버전 seed 기본 summary
 ```
 
@@ -787,8 +828,10 @@ python3 scripts/pm_report.py --write            # pm.report_path에 저장
 python3 scripts/pm_report.py --changes          # 스냅샷 대비 요구사항 변경 이력
 python3 scripts/pm_report.py --html             # HTML 대시보드 → docs/pm-dashboard.html
 python3 scripts/pm_report.py --html --write     # 대시보드와 마크다운 보고 동시 저장
-python3 scripts/pm_report.py --serve            # 같은 대시보드를 로컬 서버로 (127.0.0.1:8765, 종료 Ctrl+C)
+python3 scripts/pm_report.py --serve            # 같은 대시보드를 로컬 서버로 수동 실행 (127.0.0.1:8765, 종료 Ctrl+C)
 python3 scripts/pm_report.py --serve --port 9000 # 포트 지정 (0이면 빈 포트 자동)
+python3 scripts/pm_report.py --server-status    # 자동 실행된 서버 상태·주소·pid
+python3 scripts/pm_report.py --stop-server      # 이 프로젝트 서버만 종료
 ```
 
 HTML 대시보드 (`--html [경로]`, basic/full):
@@ -798,21 +841,32 @@ HTML 대시보드 (`--html [경로]`, basic/full):
   스택을 CDN으로 끌어오지 않고, 절제된 실무형 대시보드 시각 언어
   (무채색 위주 + 강조색 1개, tabular-nums, 요약 숫자 4개)를 인라인으로
   구현합니다.
+- 개요 탭에 현재 진행 단계·요구사항 구현 진척율·에이전트 상태 요약을
+  한눈에 보여줍니다. 단계는 `.harness/interview-state.yaml`의 `stage`
+  기록만 읽고 없거나 알 수 없는 값이면 원장 상태로 추정하지 않고
+  "기록 없음"으로 표시합니다. 에이전트 상태는 실행 이벤트 원장 요약
+  (작업 중/대기/완료/차단, 맡은 요구사항, 마지막 이벤트 시각)이며
+  이벤트가 없으면 "기록 없음"입니다. `--serve`에서는 상단 에이전트
+  목록도 에이전트 탭과 함께 polling으로 갱신됩니다.
 - 한 화면에 다 넣지 않고 탭으로 나눕니다 (기본 개요, 키보드 화살표 이동
-  가능). 개요는 완료율·상태별·마일스톤 요약, 개발 탭은 오늘 할 일
-  (기한 초과·차단·임박)과 담당자 필터·REQ 문서/PR 링크, PM 탭은
-  마일스톤 남은 가중치·잔여 일수·차단 기간(며칠째)·담당자별 현황,
-  품질 탭은 마지막 verify 실행 시점·결과·커밋(기록 없으면 "기록 없음",
-  7일 넘으면 오래됨 경고)과 REQ별 수용 기준·테스트·verify 연결·완료 증거
-  (done인데 links.pr·verify 기록이 모두 없으면 "증거 없음")·TDD 증거 유무,
-  변경 이력 탭은 스냅샷 대비 최근 변경 요약을, 실행 탭은
-  실행 이벤트 원장의 오피스/카드/타임라인을, 그래프 탭은
+  가능). 탭은 개요/요구사항/진척율/검증/변경이력/에이전트/그래프입니다.
+  개요는 현재 진행 단계·진척율 요약·에이전트 상태 요약과 오늘 할 일
+  (기한 초과·차단·임박), 요구사항 탭은 전체 목록·담당자 필터·
+  REQ 문서/PR 링크와 상세, 진척율 탭은 상태별 건수·완료율·담당자별
+  진척율·마일스톤 남은 가중치·잔여 일수·차단 기간(며칠째), 검증 탭은
+  마지막 verify 실행 시점·결과·커밋(기록 없으면 "기록 없음", 7일 넘으면
+  오래됨 경고)과 verify·게이트·리워드 해킹 검사 기록(없으면 기록 없음),
+  REQ별 수용 기준·테스트·verify 연결·완료 증거(done인데 links.pr·verify
+  기록이 모두 없으면 "증거 없음")·TDD 증거 유무, 변경이력 탭은 스냅샷
+  대비 원장·스펙 최근 변경 요약을, 에이전트 탭은 에이전트별 상태
+  (맡은 요구사항·마지막 이벤트)와 실행 이벤트 원장의 오피스/카드/
+  타임라인을, 그래프 탭은
   REQ·마일스톤·담당자 노드와 소속·담당·파생(derived_from) 연결을
   인라인 SVG로 보여줍니다 (결정적 열 배치, 노드 드래그·확대/축소·
   검색·타입 필터·호버 연결 강조·선택 상세, 연결 없는 REQ는
   추적 끊김으로 구분, 노드 400개 상한 경고). derived_from은 실제
   REQ ID와 일치할 때만 REQ 간 연결로 그립니다.
-- 모든 탭(개요·개발·PM·품질·변경 이력·실행·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/개발 REQ·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
+- 모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/개발 REQ·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
 - 선택 필드(없으면 표시하지 않음, 기존 파일 호환): REQ의
   `links: {doc, pr}`(또는 `doc_url`/`pr_url`), `blocked_since`(차단
   시작일), `blocked_reason`(차단 사유), `tests`/`verify`(연결 기록),
@@ -825,24 +879,32 @@ HTML 대시보드 (`--html [경로]`, basic/full):
 - 출력 경로는 실경로(realpath) 기준 프로젝트 안이어야 하며, 밖을 가리키는
   symlink면 거부합니다 (`--write`/`--output`/`--html` 공통, 절대경로도 동일).
 
-대시보드 자동실행 없음 (v0.9.7): 세션 시작 시 대시보드를 자동으로
-최신화하거나 열지 않습니다. 필요할 때 `pm_report.py --html`로 생성해
-열거나 `--serve`로 서버를 띄워 주소로 접속하세요 (자동 열기 없음). 구버전 프로젝트에 `scripts/dashboard_on_start.py`나
+대시보드 자동 열기 없음 (v0.9.7): 세션 시작 시 대시보드를 자동으로
+최신화하거나 브라우저로 열지 않습니다. 정적 파일은 필요할 때
+`pm_report.py --html`로 생성해 열고, 로컬 서버는
+`pm.dashboard_server: auto`(기본)면 세션 시작 훅이 자동 실행해 주소를
+출력합니다 (off면 `--serve`로 수동 실행). 구버전 프로젝트에 `scripts/dashboard_on_start.py`나
 SessionStart 배선이 남아 있으면 재렌더/doctor가 잔존으로 감지해
 안내합니다 (스크립트는 자동 삭제하지 않으니 직접 지우고 재렌더).
 
-실행 탭과 로컬 서버 (`--serve`, basic/full):
+에이전트 탭과 로컬 서버 (basic/full):
 
 - 별도 대시보드가 아닙니다. 실행되는 건 서버 프로세스 하나뿐이고,
-  기존 대시보드 탭(개요·개발·PM·품질·변경 이력·그래프)에 실행 탭을
-  더한 같은 대시보드를 주소로 접속해 봅니다.
+  같은 대시보드(탭 개요·요구사항·진척율·검증·변경이력·에이전트·그래프)를 주소로 접속해 봅니다.
 - 정적 파일 vs 서버 접속: `--html`은 생성 시점 스냅샷이라 실시간이
-  아닙니다. `--serve`는 같은 대시보드를 `127.0.0.1`에만 바인딩하는
-  수동 모드로, 주소(기본 `http://127.0.0.1:8765/`, `--port`로 변경,
-  0이면 빈 포트 자동)만 출력하고 자동으로 열지 않습니다. 실행 탭은
+  아닙니다. 서버는 같은 대시보드를 `127.0.0.1`에만 바인딩하고
+  주소(기본 `http://127.0.0.1:8765/`)만 출력하며 브라우저를 자동으로
+  열지 않습니다. `pm.dashboard_server: auto`(기본)면 SessionStart 훅이
+  `--ensure-server`로 자동 실행합니다. 신원(`/api/health` 프로젝트
+  식별자·pid·포트와 `.harness/dashboard-server.json`)이 확인된 서버가
+  이미 떠 있으면 중복 실행하지 않고, 다른 프로젝트/프로그램이 기본
+  포트를 쓰면 실제 bind 시도로 다음 포트를 찾습니다. `off`면 자동
+  실행하지 않으며 수동 `--serve [--port N]`(0이면 빈 포트 자동)만
+  씁니다. 상태는 `--server-status`, 종료는 `--stop-server`(신원이
+  확인된 이 프로젝트 서버만) 또는 수동 서버 터미널에서 Ctrl+C입니다.
+  에이전트 탭과 개요의 에이전트 상태 요약은
   `/api/execution-events`를 2초마다 polling해 갱신되고, 다른 탭은
-  새로고침할 때 최신 파일 상태로 다시 렌더링됩니다. 종료는 서버를
-  띄운 터미널에서 Ctrl+C입니다. 세션 시작 자동 실행은 없습니다.
+  새로고침할 때 최신 파일 상태로 다시 렌더링됩니다.
 - 실행 이벤트 원장 `reports/execution-events.jsonl`: 랄프 루프가
   작업 시작·시도 종료·verify·reviewer·교차 리뷰·blocked·게이트
   실패·PR 단계를 짧은 상태 이벤트로 기록합니다 (시각·run_id·
@@ -852,20 +914,21 @@ SessionStart 배선이 남아 있으면 재렌더/doctor가 잔존으로 감지�
   2,000줄만 남기고, 대시보드는 최근 500건까지 표시합니다.
   프로젝트 밖을 가리키는 symlink면 랄프는 실행을 거부하고
   대시보드·서버는 그 파일을 읽지 않습니다.
-- 실행 탭은 오피스 뷰(책상·캐릭터 인라인 SVG/CSS, 외부 자산 없음)와
+- 에이전트 탭은 에이전트별 상태 표와 오피스 뷰(책상·캐릭터 인라인 SVG/CSS, 외부 자산 없음),
   에이전트 카드·타임라인을 함께 보여주고, 에이전트를 선택하면
   작업·상태·마지막 이벤트·시도 횟수·경과를 상세로 표시합니다.
   캐릭터는 역할(구현·리뷰·교차 리뷰·verify·서브에이전트·게이트·
   PR·루프)마다 색·소품·명찰이 다르고, 상태(작업 중 타이핑·대기·
   완료·오류·blocked)마다 표정·자세·상태 말풍선이 바뀝니다.
   가벼운 애니메이션은 `prefers-reduced-motion`에서 꺼집니다.
-- 랄프 에이전트는 별도 CLI 세션입니다. 일반 세션 서브에이전트는
-  `.claude/hooks/execution_event.py`를 Claude Code
-  `SubagentStart`/`SubagentStop` 또는 Codex 같은 이름의 훅에 직접
-  배선한 경우에만 표시되는 선택 연동입니다 (기본 배선 없음,
-  실제 세션 표시 미검증). 훅은 agent_type과 시작/종료만 기록하고
-  응답 본문·트랜스크립트 경로·원본 세션 ID는 기록하지 않습니다.
-- pm.mode=none이면 `pm_report.py` 자체가 생성되지 않아 실행 탭과
+- 랄프 에이전트는 별도 CLI 세션입니다. 일반 세션 서브에이전트 표시용
+  이벤트 훅은 기본 생성하지 않습니다(다이어트). 필요하면 패키지의
+  `execution_event_template.py`로 `.claude/hooks/execution_event.py`를
+  수동 생성해 Claude Code `SubagentStart`/`SubagentStop`에 직접
+  배선하는 선택 연동만 남습니다 (실제 세션 표시 미검증). 훅은
+  agent_type과 시작/종료만 기록하고 응답 본문·트랜스크립트 경로·원본
+  세션 ID는 기록하지 않습니다.
+- pm.mode=none이면 `pm_report.py` 자체가 생성되지 않아 에이전트 탭과
   서버도 없습니다. 이벤트 기록(랄프)은 PM 모드와 무관하게 남습니다.
 
 세션 시작 잔소리 (`pm.nag_on_start`, basic/full):
@@ -917,7 +980,7 @@ SessionStart 배선이 남아 있으면 재렌더/doctor가 잔존으로 감지�
 전제와 주의:
 
 - 파일 기반 보고입니다. 정적 대시보드는 생성 시점 스냅샷이고,
-  `--serve` 서버 접속일 때만 실행 탭이 실시간 갱신됩니다 (다른 탭은
+  `--serve` 서버 접속일 때만 에이전트 탭과 개요 요약이 실시간 갱신됩니다 (다른 탭은
   새로고침 시 최신화). 외부 서비스 상시 연동은 아닙니다.
 - GitHub Issues 연동은 GitHub + `gh` CLI 인증이 필요하고, 라벨과
   마일스톤은 레포에 미리 있어야 합니다(없으면 gh가 실패합니다).
@@ -943,15 +1006,34 @@ frontier 라운드로 묻고(질문 총량 기본 6~12개 + 제안 승인 1라�
 디자인/감리/데이터/운영 조건부 관점은 신호(화면·접근성, 규제·증적,
 지표 정의·이벤트, 수동 처리 등)가 있을 때만 대표 질문을 묻고,
 디자인 관점은 제품 방향 형태가 화면 있는 형태(web/mobile-app/
-desktop)이거나 화면 신호가 있으면 **UX 인터뷰**로 진행합니다 —
-디자인 담당 관점 대표 질문 묶음(사용자 여정·화면 흐름, 빈
-상태·오류·로딩·권한 없음 같은 상태별 화면과 문구·피드백,
-반응형/기기·접근성·기존 디자인 시스템 재사용)을 선권고로 묻고,
+desktop)이거나 화면 신호가 있으면 구성 단계에서 **간단 UX**
+(선권고, 화면 흐름·빈 화면/오류/로딩·기기 대응 대표 질문 2~3개)와
+**상세 UX**(사용자 여정·화면 흐름, 빈 상태·오류·로딩·권한 없음
+같은 상태별 화면과 문구·피드백, 반응형/기기·접근성·기존 디자인
+시스템 재사용·형태별 질문까지) 중 골라 `interview.ux_depth`에
+기록하고 그 깊이로 **UX 인터뷰**를 진행합니다. 간단으로 골라도
+최소 질문은 반드시 거칩니다. 이때 **UX 설계 스킬** 참고
+(`interview.ux_design_skill`, auto 선권고 — 설치된 스킬(예:
+ui-ux-pro-max)의 스타일·팔레트·폰트·UX 규칙을 근거로 상세 UX
+파생 후보를 제안하고 간단 UX 답변을 대조, 없으면 내장 질문
+폴백)와 구현 단계 **화면 구성 스킬** 참고
+(`interview.frontend_design_skill`, auto 선권고 — 화면 구현 때
+설치된 스킬(예: frontend-design) 참고를 생성 하네스 규칙에
+명시, 없으면 내장 규칙 폴백)도 함께 고릅니다. 두 스킬 모두
+동봉·복사하지 않고 참고한 이름만 seed·state·policy에 기록하며,
+없어도 인터뷰·구현이 막히지 않습니다. 형태 다음에는 종류
+(`interview.product_kind`: 게임/정보 관리/쇼핑·결제/콘텐츠·
+미디어/업무 도구/커뮤니티·소셜/교육/직접 입력)와 종류별 세부
+(`interview.product_kind_detail`)를 단계별로 좁혀 고르게 하며,
+각 단계마다 선권고·예시를 붙이고 모르겠으면 추천으로 진행해
+가정으로 기록합니다. 종류에 따라 UX 인터뷰 질문과 파생 후보가
+달라집니다. 선권고로 묻고,
 UX 파생 후보를 먼저 제안해 승인받은 것만 REQ로 등록합니다
 (derived_from 연결, 거절은 사유 기록). 화면 없는 API·백엔드는
 건너뛰고 사유를 기록하며, 화면 신호가 있는데 기록이 없으면
 req_check가 P1로 잡습니다. 상태별 화면 REQ는 BDD 판정 신호입니다.
-`perspective_reviews` 최소형({perspective, status, reason, requirements})으로
+`perspective_reviews` 최소형({perspective, status, reason, requirements},
+design은 depth: simple|detailed와 참고한 UX 설계 스킬 skill 포함)으로
 기록합니다. reviewer 필드는 두지 않습니다 — 검토 기록이 실제 승인으로
 읽히면 안 되기 때문입니다. 핵심 여섯 관점 기록은 강제하지 않습니다.
 단 **risk 차등 게이트**: 고위험(`project.risk: high|regulated|sensitive-data`)
@@ -1208,7 +1290,9 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
   추가하고 재렌더하세요. 구버전 작업 원장의 `pending` 상태는 `todo`로
   매핑해 읽습니다. 반대로 모드를 낮추면 기존 PM 생성 스크립트는 자동
   삭제되지 않으니 수동으로 지워야 doctor FAIL이 해소됩니다.
-- v0.9.7부터 대시보드 세션 시작 자동실행이 없습니다. 구버전 seed/policy의
+- v0.9.7부터 대시보드 세션 시작 자동 최신화/브라우저 열기가 없습니다.
+  로컬 서버 자동 실행은 `pm.dashboard_server: auto`(기본, basic/full)일
+  때만 SessionStart 훅이 수행하고 `off`로 끌 수 있습니다. 구버전 seed/policy의
   `pm.dashboard_on_start`·`dashboard_on_start_consent`는 읽되 무시하고
   WARN으로 정리를 안내합니다. 기존 `scripts/dashboard_on_start.py`와
   SessionStart 배선 잔존은 재렌더/doctor가 감지해 안내하며, 스크립트는
@@ -1232,17 +1316,15 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
 ## 트리거 평가
 
 > **성숙도: 파일럿 단계.** 트리거 평가는 아직 **미실측**입니다
-> (`evals/trigger-cases.yaml`의 `results: []`). 실세션 결과가 기록되기
+> (수동 평가 기록 없음). 실세션 결과가 기록되기
 > 전까지 발동 정확도를 보증하지 않습니다.
 
-스킬이 의도한 요청에서만 발동하는지는 `evals/trigger-cases.yaml`의 케이스로
-실제 Claude Code 세션과 Codex 세션 양쪽에서 각각 수동으로 확인합니다.
-자동 채점이 아니며, 호스트별 실행·기록 방법은 그 파일 상단 주석에 적혀
-있습니다. `results`에 기록이 없으면 트리거 동작은 아직 검증되지 않은
-것입니다. 실세션 없이 결과를 기록하지 않습니다(가짜 결과 금지).
-파일럿 체크리스트 A절의 발동 3문구·near-miss 3문구는 진행 중 빠른
-확인용 축소본이고, 트리거 통과 판정은 이 eval 전수(acceptance 12개·
-near_miss 10개, 호스트별)를 모두 돌린 기록이 기준입니다. 축소본
+스킬이 의도한 요청에서만 발동하는지는 실제 Claude Code·Codex·OpenCode
+세션에서 각각 수동으로 확인합니다. 트리거 평가 케이스 세트는 개발
+자산이라 패키지에 동봉하지 않으며(다이어트), 수동 기록이 없으면
+트리거 동작은 아직 검증되지 않은 것입니다. 실세션 없이 결과를
+기록하지 않습니다(가짜 결과 금지). 파일럿 체크리스트 A절의 발동
+3문구·near-miss 3문구는 진행 중 빠른 확인용 축소본이고, 축소본
 통과만으로 트리거 검증 완료로 세지 않습니다.
 
 ## 한계와 미검증 항목
@@ -1261,7 +1343,7 @@ near_miss 10개, 호스트별)를 모두 돌린 기록이 기준입니다. 축�
   방어입니다 (위 "보안과 신뢰 경계" 참고).
 - **실제 Claude Code 동작 미검증**: 스킬 트리거(어떤 문장에서 발동하는지)와
   생성된 deny 규칙·훅의 실제 의미론은 실제 Claude Code 세션에서 아직
-  검증되지 않았습니다. `evals/trigger-cases.yaml`의 수동 평가를 돌리고
+  검증되지 않았습니다. 수동 평가를 돌리고
   결과를 기록하기 전까지는 발동 정확도를 보증하지 않습니다.
 - **PR 자동화 실환경 미검증**: GitHub + `gh` CLI 전제이며 GitLab은 지원하지
   않습니다. 실제 gh/PR 실환경은 아직 검증되지 않았고 dry-run·목(mock) 검증만

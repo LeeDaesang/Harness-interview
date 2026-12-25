@@ -2,7 +2,7 @@
 
 - 랄프는 reports/execution-events.jsonl에 짧은 상태 이벤트만 남긴다
   (프롬프트 본문·비밀·파일 내용 금지).
-- 기존 대시보드에 실행 탭이 붙는다. 정적 --html은 생성 시점
+- 기존 대시보드에 에이전트 탭이 붙는다. 정적 --html은 생성 시점
   스냅샷이고, --serve는 같은 대시보드를 127.0.0.1 로컬 서버
   프로세스 하나로 띄워 주소 접속 시 이벤트를 polling한다.
   자동 열기는 하지 않으며 종료는 Ctrl+C다.
@@ -223,15 +223,18 @@ class ExecutionOfficeTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertFalse(os.path.exists(outside))
 
-    # --- 대시보드 실행 탭 (정적 스냅샷) -----------------------------
+    # --- 대시보드 에이전트 탭 (정적 스냅샷) -----------------------------
     def test_static_dashboard_execution_tab_office_snapshot(self):
         self.write_events(self.sample_events())
         body = self.dashboard()
-        self.assertEqual(body.count('class="tab" role="tab"'), 7)
-        for label in ("개요", "개발", "PM", "품질", "변경 이력",
-                      "그래프", "실행"):
+        # verify 이벤트가 있어 검증 탭은 보이지만 스냅샷 변경이
+        # 없어 변경이력 탭은 숨겨진다 (7탭 중 6탭)
+        self.assertEqual(body.count('class="tab" role="tab"'), 6)
+        for label in ("개요", "요구사항", "진척율", "검증",
+                      "에이전트", "그래프"):
             self.assertIn(f">{label}<", body, label)
-        panel = body.split('id="panel-execution"', 1)[1]
+        self.assertNotIn(">변경이력<", body)
+        panel = body.split('id="panel-agents"', 1)[1]
         self.assertIn("오피스", panel)
         self.assertIn("office-desk", panel)
         self.assertIn("char-face", panel)
@@ -265,7 +268,7 @@ class ExecutionOfficeTest(unittest.TestCase):
              "attempt": 1, "message": "상태 표시"}
             for i, (role, label, status) in enumerate(roles)])
         body = self.dashboard()
-        panel = body.split('id="panel-execution"', 1)[1]
+        panel = body.split('id="panel-agents"', 1)[1]
         for role, label, status in roles:
             self.assertIn(f'data-role="{role}"', panel, role)
             self.assertIn(f"char-role-{role}", panel, role)
@@ -299,10 +302,14 @@ class ExecutionOfficeTest(unittest.TestCase):
         self.assertNotIn("<script>x</script>", body)
 
     def test_static_dashboard_execution_empty_state(self):
+        # 실행 이벤트가 없으면 에이전트 탭을 만들지 않고,
+        # 개요 요약에만 '기록 없음'이 남는다
         body = self.dashboard()
-        panel = body.split('id="panel-execution"', 1)[1]
-        self.assertIn("실행 이벤트가 없습니다", panel)
-        self.assertIn("reports/execution-events.jsonl", panel)
+        self.assertNotIn('id="tab-agents"', body)
+        self.assertNotIn('id="panel-agents"', body)
+        overview = body.split('id="panel-overview"', 1)[1].split(
+            'id="panel-requirements"', 1)[0]
+        self.assertIn("기록 없음", overview)
 
     # --- 로컬 서버 (같은 대시보드, 프로세스 하나) --------------------
     def test_serve_same_dashboard_and_live_events(self):
@@ -329,8 +336,11 @@ class ExecutionOfficeTest(unittest.TestCase):
             self.assertIn("Ctrl+C", "".join(lines))
             with urllib.request.urlopen(address + "/", timeout=5) as resp:
                 body = resp.read().decode("utf-8")
-            self.assertEqual(body.count('class="tab" role="tab"'), 7)
-            self.assertIn('id="panel-execution"', body)
+            # 구현 이벤트만 있어 검증·변경이력 탭은 숨겨진다 (5탭)
+            self.assertEqual(body.count('class="tab" role="tab"'), 5)
+            self.assertIn('id="panel-agents"', body)
+            self.assertNotIn('id="tab-verification"', body)
+            self.assertNotIn('id="tab-changes"', body)
             self.assertIn("/api/execution-events", body)
             self.assertIn("실시간", body)
             with urllib.request.urlopen(
@@ -380,10 +390,12 @@ class ExecutionOfficeTest(unittest.TestCase):
             self.skipTest("symlink 생성 불가 환경")
         body = self.dashboard()
         self.assertNotIn("OUTSIDE-SECRET", body)
-        self.assertIn("실행 이벤트가 없습니다", body)
+        # 밖 symlink 이벤트는 읽지 않으므로 에이전트 탭도 없다
+        self.assertNotIn('id="tab-agents"', body)
+        self.assertIn("기록 없음", body)
 
     # --- 일반 세션 서브에이전트 선택 연동 ----------------------------
-    def test_render_generates_optional_subagent_hook_not_wired(self):
+    def test_render_does_not_generate_optional_subagent_hook(self):
         seed = read("examples/harness-seed.example.yaml")
         seed_path = self.write("harness-seed.yaml", seed)
         out = os.path.join(self.tmp.name, "rendered")
@@ -395,7 +407,11 @@ class ExecutionOfficeTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         hook = os.path.join(out, ".claude", "hooks",
                             "execution_event.py")
-        self.assertTrue(os.path.exists(hook))
+        # 다이어트: 훅은 기본 생성하지 않는다. 템플릿은 패키지에 남아
+        # 배선 요청 시 수동 생성할 수 있다.
+        self.assertFalse(os.path.exists(hook))
+        self.assertTrue(os.path.exists(os.path.join(
+            SCRIPTS, "execution_event_template.py")))
         with open(os.path.join(out, ".claude", "settings.json"),
                   encoding="utf-8") as f:
             settings = f.read()
@@ -404,7 +420,11 @@ class ExecutionOfficeTest(unittest.TestCase):
                   encoding="utf-8") as f:
             codex_hooks = f.read()
         self.assertNotIn("SubagentStart", codex_hooks)
-        # 훅 직접 실행: 본문·트랜스크립트 경로는 기록하지 않는다
+        # 수동 생성한 훅 직접 실행: 본문·트랜스크립트 경로는 기록하지 않는다
+        os.makedirs(os.path.dirname(hook), exist_ok=True)
+        with open(hook, "w", encoding="utf-8", newline="\n") as f:
+            f.write(read("scripts/execution_event_template.py").replace(
+                "__PM_MODE__", "basic"))
         payload = {
             "hook_event_name": "SubagentStop",
             "session_id": "session-secret-id",
@@ -429,6 +449,94 @@ class ExecutionOfficeTest(unittest.TestCase):
                        "session-secret-id"):
             self.assertNotIn(secret, raw)
 
+    def test_render_specs_no_hook_and_residual_warn_only(self):
+        # render_specs도 훅을 생성하지 않는다 (pm_report는 유지)
+        spec_path = self.write(
+            "spec-seed.yaml", read("examples/spec-seed.example.yaml"))
+        out = os.path.join(self.tmp.name, "spec-rendered")
+        os.makedirs(out)
+        r = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS, "render_specs.py"),
+             spec_path, "--project-dir", out],
+            capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        hook = os.path.join(out, ".claude", "hooks",
+                            "execution_event.py")
+        self.assertFalse(os.path.exists(hook))
+        self.assertTrue(os.path.exists(os.path.join(
+            out, "scripts", "pm_report.py")))
+        # 기존 프로젝트 잔존 훅: 재렌더가 지우지 않고 WARN만 한다
+        os.makedirs(os.path.dirname(hook), exist_ok=True)
+        with open(hook, "w", encoding="utf-8", newline="\n") as f:
+            f.write('"""harness-interview가 .claude/hooks/'
+                    'execution_event.py로 생성한다."""\n')
+        r = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS, "render_specs.py"),
+             spec_path, "--project-dir", out],
+            capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("execution_event.py", r.stdout)
+        self.assertIn("WARN", r.stdout)
+        self.assertTrue(os.path.exists(hook))
+
+    def test_doctor_residual_hook_warn_not_fail_and_wiring_kept(self):
+        out = os.path.join(self.tmp.name, "doctor-rendered")
+        os.makedirs(out)
+        seed_path = os.path.join(out, "harness-seed.yaml")
+        with open(seed_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(read("examples/harness-seed.example.yaml"))
+        r = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS, "render_harness.py"),
+             seed_path, "--project-dir", out],
+            capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        hook = os.path.join(out, ".claude", "hooks",
+                            "execution_event.py")
+        self.assertFalse(os.path.exists(hook))
+        # 훅이 없어도 doctor는 생성 기대 없이 통과한다
+        d = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS, "doctor.py"), out],
+            capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(d.returncode, 0, d.stdout + d.stderr)
+        # 구버전 잔존 훅 + 수동 배선: doctor WARN(FAIL 아님),
+        # 재렌더 병합이 수동 배선을 걷어내지 않는다
+        with open(hook, "w", encoding="utf-8", newline="\n") as f:
+            f.write('"""harness-interview가 .claude/hooks/'
+                    'execution_event.py로 생성한다."""\n')
+        d = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS, "doctor.py"), out],
+            capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(d.returncode, 0, d.stdout + d.stderr)
+        self.assertIn("WARN", d.stdout)
+        self.assertIn("execution_event.py", d.stdout)
+        settings_path = os.path.join(out, ".claude", "settings.json")
+        with open(settings_path, encoding="utf-8") as f:
+            settings = json.load(f)
+        settings.setdefault("hooks", {}).setdefault(
+            "SubagentStop", []).append(
+                {"hooks": [{"type": "command",
+                            "command": "python3 .claude/hooks/"
+                                       "execution_event.py",
+                            "timeout": 10}]})
+        with open(settings_path, "w", encoding="utf-8",
+                  newline="\n") as f:
+            json.dump(settings, f, ensure_ascii=False, indent=2)
+        r = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS, "render_harness.py"),
+             seed_path, "--project-dir", out],
+            capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("execution_event.py", r.stdout)
+        self.assertIn("WARN", r.stdout)
+        self.assertTrue(os.path.exists(hook))
+        with open(settings_path, encoding="utf-8") as f:
+            self.assertIn("execution_event.py", f.read())
+        d = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS, "doctor.py"), out],
+            capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(d.returncode, 0, d.stdout + d.stderr)
+        self.assertIn("WARN", d.stdout)
+
     # --- 문서 동기화 -------------------------------------------------
     def test_docs_describe_static_vs_serve(self):
         for rel in ("README.md", "SKILL.md",
@@ -436,21 +544,21 @@ class ExecutionOfficeTest(unittest.TestCase):
                     "references/orchestration.md"):
             text = read(rel)
             for needle in ("execution-events.jsonl", "--serve",
-                           "127.0.0.1", "Ctrl+C", "실행 탭"):
+                           "127.0.0.1", "Ctrl+C", "에이전트 탭"):
                 self.assertIn(needle, text, f"{rel}: {needle}")
         guide = read_outside("harness-interview-가이드-v0.11.0.html")
         if guide is None:
             self.skipTest("가이드가 패키지 밖에 없음")
         for needle in ("execution-events.jsonl", "--serve",
                        "127.0.0.1", "Ctrl+C", "정적 파일", "서버 접속",
-                       "자동으로 열지", "실행 탭", "SubagentStart",
+                       "자동으로 열지", "에이전트 탭", "SubagentStart",
                        "SubagentStop", "선택 연동"):
             self.assertIn(needle, guide, needle)
         checklist = read_outside(
             "harness-interview-파일럿-검증-체크리스트.md")
         if checklist is not None:
             self.assertIn("--serve", checklist)
-            self.assertIn("실행 탭", checklist)
+            self.assertIn("에이전트 탭", checklist)
         prompt = read_outside("harness-interview-점검-프롬프트.md")
         if prompt is not None:
             self.assertIn("--serve", prompt)

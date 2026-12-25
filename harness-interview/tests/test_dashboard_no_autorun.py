@@ -303,8 +303,11 @@ class NoAutoRunTest(unittest.TestCase):
         dash = os.path.join(self.proj, "docs", "pm-dashboard.html")
         self.assertTrue(os.path.exists(dash))
         body = Path(dash).read_text(encoding="utf-8")
-        for label in ("개요", "개발", "PM", "품질", "변경 이력", "실행", "그래프"):
+        # 요구사항만 있고 기록이 없으면 항상 표시 탭+그래프만 남는다
+        for label in ("개요", "요구사항", "진척율", "그래프"):
             self.assertIn(f">{label}<", body, label)
+        for label in ("검증", "변경이력", "에이전트"):
+            self.assertNotIn(f">{label}<", body, label)
 
 
 class ReqDetailPanelTest(unittest.TestCase):
@@ -388,8 +391,15 @@ class ReqDetailPanelTest(unittest.TestCase):
         self.assertIn("closeReqDetail", body)
 
     def test_all_tabs_share_detail_panel(self):
-        # 변경 이력 탭에도 REQ가 나오도록 스냅샷을 둔다 (추가/변경/삭제)
+        # 변경이력 탭에도 REQ가 나오도록 스냅샷을 둔다 (추가/변경/삭제).
+        # 검증 탭이 보이도록 verify 기록도 둔다.
         os.makedirs(os.path.join(self.proj, ".harness"), exist_ok=True)
+        with open(os.path.join(self.proj, ".harness",
+                               "last-verify.json"), "w",
+                  encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps({
+                "finished_at": "2026-12-16T10:00:00+09:00",
+                "result": "passed"}))
         with open(os.path.join(self.proj, ".harness",
                                "spec-snapshot.yaml"), "w",
                   encoding="utf-8", newline="\n") as f:
@@ -400,14 +410,15 @@ class ReqDetailPanelTest(unittest.TestCase):
         body = self.dashboard()
         # 패널은 하나만 있고 모든 탭이 공유한다
         self.assertEqual(body.count('id="req-detail"'), 1)
-        for key in ("overview", "dev", "pm", "quality", "changes", "graph"):
+        for key in ("overview", "requirements", "progress",
+                    "verification", "changes", "graph"):
             m = re.search(r'<div id="panel-' + key + r'"[^>]*>(.*?)'
                           r'(?=<div id="panel-|<section class="panel"><h2>경고|</main>)',
                           body, re.S)
             self.assertIsNotNone(m, key)
             self.assertIn("data-req-id=", m.group(1),
                           f"{key} 탭에 선택 가능한 REQ가 없음")
-        # 삭제된 REQ도 변경 이력에서 상세를 볼 수 있다
+        # 삭제된 REQ도 변경이력에서 상세를 볼 수 있다
         self.assertIn('data-req-id="REQ-009"', body)
         removed = self.detail_block(body, "REQ-009")
         self.assertIn("삭제된 요구사항", removed)

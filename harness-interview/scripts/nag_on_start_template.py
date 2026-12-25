@@ -3,8 +3,9 @@
 
 Claude Code(.claude/settings.json)와 Codex(.codex/hooks.json) 양쪽
 SessionStart 훅으로 배선된다 (pm.mode basic/full + pm.nag_on_start가
-off가 아닐 때만 생성·배선). 대시보드는 세션 시작 시 자동으로 열리지
-않으며(pm_report.py --html 수동 생성), 잔소리만 SessionStart에 배선된다.
+off가 아닐 때만 생성·배선). 대시보드 브라우저는 세션 시작 시 자동으로
+열리지 않으며, 로컬 서버 자동 실행은 별도 SessionStart 훅
+(pm_report.py --ensure-server, pm.dashboard_server=auto일 때)이 맡는다.
 - summary(선권고·구버전 seed 기본): 건수와 가장 오래된 항목, 다음 행동 한 줄.
 - detail: 항목 목록까지 출력한다.
 - off: 생성·배선하지 않는다.

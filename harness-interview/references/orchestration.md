@@ -71,7 +71,7 @@ merge는 오케스트레이션 fan-in 병합의 자동화이며, PR 자동화
 
 ```yaml
 lanes:
-  - task_id: REQ-014
+  - task_id: SRS-014
     base_sha: "<시작 커밋>"
     branch: "feature/req-014"
     owned_paths: ["src/notify/"]
@@ -126,10 +126,10 @@ lanes:
 
 ## 랄프 완료·후단 단계
 
-- 기획 REQ(requirement_kind: planning)는 구현 대상이 아니다.
+- RFP 요구사항(requirement_kind: planning)는 구현 대상이 아니다.
   tasks 원장에 넣지 않으며, 구버전 원장에 섞여 있어도 랄프가
-  선택하지 않는다. 생애주기: 기획 승인 → 개발 REQ 파생
-  (source_requirements 연결) → 개발 REQ만 원장에서 실행.
+  선택하지 않는다. 생애주기: 기획 승인 → SRS 파생
+  (source_requirements 연결) → SRS만 원장에서 실행.
 - blocked·in-progress 등 미완료 구현 항목이 남아 있으면 랄프는
   완료로 선언하지 않는다.
 - done 저장 뒤 교차 리뷰·커밋·PR이 실패하면 작업의

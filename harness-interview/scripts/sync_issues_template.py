@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""요구사항 → GitHub Issues 동기화 — harness-interview가 프로젝트 scripts/sync_issues.py로 생성한다.
+"""요구사항 → GitHub/GitLab Issues 동기화 — harness-interview가 프로젝트 scripts/sync_issues.py로 생성한다.
 
-pm.mode=full 프로젝트 전용이다. REQ마다 `gh issue create` 명령을 만들되
+pm.mode=full 프로젝트 전용이다. 항목마다 `gh issue create`(GitHub) 또는
+`glab issue create`(GitLab) 명령을 만들되
 기본은 dry-run(명령만 출력)이며, --execute를 명시할 때만 실제로 실행한다.
-이미 만든 이슈는 .harness/issue-map.yaml에 REQ→이슈 번호로 기록해
+이미 만든 이슈는 .harness/issue-map.yaml에 SRS→이슈 번호로 기록해
 중복 생성을 막는다. issue-map 쓰기 경로는 실경로 기준 프로젝트 안이어야
 하며, 밖을 가리키는 symlink면 gh를 부르기 전에 거부한다.
 
-전제: GitHub 레포 + gh CLI 인증. 라벨(REQ ID, milestone:<이름>)과
-마일스톤은 레포에 미리 있어야 하며, 없으면 gh가 실패한다.
-담당자(owner)는 GitHub 사용자명 형식일 때만 --assignee로 지정한다.
-GitLab/Jira는 지원하지 않는다.
+전제: GitHub/GitLab 레포 + 사용자 CLI 로그인(gh/glab auth login).
+토큰은 저장하지 않는다. 라벨(SRS ID, milestone:<이름>)과 마일스톤은
+레포에 미리 있어야 하며, 없으면 CLI가 실패한다.
+담당자(owner)는 사용자명 형식일 때만 --assignee로 지정한다. Jira 미지원.
 """
 import argparse
 import json
@@ -38,7 +39,20 @@ try:
 except Exception:  # 템플릿 원본을 직접 실행한 경우
     PM_CONFIG = {}
 
-_USERNAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$")
+
+def _provider():
+    value = str(PM_CONFIG.get("provider") or "github").lower()
+    return value if value in ("github", "gitlab") else "github"
+
+
+def _cli():
+    return "glab" if _provider() == "gitlab" else "gh"
+
+
+def _platform_name():
+    return "GitLab" if _provider() == "gitlab" else "GitHub"
+
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _ISSUE_URL_RE = re.compile(r"/issues/(\d+)\b")
 
 # --- YAML 입력 상한 (생성 스크립트 내장 복사본) ---
@@ -503,7 +517,7 @@ def _check_write_path(root, dest, label="쓰기 경로"):
 
 
 def load_issue_map(path):
-    """{REQ id: 이슈 번호} 반환. 맵 형식과 목록 형식 둘 다 읽는다."""
+    """{SRS id: 이슈 번호} 반환. 맵 형식과 목록 형식 둘 다 읽는다."""
     data, err = load_yaml_file(path)
     if err:
         raise ValueError(err)
@@ -527,7 +541,7 @@ def save_issue_map(path, issue_map, root=None):
         problem = _check_write_path(root, path, "issue-map 경로")
         if problem:
             raise ValueError(problem)
-    lines = ["# harness-interview 이슈 맵 — REQ → GitHub 이슈 번호 (중복 생성 방지)",
+    lines = [f"# harness-interview 이슈 맵 — SRS → {_platform_name()} 이슈 번호 (중복 생성 방지)",
              "issues:"]
     for rid in sorted(issue_map):
         lines.append(f"  {json.dumps(rid, ensure_ascii=False)}: {issue_map[rid]}")
@@ -563,6 +577,27 @@ def _acceptance_text(value):
 
 def issue_body(req):
     lines = [f"요구사항 {req['id']} — harness-interview sync_issues 생성", ""]
+    if req.get("success_goal"):
+        lines += ["## 성공 목표", "", str(req["success_goal"]), ""]
+    criteria = req.get("success_criteria")
+    if criteria:
+        lines += ["## 성공 기준", ""]
+        if isinstance(criteria, dict):
+            criteria = [criteria]
+        for item in criteria if isinstance(criteria, (list, tuple)) else [criteria]:
+            if isinstance(item, dict):
+                proposed = " [제안]" if item.get("origin") == "proposed" \
+                    or item.get("proposed") else ""
+                verification = item.get("verification") or []
+                if isinstance(verification, str):
+                    verification = [verification]
+                suffix = (" (검증: " + ", ".join(str(v) for v in verification)
+                          + ")") if verification else ""
+                lines.append(f"- {item.get('id') or 'SC-?'}: "
+                             f"{item.get('text') or ''}{proposed}{suffix}")
+            else:
+                lines.append(f"- {item}")
+        lines.append("")
     if req.get("acceptance"):
         lines += ["## 수용 기준", "", _acceptance_text(req["acceptance"]), ""]
     bdd = req.get("bdd")
@@ -580,12 +615,20 @@ def issue_body(req):
 
 
 def build_command(req, repo=None, extra_labels=()):
-    cmd = ["gh", "issue", "create"]
-    if repo:
-        cmd += ["--repo", repo]
-    cmd += ["--title", f"[{req['id']}] {req.get('title') or ''}".rstrip(),
-            "--body", issue_body(req),
-            "--label", str(req["id"])]
+    if _provider() == "gitlab":
+        cmd = ["glab", "issue", "create"]
+        if repo:
+            cmd += ["-R", repo]
+        cmd += ["--title", f"[{req['id']}] {req.get('title') or ''}".rstrip(),
+                "--description", issue_body(req), "--yes",
+                "--label", str(req["id"])]
+    else:
+        cmd = ["gh", "issue", "create"]
+        if repo:
+            cmd += ["--repo", repo]
+        cmd += ["--title", f"[{req['id']}] {req.get('title') or ''}".rstrip(),
+                "--body", issue_body(req),
+                "--label", str(req["id"])]
     if req.get("milestone"):
         cmd += ["--label", f"milestone:{req['milestone']}",
                 "--milestone", str(req["milestone"])]
@@ -607,15 +650,15 @@ def parse_issue_number(text):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        description=f"요구사항 → GitHub Issues 동기화 (pm.mode={PM_MODE}, "
+        description=f"요구사항 → {_platform_name()} Issues 동기화 (pm.mode={PM_MODE}, "
                     "harness-interview 생성). 기본은 dry-run이며 --execute일 때만 "
-                    "실제로 만듭니다. GitLab/Jira 미지원.")
+                    "실제로 만듭니다. Jira 미지원, 토큰 미저장.")
     ap.add_argument("--project-dir", default=".", help="프로젝트 루트 (기본: 현재 폴더)")
     ap.add_argument("--dry-run", action="store_true",
-                    help="실행할 gh 명령만 출력 (기본 동작과 동일)")
+                    help="실행할 CLI 명령만 출력 (기본 동작과 동일)")
     ap.add_argument("--execute", action="store_true",
-                    help="실제로 gh issue create를 실행하고 .harness/issue-map.yaml에 기록")
-    ap.add_argument("--repo", help="대상 레포 OWNER/REPO (gh --repo로 전달)")
+                    help="실제로 이슈를 만들고 .harness/issue-map.yaml에 기록")
+    ap.add_argument("--repo", help="대상 레포 (GitHub OWNER/REPO, GitLab group/project)")
     ap.add_argument("--label", action="append", default=[],
                     help="모든 이슈에 추가로 붙일 라벨 (반복 가능)")
     ap.add_argument("--spec-seed", help="spec-seed 경로 (기본: <project>/spec-seed.yaml)")
@@ -626,7 +669,7 @@ def main(argv=None):
         print("오류: --dry-run과 --execute는 함께 쓸 수 없습니다.", file=sys.stderr)
         return 2
     if PM_MODE != "full":
-        print(f"오류: GitHub Issues 연동은 pm.mode=full 전용입니다 (현재 내장 모드: {PM_MODE}). "
+        print(f"오류: {_platform_name()} Issues 연동은 pm.mode=full 전용입니다 (현재 내장 모드: {PM_MODE}). "
               "seed에서 full을 정하고 재렌더하세요.", file=sys.stderr)
         return 2
     root = os.path.abspath(args.project_dir)
@@ -663,7 +706,7 @@ def main(argv=None):
             print("  " + shlex.join(build_command(req, args.repo, args.label)))
             owner = req.get("owner")
             if owner and not (isinstance(owner, str) and _USERNAME_RE.match(owner.strip())):
-                print(f"  # 참고: {req['id']} 담당 {owner!r}은(는) GitHub 사용자명 형식이 "
+                print(f"  # 참고: {req['id']} 담당 {owner!r}은(는) 사용자명 형식이 "
                       "아니라 --assignee를 생략했습니다 (본문에는 기록됨)")
         return 0
 
@@ -671,8 +714,8 @@ def main(argv=None):
     if problem:
         print(problem, file=sys.stderr)
         return 2
-    if not shutil.which("gh"):
-        print("오류: gh CLI가 없습니다. GitHub CLI를 설치하고 `gh auth login` 하세요.",
+    if not shutil.which(_cli()):
+        print(f"오류: {_cli()} CLI가 없습니다. 설치하고 `{_cli()} auth login` 하세요.",
               file=sys.stderr)
         return 2
     created = 0
@@ -686,8 +729,8 @@ def main(argv=None):
             print(f"오류: {req['id']} 이슈 생성 실패 (exit {result.returncode}): "
                   f"{output.strip()}", file=sys.stderr)
             print(f"여기까지 {created}건 생성·기록했습니다. 라벨/마일스톤이 레포에 "
-                  "있는지, gh 인증이 됐는지 확인 후 다시 실행하세요 "
-                  "(기록된 REQ는 건너뜁니다).", file=sys.stderr)
+                  f"있는지, {_cli()} 인증이 됐는지 확인 후 다시 실행하세요 "
+                  "(기록된 SRS는 건너뜁니다).", file=sys.stderr)
             return result.returncode or 1
         number = parse_issue_number(output)
         if number is None:

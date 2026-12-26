@@ -60,6 +60,8 @@ DEV_OK = (
     '"중복 발송 방지 키 사용"]\n'
     '    planning_trace: "지표 문의율 10% 이하 → 수용 기준 1분 이내 알림"\n'
     '    source_requirements: ["REQ-001"]\n'
+    '    success_goal: "상태 변경 알림을 빠짐없이 보낸다"\n'
+    '    success_criteria: [{id: SC-001, text: "알림 누락 0건", verification: ["발송 로그 집계"], origin: user}]\n'
     '    derived_from: "REQ-001"\n'
 )
 
@@ -246,8 +248,8 @@ class DocsRuleTest(unittest.TestCase):
                 "`journey`", "`policy_rules`", "`approver`",
                 # 필수 2: 예외 필드
                 "`exceptions`", "해당 없음 + 이유",
-                # 필수 4: 간이 인터뷰 경량 기획 REQ 원칙
-                "경량 기획 REQ",
+                # 필수 4: 간이 인터뷰 경량 RFP 원칙
+                "경량 RFP",
                 # 권고 7: 대응 기록
                 "`planning_trace`",
                 # 권고 8: 우선순위 근거
@@ -274,7 +276,7 @@ class DocsRuleTest(unittest.TestCase):
     def test_example_seed_shows_new_fields_and_nonfunctional_practice(self):
         example = read("examples/spec-seed.example.yaml")
         for needle in ("journey", "policy_rules", "approver", "exceptions",
-                       "planning_trace", "REQ-001:"):
+                       "planning_trace", "SRS-001:"):
             self.assertIn(needle, example, needle)
 
     def test_example_seed_req_check_clean_of_new_p1(self):

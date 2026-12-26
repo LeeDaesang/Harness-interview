@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
 """코드 변경 영향 목록 표시 (자동 수정 없음, 목록만).
 
-git diff 변경 파일을 REQ의 code_paths(관련 파일 경로 기록)로
+git diff 변경 파일을 SRS의 code_paths(관련 파일 경로 기록)로
 역추적해 영향받는 요구사항을 보여 준다.
 
-- 직접 영향: 변경 파일이 code_paths에 걸리는 REQ
+- 직접 영향: 변경 파일이 code_paths에 걸리는 SRS
   (파일 경로 정확 일치 또는 디렉터리 접두사)
-- 의존 영향: 직접 영향 REQ에 depends_on으로 의존하는 REQ
+- 의존 영향: 직접 영향 SRS에 depends_on으로 의존하는 SRS
   (전이적으로 따라간다)
-- 기획 연결: source_requirements/planning_trace로 연결된 기획 REQ
-  (기획 REQ가 직접 걸리면 그 기획을 근거로 한 개발 REQ도 포함)
+- 기획 연결: source_requirements/planning_trace로 연결된 RFP 요구사항
+  (RFP가 직접 걸리면 그 기획을 근거로 한 SRS도 포함)
 - 연결 테스트: AC verification(TEST- ID)과 tests 선언 경로
 
 영향 목록은 알려주기까지만 한다. 다른 코드·문서를 자동으로 바꾸지
 않으며, 수정은 에이전트나 사람이 목록과 테스트 결과를 보고 한다.
 
-한계: code_paths가 비어 있는 REQ는 변경이 닿아도 목록에 잡히지
+한계: code_paths가 비어 있는 SRS는 변경이 닿아도 목록에 잡히지
 않는다. 공유 라이브러리·공통 모듈을 통한 간접 의존도 code_paths에
 적혀 있지 않으면 못 찾는다 — 그 영역은 연결 테스트 실행과
 reviewer 독립 검증이 잡는다. 목록이 비었다고 영향이 없는 것이
 아니다.
 
 코드 지도(.harness/code-map.json, 기본 꺼짐·수동 생성)가 있고
-최신이면 역방향 import 간선을 깊이 2까지 따라가 영향 REQ 후보를
+최신이면 역방향 import 간선을 깊이 2까지 따라가 영향 SRS 후보를
 "그래프 추론"으로 구분해 더한다. 지도가 낡았으면 추론 간선을
 내지 않고 경고만 붙인다. 지도는 조언 전용이며 게이트·완료 판정
 근거가 아니다.
@@ -47,14 +47,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _yaml_guard import load_yaml_file  # noqa: E402
 import _spec_schema as schema  # noqa: E402
 
-LIMIT = ("한계: code_paths가 비어 있는 REQ와, 공유 라이브러리 등을 통한 "
+LIMIT = ("한계: code_paths가 비어 있는 SRS와, 공유 라이브러리 등을 통한 "
          "간접 의존은 이 목록에 잡히지 않습니다. 그 영역은 연결 테스트 "
          "실행과 reviewer 독립 검증이 잡습니다. 목록이 비었다고 영향이 "
          "없는 것이 아니며, 이 검사는 자동 수정을 하지 않고 목록만 "
          "보여 줍니다.")
 
 VIA_LABELS = {"direct": "직접", "depends_on": "의존",
-              "planning": "기획 연결", "graph": "그래프 추론"}
+              "planning": "기획 연결", "graph": "그래프 추론",
+              "contract": "계약 변경"}
 
 
 class KoreanArgumentParser(argparse.ArgumentParser):
@@ -120,7 +121,7 @@ def _tests_of(req):
     return out
 
 
-def analyze(changed_files, seed, code_map=None):
+def analyze(changed_files, seed, code_map=None, contracts=None):
     """변경 파일 목록과 spec-seed dict로 영향 목록을 만든다 (순수 함수)."""
     changed = []
     for path in changed_files or []:
@@ -151,8 +152,9 @@ def analyze(changed_files, seed, code_map=None):
                 "depends_on": [r for r in _refs(
                     req.get("depends_on") or req.get("dependencies"))
                     if r in by_id],
-                "planning_sources": [r for r in _refs(
-                    req.get("source_requirements")) if r in by_id],
+                "planning_sources": [r for r in schema.covers_of(req)
+                                     if r in by_id],
+                "modules": schema.modules_of(req),
                 "planning_trace": str(req.get("planning_trace") or ""),
                 "tests": _tests_of(req),
             }
@@ -173,25 +175,24 @@ def analyze(changed_files, seed, code_map=None):
             entry(req_id)["matched_files"] = hits
             matched_files.update(hits)
 
-    # 기획 연결: 영향 REQ의 기획 근거, 그리고 기획 REQ가 직접
-    # 걸렸으면 그 기획을 근거로 한 개발 REQ까지.
+    # 기획 연결: 영향 SRS의 기획 근거, 그리고 RFP가 직접
+    # 걸렸으면 그 기획을 근거로 한 SRS까지.
     queue = list(impacted)
     seen = set(queue)
     while queue:
         req_id = queue.pop(0)
         req = by_id[req_id]
-        linked = [r for r in _refs(req.get("source_requirements"))
-                  if r in by_id]
+        linked = [r for r in schema.covers_of(req) if r in by_id]
         if _kind(req) == "planning":
             linked += [rid for rid, other in by_id.items()
-                       if req_id in _refs(other.get("source_requirements"))]
+                       if req_id in schema.covers_of(other)]
         for other_id in linked:
             mark(other_id, "planning")
             if other_id not in seen:
                 seen.add(other_id)
                 queue.append(other_id)
 
-    # 의존 영향: 영향 REQ에 depends_on으로 의존하는 REQ를 전이 전파.
+    # 의존 영향: 영향 SRS에 depends_on으로 의존하는 SRS를 전이 전파.
     dependents = {}
     for req_id, req in by_id.items():
         for dep in _refs(req.get("depends_on")
@@ -207,9 +208,8 @@ def analyze(changed_files, seed, code_map=None):
             if other_id not in seen:
                 seen.add(other_id)
                 queue.append(other_id)
-                # 새로 들어온 REQ의 기획 근거도 함께 표시한다.
-                for src in _refs(by_id[other_id].get(
-                        "source_requirements")):
+                # 새로 들어온 SRS의 기획 근거도 함께 표시한다.
+                for src in schema.covers_of(by_id[other_id]):
                     if src in by_id:
                         mark(src, "planning")
 
@@ -267,12 +267,50 @@ def analyze(changed_files, seed, code_map=None):
                     for hit in hits:
                         if hit not in item["inferred_files"]:
                             item["inferred_files"].append(hit)
-                    for src in _refs(by_id[req_id].get(
-                            "source_requirements")):
+                    for src in schema.covers_of(by_id[req_id]):
                         if src in by_id:
                             mark(src, "planning")
 
-    order = {"direct": 0, "depends_on": 1, "planning": 2, "graph": 3}
+    # 계약 변경: --contract 지정 또는 계약 code_paths 변경 파일.
+    contract_ids = [str(c).strip() for c in (contracts or [])
+                    if str(c).strip()]
+    interface_by_id = {i["id"]: i
+                       for i in schema.normalize_interfaces(seed)
+                       if i.get("id")}
+    for if_id, item in interface_by_id.items():
+        if if_id not in contract_ids and any(
+                schema.code_path_matches(cp, f)
+                for cp in item["code_paths"] for f in changed):
+            contract_ids.append(if_id)
+            matched_files.update(
+                f for f in changed
+                if any(schema.code_path_matches(cp, f)
+                       for cp in item["code_paths"]))
+    contract_results = []
+    for if_id in contract_ids:
+        item = interface_by_id.get(if_id)
+        if not item:
+            contract_results.append(
+                {"id": if_id, "unknown": True, "srs": [], "rfp": [],
+                 "bdd_scenarios": []})
+            continue
+        impact = schema.contract_impact(seed, [if_id])
+        for rid in impact["srs"]:
+            mark(rid, "contract")
+            entry(rid).setdefault("contracts", [])
+            if if_id not in entry(rid)["contracts"]:
+                entry(rid)["contracts"].append(if_id)
+        for rid in impact["rfp"]:
+            mark(rid, "planning")
+        contract_results.append({
+            "id": if_id, "title": item["title"],
+            "provider_module": item["provider_module"],
+            "consumer_modules": item["consumer_modules"],
+            "srs": impact["srs"], "rfp": impact["rfp"],
+            "bdd_scenarios": impact["bdd_scenarios"]})
+
+    order = {"direct": 0, "contract": 1, "depends_on": 2,
+             "planning": 3, "graph": 4}
     items = sorted(
         impacted.values(),
         key=lambda i: (min(order[v] for v in i["via"]), i["id"]))
@@ -281,6 +319,7 @@ def analyze(changed_files, seed, code_map=None):
         "impacted": items,
         "unmatched_files": [f for f in changed if f not in matched_files],
         "without_code_paths": without,
+        "contracts": contract_results,
         "code_map": code_map_info,
         "limit": LIMIT,
     }
@@ -290,18 +329,43 @@ def format_note(result):
     """reviewer 프롬프트에 붙이는 한 문단 요약."""
     if not result["impacted"]:
         return (" 영향 목록 검사(impact_check): code_paths 기준으로 "
-                "잡힌 영향 REQ가 없다. code_paths가 비어 있거나 간접 "
+                "잡힌 영향 SRS가 없다. code_paths가 비어 있거나 간접 "
                 "의존이면 못 잡으므로, 목록이 비었다고 영향이 없다고 "
                 "판정하지 마라.")
     bits = []
+    for contract in result.get("contracts") or []:
+        print(f"\n## 계약 {contract['id']} {contract.get('title') or ''}")
+        if contract.get("unknown"):
+            print("- 알 수 없는 계약 ID입니다 (interfaces에 없음)")
+            continue
+        print(f"- 흐름: {contract.get('provider_module')} → "
+              f"{contract['id']} → "
+              f"{', '.join(contract.get('consumer_modules') or [])}")
+        print("- 영향 SRS: "
+              + (", ".join(contract.get("srs") or []) or "없음"))
+        print("- 연결 RFP: "
+              + (", ".join(contract.get("rfp") or []) or "없음"))
+        scenarios = contract.get("bdd_scenarios") or []
+        print("- 연결 BDD 시나리오: "
+              + (", ".join(f"{s['id']}({s['req_id']})"
+                           for s in scenarios) or "없음"))
     for item in result["impacted"]:
         via = "/".join(VIA_LABELS[v] for v in item["via"])
         tests = ", ".join(t["id"] for t in item["tests"])
         bits.append(f"{item['id']}({via}"
                     + (f", 테스트 {tests}" if tests else "") + ")")
+    contract_bits = []
+    for contract in result.get("contracts") or []:
+        scenarios = ", ".join(s["id"] for s in
+                              contract.get("bdd_scenarios") or [])
+        contract_bits.append(
+            f"계약 {contract['id']} 영향 SRS "
+            f"{', '.join(contract.get('srs') or []) or '없음'}"
+            + (f", BDD 시나리오 {scenarios}" if scenarios else ""))
     note = (" 영향 목록 검사(impact_check, 자동 수정 없음 — 목록만): "
             + ", ".join(bits)
-            + ". 이 REQ들의 수용 기준과 연결 테스트가 이번 변경으로 "
+            + (". " + "; ".join(contract_bits) if contract_bits else "")
+            + ". 이 SRS들의 수용 기준과 연결 테스트가 이번 변경으로 "
               "깨지지 않았는지 직접 확인하라. code_paths 밖 간접 의존은 "
               "목록에 없으므로 diff를 직접 읽어 보완하라.")
     code_map = result.get("code_map") or {}
@@ -309,7 +373,7 @@ def format_note(result):
         note += (" 코드 지도가 낡아 그래프 추론은 하지 않았다"
                  "(재생성 후 다시 확인).")
     elif any("graph" in i["via"] for i in result["impacted"]):
-        note += (" 그래프 추론으로 오른 REQ는 코드 지도 간선 기반 "
+        note += (" 그래프 추론으로 오른 SRS는 코드 지도 간선 기반 "
                  "후보이니 원본을 직접 확인하라.")
     return note
 
@@ -387,6 +451,9 @@ def main(argv=None):
                              "spec-seed.yaml, 없으면 tasks.yaml)")
     parser.add_argument("--files", nargs="*", default=None,
                         help="변경 파일을 직접 지정 (git diff 대신 사용)")
+    parser.add_argument("--contract", nargs="*", default=None,
+                        help="변경된 인터페이스 계약 ID (예: IF-001). "
+                             "영향 SRS와 연결 BDD 시나리오를 추적한다")
     parser.add_argument("--json", action="store_true", help="JSON으로 출력")
     args = parser.parse_args(argv)
     root = os.path.abspath(args.project_dir)
@@ -401,7 +468,7 @@ def main(argv=None):
         return 2
     if seed is None:
         print("오류: spec-seed.yaml이 없습니다 (tasks.yaml도 없음). "
-              "REQ에 code_paths를 기록한 spec-seed.yaml이 있어야 "
+              "SRS에 code_paths를 기록한 spec-seed.yaml이 있어야 "
               "영향 목록을 만들 수 있습니다.", file=sys.stderr)
         return 2
     if args.files is not None:
@@ -414,14 +481,15 @@ def main(argv=None):
                   "지정할 수 있습니다)", file=sys.stderr)
             return 2
     code_map_arg = load_code_map_arg(root)
-    result = analyze(changed, seed, code_map=code_map_arg)
+    result = analyze(changed, seed, code_map=code_map_arg,
+                     contracts=args.contract)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     print("# 영향 목록 검사")
     print(f"\n{LIMIT}\n")
     print(f"변경 파일 {len(result['changed_files'])}건, "
-          f"영향 REQ {len(result['impacted'])}건")
+          f"영향 SRS {len(result['impacted'])}건")
     code_map_info = result.get("code_map") or {}
     if code_map_info.get("present") and not code_map_info.get("fresh"):
         print(f"경고: {code_map_info.get('warning')} — 그래프 추론은 "
@@ -430,6 +498,22 @@ def main(argv=None):
         cov = code_map_info.get("coverage") or {}
         print(f"코드 지도 최신 (해석 커버리지 {cov.get('resolved', 0)}/"
               f"{cov.get('total', 0)}) — 그래프 추론은 조언용 후보입니다.")
+    for contract in result.get("contracts") or []:
+        print(f"\n## 계약 {contract['id']} {contract.get('title') or ''}")
+        if contract.get("unknown"):
+            print("- 알 수 없는 계약 ID입니다 (interfaces에 없음)")
+            continue
+        print(f"- 흐름: {contract.get('provider_module')} → "
+              f"{contract['id']} → "
+              f"{', '.join(contract.get('consumer_modules') or [])}")
+        print("- 영향 SRS: "
+              + (", ".join(contract.get("srs") or []) or "없음"))
+        print("- 연결 RFP: "
+              + (", ".join(contract.get("rfp") or []) or "없음"))
+        scenarios = contract.get("bdd_scenarios") or []
+        print("- 연결 BDD 시나리오: "
+              + (", ".join(f"{s['id']}({s['req_id']})"
+                           for s in scenarios) or "없음"))
     for item in result["impacted"]:
         via = "/".join(VIA_LABELS[v] for v in item["via"])
         print(f"\n## {item['id']} {item['title']} [{via}]")
@@ -450,12 +534,12 @@ def main(argv=None):
                 t["id"] + (f" ({t['path']})" if t["path"] else "")
                 for t in item["tests"]))
     if result["unmatched_files"]:
-        print("\n## 어떤 REQ의 code_paths에도 안 걸린 변경 파일")
+        print("\n## 어떤 SRS의 code_paths에도 안 걸린 변경 파일")
         for path in result["unmatched_files"]:
             print(f"- {path}")
-        print("code_paths 기록이 빠진 REQ가 있는지 확인하세요.")
+        print("code_paths 기록이 빠진 SRS가 있는지 확인하세요.")
     if result["without_code_paths"]:
-        print("\ncode_paths가 비어 있어 영향 추적이 안 되는 REQ: "
+        print("\ncode_paths가 비어 있어 영향 추적이 안 되는 SRS: "
               + ", ".join(result["without_code_paths"]))
     return 0
 

@@ -60,7 +60,7 @@ class SkillPointerDietTest(unittest.TestCase):
         self.assertIn("--accept-preserved", gen)
         self.assertIn("개요/요구사항/진척율", gen)
         create = read("references", "requirement-create.md")
-        self.assertIn("기획 REQ는 구현 대상이 아니다", create)
+        self.assertIn("RFP 요구사항은 구현 대상이 아니다", create)
 
 
 class OpenCodeExperimentalLabelTest(unittest.TestCase):

@@ -138,7 +138,7 @@ class P1Test(unittest.TestCase):
             "open('feature.txt','w',encoding='utf-8').write('new\\n')\n")
         self.write("tracked.txt", "orig\n", proj)
         self.write(".gitignore", "", proj)
-        self.assertEqual(self.git(proj, "init", "-q", "-b", "main").returncode, 0)
+        self.assertEqual(self.git(proj, "init", "-q", "-b", "feature/commit-scope").returncode, 0)
         self.git(proj, "config", "user.email", "t@example.com")
         self.git(proj, "config", "user.name", "t")
         self.git(proj, "add", "tracked.txt", "verify.sh", "tasks.yaml",

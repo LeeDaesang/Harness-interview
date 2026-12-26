@@ -237,7 +237,7 @@ class ExecutionOfficeTest(unittest.TestCase):
         panel = body.split('id="panel-agents"', 1)[1]
         self.assertIn("오피스", panel)
         self.assertIn("office-desk", panel)
-        self.assertIn("char-face", panel)
+        self.assertIn("char-photo", panel)
         self.assertIn("타임라인", panel)
         self.assertIn("REQ-001", panel)
         self.assertIn("생성 시점 스냅샷", body)
@@ -273,31 +273,110 @@ class ExecutionOfficeTest(unittest.TestCase):
             self.assertIn(f'data-role="{role}"', panel, role)
             self.assertIn(f"char-role-{role}", panel, role)
             self.assertIn(f"char-status-{status}", panel, status)
-            self.assertIn(f"char-prop-{role}", panel, role)
-        # 얼굴·표정·말풍선·명찰이 캐릭터 마크업에 있다
-        for needle in ("char-face", "char-eye", "char-mouth",
-                       "char-bubble", "char-badge", "char-arm",
+        # 캐릭터는 CSS/SVG로 그리지 않고 상태별 애니메이션 GIF를
+        # data URI로 내장해 쓴다 (작업 중 땀·대기 졸음·완료·차단)
+        self.assertIn("char-photo", panel)
+        self.assertNotIn("data:image/webp;base64,", body)
+        self.assertEqual(body.count("data:image/gif;base64,"), 4)
+        # 상태별 눈 뜨는 정도 차등: 작업 중은 눈을 크게 뜨고(눈동자
+        # 면적 큼), 대기는 졸며 눈을 감고, 완료는 전 프레임 웃는 눈
+        # (눈동자 없음), 차단은 굵은 X자 눈이라 어두운 픽셀 수가
+        # 상태마다 확실히 갈린다
+        try:
+            import base64
+            import io
+            from PIL import Image
+        except ImportError:
+            Image = None
+        if Image is not None:
+            uris = re.findall(
+                r'data:image/gif;base64,([A-Za-z0-9+/=]+)', body)
+            self.assertEqual(len(uris), 4)
+            dark = []
+            for uri in uris:
+                gif = Image.open(io.BytesIO(base64.b64decode(uri)))
+                counts = []
+                for i in range(gif.n_frames):
+                    gif.seek(i)
+                    frame = gif.convert("RGB")
+                    total = 0
+                    for box in ((52, 54, 86, 88), (95, 54, 128, 88)):
+                        total += sum(
+                            1 for r, g, b in frame.crop(box).getdata()
+                            if r < 90 and g < 100 and b < 140)
+                    counts.append(total)
+                dark.append(counts)
+            running, waiting, done, blocked = dark
+            self.assertGreater(sorted(running)[len(running) // 2], 800)
+            self.assertLess(max(waiting), 300)
+            self.assertLess(min(waiting), 160)
+            self.assertLess(max(done), 205)
+            self.assertGreater(min(blocked), 350)
+        for sel in (".char-status-waiting .char-photo",
+                    ".char-status-skipped .char-photo",
+                    ".char-status-passed .char-photo",
+                    ".char-status-done .char-photo",
+                    ".char-status-blocked .char-photo",
+                    ".char-status-failed .char-photo"):
+            self.assertIn(sel, body, sel)
+        for needle in ("char-face", "char-ear", "char-cheek",
+                       "char-eye", "char-mouth", "char-prop-"):
+            self.assertNotIn(needle, body, needle)
+        # 역할 명찰·상태 말풍선으로 구분을 유지한다
+        for needle in ("char-bubble", "char-badge",
                        "작업 중", "차단됨", "대기 중"):
             self.assertIn(needle, panel, needle)
+        # 개요(처음 전체 보는 곳) 에이전트 요약에는 캐릭터를 넣지 않는다
+        overview = body.split('id="panel-overview"', 1)[1].split(
+            'id="panel-requirements"', 1)[0]
+        self.assertNotIn("agent-mini-char", overview)
+        self.assertNotIn("char-photo", overview)
+        # CSS url 문자열 안에 줄바꿈이 있으면 선언이 무효가 돼 이미지가
+        # 안 보인다 — data URI는 한 줄이어야 한다
+        self.assertRegex(
+            body, r'\.char-photo\{[^}]*background-image:'
+                  r'url\("data:image/gif;base64,[A-Za-z0-9+/=]+"\)')
         # 접근성: 버튼 aria-label에 이름과 상태가 들어간다
         self.assertRegex(panel, r'aria-label="랄프 구현[^"]*실행 중')
         self.assertRegex(panel, r'aria-label="Explore 서브에이전트[^"]*차단됨')
         # 가벼운 애니메이션 + reduced-motion 존중
-        self.assertIn("@keyframes char-typing", body)
+        self.assertIn("@keyframes char-bob", body)
+        self.assertIn("@keyframes char-nod", body)
+        self.assertIn("@keyframes char-shake", body)
         self.assertIn("prefers-reduced-motion", body)
         # 외부 자산·그라데이션 금지 유지
         self.assertNotIn("linear-gradient", body)
-        self.assertNotRegex(body, r'<img[^>]+src=')
+        self.assertNotRegex(body, r'<img[^>]+src="https?://')
+
+    def test_character_click_detail_dialog_markup_and_js(self):
+        self.write_events(self.sample_events())
+        body = self.dashboard()
+        panel = body.split('id="panel-agents"', 1)[1]
+        # 클릭하면 상세 팝업(dialog)이 열린다: 담당 요구사항·상태·
+        # 마지막 이벤트·최근 활동. 키보드(버튼+Esc+닫기+포커스 복귀) 유지
+        self.assertIn('id="agent-detail-dialog"', panel)
+        self.assertIn('aria-haspopup="dialog"', panel)
+        for needle in ("담당 요구사항", "마지막 이벤트", "최근 활동",
+                       "openAgentDialog", "agent-detail-close",
+                       "showModal", "recentActivity"):
+            self.assertIn(needle, body, needle)
+        # 정적 상세 패널에도 담당 요구사항과 최근 활동이 있다
+        self.assertIn("최근 활동", panel)
+        # 이벤트 문자열은 textContent 전용 (innerHTML에 섞지 않음)
+        self.assertNotIn("innerHTML=agent", body)
+        self.assertNotIn("<script>x</script>", body)
 
     def test_character_live_js_rerender_markup(self):
         self.write_events(self.sample_events())
         body = self.dashboard()
-        # 실시간 polling 재렌더(JS)도 같은 캐릭터 마크업을 만든다
-        for needle in ("deskSvg(agent)", "char-role-", "char-status-",
-                       "char-prop-", "char-bubble", "char-mouth",
-                       "aria-label"):
+        # 실시간 polling 재렌더(JS)도 같은 이미지 캐릭터 마크업을 만든다
+        for needle in ("deskChar(agent)",
+                       "char-photo", "char-role-", "char-status-",
+                       "char-bubble", "char-badge", "aria-label",
+                       "aria-haspopup"):
             self.assertIn(needle, body, needle)
-        # 이벤트 문자열은 여전히 textContent 전용 (innerHTML에 섞지 않음)
+        self.assertNotIn("miniChar", body)
+        self.assertNotIn("agent-mini-char", body)
         self.assertNotIn("innerHTML=agent", body)
         self.assertNotIn("<script>x</script>", body)
 
@@ -546,7 +625,7 @@ class ExecutionOfficeTest(unittest.TestCase):
             for needle in ("execution-events.jsonl", "--serve",
                            "127.0.0.1", "Ctrl+C", "에이전트 탭"):
                 self.assertIn(needle, text, f"{rel}: {needle}")
-        guide = read_outside("harness-interview-가이드-v0.11.0.html")
+        guide = read_outside("harness-interview-가이드-v0.11.1.html")
         if guide is None:
             self.skipTest("가이드가 패키지 밖에 없음")
         for needle in ("execution-events.jsonl", "--serve",

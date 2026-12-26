@@ -37,7 +37,7 @@ spec-seed에 쓰지 않는다. 미승인 파생 후보는 clarity를 높게 잡�
 5개 관점 대표 질문이다.
 문제 정의, 대상 사용자, 사용자 여정·시나리오, 핵심 가치와 성공 지표,
 정책·예외 규칙, 화면·흐름, 우선순위와 범위 제외, 이해관계자 승인을
-대표 질문으로 확정하고, 기획 항목마다 개발 REQ 후보를 제안해
+대표 질문으로 확정하고, 기획 항목마다 SRS 후보를 제안해
 승인받아 `source_requirements`로 연결한다. 개발 요구사항으로
 시작했더라도 왜 만드는지, 누구를 위한 것인지, 성공 기준이 약하면
 전체 기획 인터뷰나 간이 기획 인터뷰(대표 질문 2~3개) 중 하나를 먼저
@@ -115,7 +115,7 @@ spec-seed에 쓰지 않는다. 미승인 파생 후보는 clarity를 높게 잡�
 
 | 관점 | 신호 | 대표 질문 (선권고) |
 |---|---|---|
-| 디자인·UX (`design`) | 제품 방향 형태가 화면 있는 형태(web/mobile-app/desktop), 화면, 사용자 흐름, 콘텐츠, 접근성, 오류 문구, 빈 상태 | 아래 UX 인터뷰 대표 질문 묶음 |
+| 디자인·UX (`design`) | 제품 방향 형태가 화면 있는 형태(web/mobile-app/desktop), 화면, 사용자 흐름, 콘텐츠, 접근성, 오류 문구, 빈 상태, 로그인 페이지·대시보드 화면·화면 전환 같은 화면·페이지 복합 키워드 | 아래 UX 인터뷰 대표 질문 묶음 |
 | 감리·컴플라이언스 (`audit`) | 개인정보 보존·파기, 규제, 계약, 공공·금융성 업무, 증적, 직무 분리. 고위험(`project.risk: high|regulated|sensitive-data`)이면 신호와 무관하게 기록 필수 | 나중에 누가 왜 승인했는지 무엇으로 증명하는가? 권고: 증적 목록·보존 기간·직무 분리를 먼저 정한다 |
 | 데이터 (`data`) | 지표 정의, 이벤트, 로그 분석, 추천·ML, 데이터 품질 | 성공 지표와 운영 지표를 어떤 데이터로 계산하는가? 권고: 이벤트 스키마와 지표 정의를 먼저 고정한다 |
 | 운영·CS (`operations`) | 장애 대응, 고객 문의 대응, 수동 처리, 공지, 수동 복구 | 자동 처리가 실패하면 누가 무엇을 대신 하는가? 권고: 수동 처리·복구 경로와 공지 기준을 먼저 정한다 |
@@ -129,13 +129,15 @@ spec-seed에 쓰지 않는다. 미승인 파생 후보는 clarity를 높게 잡�
 ### UX 인터뷰 — 디자인 담당 관점 (조건부 디자인 관점의 본 인터뷰)
 
 제품 방향에서 앱/웹 등 화면 있는 형태(web/mobile-app/desktop)를
-고르거나 화면 신호(사용자 흐름·상태별 화면·접근성·반응형 등)가
+고르거나 화면 신호(사용자 흐름·상태별 화면·접근성·반응형, 로그인
+페이지·대시보드 화면·화면 전환 같은 화면·페이지 복합 키워드 등)가
 있으면, 조건부 디자인 관점을 **UX 인터뷰**로 진행한다. 별도 관점을
 추가하지 않는다 — 기록은 기존 `perspective_reviews`의 design 항목
 하나로 남긴다. 화면 없는 API·백엔드·배치·라이브러리는 건너뛰고,
 건너뛴 사유를 `not_applicable` 기록의 reason에 남긴다(예: "API
-전용이라 화면이 없다"). 이미 디자인 시스템 화면을 그대로 재사용해
-신규 흐름이 없으면 그 사유로 not_applicable 기록을 남긴다.
+전용이라 화면이 없다"). 화면 있는 형태에서는 기존 디자인 시스템을
+재사용해 신규 흐름이 없다는 사유로도 not_applicable 기록으로
+건너뛸 수 없다 — 간단 UX라도 진행해 reviewed+depth로 남긴다.
 
 먼저 깊이를 고른다. 초보자 프리셋에서는 깊이·디자인 스킬 참고·
 종류 세부를 묻지 않고 간단 UX·auto·세부 없음으로 고정한다
@@ -153,8 +155,14 @@ spec-seed에 쓰지 않는다. 미승인 파생 후보는 clarity를 높게 잡�
 - **상세 UX(detailed)**: 아래 대표 질문 3개와 형태별 분기까지
   전부 묻는다 — 접근성, 디자인 시스템 재사용 포함.
 
-기록은 design 항목에 `depth: simple|detailed`를 함께 남긴다.
+기록은 design 항목에 `depth: simple|detailed`와 답변
+`ux_answers: {flow, states, device, accessibility}`를 함께 남긴다.
+화면 흐름·상태 화면(2종 이상)·기기 대응(상세는 접근성까지)이
+`ux_answers`나 연결 요구사항에 없으면 req_check P1이다.
 깊이를 골랐는데 기록이 없거나 not_applicable이면 req_check P1이다.
+화면 있는 형태에서는 `ux_depth`가 미기록이거나 `not_applicable`이어도
+design `not_applicable` 기록이면 P1이다(화면 없는 형태의
+`not_applicable`+사유는 허용).
 
 깊이 선택 때 **디자인 스킬 참고**도 함께 고른다. 단 간단
 UX·쉬운 모드이면 아래 선택지 접기 규칙으로 묻지 않고 둘 다 `auto`로
@@ -266,8 +274,8 @@ UX·`auto`·세부 없음으로 고정되고 벗어난 값은 validate/render가
 
 답변에서 UX 파생 후보를 만들어 먼저 제안한다. 승인된 것만 REQ로
 등록하고 `derived_from`에 출처를 기록한다(예: `derived_from:
-"UX 인터뷰: 상태별 화면 규칙"`). 기획 REQ에서 파생된 개발 REQ는
-`source_requirements`로 기획 REQ와 연결한다. 거절한 후보는
+"UX 인터뷰: 상태별 화면 규칙"`). RFP 요구사항에서 파생된 SRS는
+`source_requirements`로 RFP 요구사항와 연결한다. 거절한 후보는
 `rejected_suggestions`에 `{title, perspective: design, reason}`으로
 기록해 다시 제안하지 않는다.
 
@@ -391,11 +399,11 @@ perspective_reviews:
   - perspective: audit        # 기획/개발자/설계자/인프라/품질/보안/디자인/감리/데이터/운영 또는 영문 키
     status: reviewed          # reviewed | not_applicable
     reason: "기존 디자인 시스템 재사용, 신규 흐름 없음"  # not_applicable일 때 필수
-    requirements: [REQ-002]   # 이 관점에서 나온 REQ
+    requirements: [SRS-002]   # 이 관점에서 나온 SRS
 ```
 
 - `reviewer` 필드는 두지 않는다. AI가 관점을 연기한 기록이 실제
-  담당자 승인으로 읽히면 안 된다. 실제 승인은 기획 REQ `approver`와
+  담당자 승인으로 읽히면 안 된다. 실제 승인은 RFP 요구사항 `approver`와
   `approval_evidence` 외부 증거 체계가 맡는다.
 - `not_applicable`인데 이유가 없거나 "해당 없음" 단독이면 req_check
   P1이다. 검토하지 않은 것과 해당 없는 것을 구분하기 위해서다.

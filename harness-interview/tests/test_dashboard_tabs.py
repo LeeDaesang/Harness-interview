@@ -457,7 +457,7 @@ class DashboardV160Test(unittest.TestCase):
         if "<svg" in body:
             self.assertIn('stroke-width="1.5"', body)
         # 외부 참조 0 (사용자 데이터의 PR 링크 href는 예외)
-        for marker in ("src=", "<link", "@import", "url("):
+        for marker in ("src=", "<link", "@import", "url(http", "url(//"):
             self.assertNotIn(marker, body, marker)
 
     def test_empty_dashboard_states(self):
@@ -466,7 +466,7 @@ class DashboardV160Test(unittest.TestCase):
         with open(os.path.join(self.proj, "docs", "pm-dashboard.html"),
                   encoding="utf-8") as f:
             body = f.read()
-        self.assertIn("전체 0건", body)
+        self.assertIn("구현 0건", body)
         self.assertGreaterEqual(body.count("empty-state"), 4)
         self.assertIn('role="tablist"', body)
         # 기록이 전혀 없으면 항상 표시하는 3탭만 남는다

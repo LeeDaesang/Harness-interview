@@ -1,6 +1,6 @@
 # harness-interview — 인터뷰로 하네스를 구성하는 메타 스킬
 
-버전 **0.11.0 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
+버전 **0.11.1 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
 
 "하네스 구성해줘" 한 줄로 추측해서 만들지 않습니다.
 **심층 인터뷰**(질문 방식; 기획 범위를 고르는 간이/심층(전체 기획) 인터뷰와는 다름 — 게이트 차원은 한 질문씩, 독립 차원은 frontier 라운드; 가장 약한 차원 공략, 선권고 후 승인/수정/기각,
@@ -8,7 +8,14 @@
 어떤 하네스가 필요한지 먼저 확정하고, 결정을 `harness-seed.yaml`에 결정화한 뒤,
 승인 게이트를 거쳐 프로젝트 하네스를 결정적으로 생성합니다.
 
-방법론 관계: SDD(설계·스펙 먼저)가 뼈대이고, TDD는 모드 선택, ATDD는 수용 기준, BDD는 선택, DDD는 경계·계약 수준이며, FDD는 REQ 단위와 겹쳐 별도 절차가 없습니다. Interview Me에서 정하는 수용 기준이 곧 합격 기준(ATDD)이고, Grill Me·`req_check`·리뷰가 그 기준으로 판정합니다. v0.10.0부터 수용 기준은 구조화 AC 목록(id·format·scenario_type·Given-When-Then 또는 체크리스트·verifies·verification)이 기본형이고, 정책(POL-)·지표(MET-)·예외(EXC-)·테스트(TEST-) ID로 연결해 req_check가 끊긴 참조를 검사합니다. BDD는 REQ별 판정입니다: 권한·상태 전이·업무 규칙·사용자 흐름 신호가 있는 개발 REQ만 bdd 판정(required/recommended/not_applicable)+한 줄 근거를 기록하고, required면 정상·예외·권한·경계·상태 범주마다 시나리오 또는 해당 없음+이유가 있어야 합니다(누락 P1). 신호 없는 REQ와 간이 기획 경로는 무기록이 기본값입니다. 실행 가능한 BDD 도구는 선택적으로 붙일 수 있으나 강제하지 않으며 기본 설치도 하지 않습니다. 구형 문자열 acceptance는 읽을 때 구조화 AC로 정규화해 호환을 유지하되 마이그레이션 안내(P2)가 뜹니다.
+방법론 관계: SDD(설계·스펙 먼저)가 뼈대이고, TDD는 모드 선택, ATDD는 수용 기준, BDD는 선택, DDD는 경계·계약 수준이며, FDD는 SRS 단위와 겹쳐 별도 절차가 없습니다. Interview Me에서 정하는 수용 기준이 곧 합격 기준(ATDD)이고, Grill Me·`req_check`·리뷰가 그 기준으로 판정합니다. v0.10.0부터 수용 기준은 구조화 AC 목록(id·format·scenario_type·Given-When-Then 또는 체크리스트·verifies·verification)이 기본형이고, 정책(POL-)·지표(MET-)·예외(EXC-)·테스트(TEST-) ID로 연결해 req_check가 끊긴 참조를 검사합니다. BDD는 SRS별 판정입니다: 권한·상태 전이·업무 규칙·사용자 흐름 신호가 있는 SRS만 bdd 판정(required/recommended/not_applicable)+한 줄 근거를 기록하고, required면 정상·예외·권한·경계·상태 범주마다 시나리오 또는 해당 없음+이유가 있어야 합니다(누락 P1). 신호 없는 SRS와 간이 기획 경로는 무기록이 기본값입니다. 실행 가능한 BDD 도구는 선택적으로 붙일 수 있으나 강제하지 않으며 기본 설치도 하지 않습니다. 구형 문자열 acceptance는 읽을 때 구조화 AC로 정규화해 호환을 유지하되 마이그레이션 안내(P2)가 뜹니다.
+
+개발 철학: SDD로 스펙 정의 → RFP(왜·무엇) → SRS 서브 태스크(누가·모듈) →
+인터페이스 계약(개발 전, 주고받는 지점만) → BDD 검증 → TDD 개발.
+작은 프로젝트는 계약을 생략하고, 쉬운 모드는 용어 없이 묻고 기록만 매핑합니다.
+번호는 RFP-001/SRS-001식으로 분리하고, 구형 REQ-는 읽되 마이그레이션 안내(P2)를 냅니다.
+계약 변경은 `impact_check.py --contract IF-001`로 추적하고, 대시보드에서
+RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SRS마다 `success_goal`+`success_criteria`(SC-, 측정 가능한 문장+verification 검증 방법)로 정확히 적고, 없으면 묻거나 제안하되 제안은 `origin: proposed`·`[제안]`으로 표시합니다. 제안 기준은 구현 시작 전 확정해야 합니다. UX 답변은 design 기록 `ux_answers`나 연결 요구사항에 실제로 있어야 합니다. 기존 seed는 그대로 동작합니다.
 
 ## 누가 쓸 수 있나 — 전제 수준
 
@@ -61,7 +68,7 @@
 - **요구사항 증분 작업 (1.1.0, 관점 확장은 1.3.0, 설계자 관점 추가는 1.4.0)**: 기존 스펙에 신규
   요구사항 1건을 추가하는 Interview Me 절차. 기획/개발자/설계자/인프라/품질/보안
   시작 시 기획/개발 요구사항 종류를 먼저 정하고, 기획이면 기획자 인터뷰
-  후 개발 REQ를 도출해 연결합니다. 여섯 관점을 전부 묻지 않고 관점별
+  후 SRS를 도출해 연결합니다. 여섯 관점을 전부 묻지 않고 관점별
   대표 질문 1~2개(총 6~12개)만 묻고,
   답변에서 파생 후보를 만들어 먼저 제안해 승인/수정/거절로 확정합니다
   (`references/perspective-expansion.md`). 중복·충돌 선확인, 문제·사용자·
@@ -119,9 +126,9 @@
   랄프가 같은 기준을 쓰며, done 저장 뒤 교차 리뷰·커밋·PR이
   실패하면 `ralph_post_steps`에 pending으로 남아 재실행 때 구현을
   다시 하지 않고 후단 단계부터 재시도합니다. blocked 등 미완료
-  항목이 남아 있으면 완료로 선언하지 않습니다. 기획 REQ는 구현
+  항목이 남아 있으면 완료로 선언하지 않습니다. RFP 요구사항은 구현
   대상이 아니라 tasks 원장에 들어가지 않습니다(생애주기: 기획
-  승인 → 개발 REQ 파생 → 개발 REQ만 원장에서 실행).
+  승인 → SRS 파생 → SRS만 원장에서 실행).
 - **오케스트레이션**: 같은 게이트에서 함께 묻습니다. 순차 랄프
   (`implementation.orchestration: sequential`, 선권고) / 외부
   오케스트레이터 연동(`external`) / 사용 안 함(`off`) 중 고르고,
@@ -161,7 +168,7 @@
   (none/draft/ready/auto-merge, 선권고 draft) `scripts/create_pr.py`가 생성돼
   push부터 PR 생성, 단계에 따라 리뷰 요청·CI 체크 대기·자동 머지까지 수행합니다.
   기본값 `none`이면 기존 동작 그대로입니다. GitHub + `gh` CLI 전제이며
-  GitLab은 지원하지 않습니다 (아래 "PR 자동화" 참고)
+  GitLab은 `platform.provider: gitlab`으로 지원합니다 (아래 "PR 자동화" 참고)
 - **보안 보완 (1.5.0)**: YAML 입력 상한(크기 1MiB·중첩 깊이 64·항목
   100,000개·문자열 100,000자, 앵커/별칭 폭주 포함)을 모든 YAML 로딩 경로에
   적용하고, 승인 외부 증거(`interview.approval_evidence`), MCP 사내 미러
@@ -185,7 +192,7 @@
   `pm.dashboard_on_start`·`dashboard_on_start_consent`는 읽되 무시하고
   경고 후 정리하게 하며, 기존 `scripts/dashboard_on_start.py`와
   SessionStart 배선 잔존은 재렌더/doctor가 감지해 안내합니다 (스크립트
-  자동 삭제 없음). 모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/개발 REQ·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
+  자동 삭제 없음). 모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/SRS·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
   에이전트 탭은 `reports/execution-events.jsonl` 원장을 에이전트별 상태 표·오피스/카드/타임라인으로 보여주고, 같은 대시보드를 로컬 서버(127.0.0.1 전용, 주소만 출력·브라우저 자동 열기 없음. dashboard_server=auto면 세션 시작 자동 실행, off면 수동 `--serve`)에 띄우면 실시간 갱신됩니다 (아래 "요구사항 PM" 참고).
   세션 시작 잔소리(`pm.nag_on_start`: off/summary/detail,
   선권고 summary, 구버전 seed 기본 summary)는 SessionStart 훅에서 기한 초과·장기 차단(3일 이상)·담당 미정·기한
@@ -275,7 +282,7 @@
 ```
 harness-interview/
 ├── SKILL.md                          # 메타 스킬 본체 (Phase 0~5, 본문에 버전 표기)
-├── harness-interview-가이드-v0.11.0.html  # 사용 가이드 (zip에 함께 포함)
+├── harness-interview-가이드-v0.11.1.html  # 사용 가이드 (zip에 함께 포함)
 ├── CHANGELOG.md                      # 버전별 변경 내역
 ├── LICENSE                           # MIT
 ├── references/
@@ -317,18 +324,25 @@ harness-interview/
 │   ├── harness-seed.example.yaml      # MSA 예시 seed
 │   ├── spec-seed.example.yaml         # 스펙 인터뷰 예시 seed
 │   └── tasks.example.yaml             # 랄프 루프 작업 원장 예시
-└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 878개)
+└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 1000개)
     ├── test_harness.py
     ├── test_audit_remediation.py
     ├── test_perspective_questions.py
     ├── test_architect_perspective.py
     ├── test_security_hardening.py          # 보안 보완 테스트 36개
-    ├── test_ac_bdd.py          # v0.10.0 구조화 AC·BDD 판정 테스트 26개
+    ├── test_ac_bdd.py          # v0.10.0 구조화 AC·BDD 판정 테스트 25개
+    ├── test_rfp_srs_bdd.py     # RFP-SRS-인터페이스 계약-BDD 테스트 12개
+    ├── test_srs_numbering.py   # RFP/SRS 번호·구형 REQ 호환 테스트 7개
+    ├── test_spec_quality_gates.py  # UX 답변·제안 기준·측정 우회 게이트 테스트 13개
     ├── test_perspectives.py    # v0.10.0 조건부 관점·기록·결정 로그 테스트 21개
     ├── test_impact.py          # v0.10.0 영향 목록 검사 테스트 15개
-    ├── test_code_map.py        # v0.10.0 코드 지도 테스트 14개
-    ├── test_ux_interview.py    # UX 인터뷰·디자인 스킬·종류 선택 테스트 32개
-    ├── test_pilot_security_bundle.py  # 파일럿 전 보안 묶음·프리셋 접기·r2 후속 테스트 22개
+    ├── test_code_map.py        # 코드 지도·SpannerCG 선택지 테스트 19개
+    ├── test_ux_interview.py    # UX 인터뷰·디자인 스킬·종류 선택 테스트 33개
+    ├── test_pilot_security_bundle.py  # 파일럿 전 보안 묶음·프리셋 접기·r2 후속 테스트 35개
+    ├── test_full_review_p1_bundle.py  # 전면검토 P1 묶음 테스트 14개
+    ├── test_improvement_dashboard.py  # 대시보드 개선 테스트 20개
+    ├── test_improvement_hardening.py  # CI·MCP 핀·공허 verify 개선 테스트 15개
+    ├── test_generated_artifacts.py  # 생성물 검증 테스트 3개
     └── ...                          # 이하 주제별 테스트 파일 생략 (전체 목록은 tests/ 폴더 참고)
 ```
 
@@ -504,7 +518,7 @@ sync_issues issue-map 등)는 실경로(realpath) 기준 프로젝트 안이어�
   export이며 실제 로드는 미검증입니다
 - `.opencode/skills/`, `.opencode/agents/` (OpenCode) — 프로젝트 스킬과
   전문가 에이전트·reviewer (모델 고정 없음)
-- `.claude/settings.json` (Claude) — permissions deny baseline, sandbox 명시(filesystem denyRead에 deny_paths 렌더 — 설정 반영까지 doctor가 검증하고 실제 강제는 플랫폼/세션이 결정),
+- `.claude/settings.json` (Claude) — permissions deny baseline(.env 계열은 `**/.env`·`**/.env.*` 패턴으로 `.env.local`·하위 폴더 `.env`까지 Read/Edit/Write deny), sandbox 명시(filesystem denyRead에 deny_paths와 같은 `**/.env`·`**/.env.*` 패턴 렌더 — 패턴 반영까지 doctor가 검증하고 실제 강제는 플랫폼/세션이 결정. Claude deny는 allow보다 우선해 `.env.example` 같은 예시 파일도 settings 단계에서는 막힙니다. 보호 훅은 예시 파일을 허용하므로 두 단계의 범위가 다릅니다),
   Stop 훅(verify, 120초 timeout, 세션 종료 비차단), PreCompact 핸드오프 훅.
   기존 파일이 있으면 deep merge를 시도해 기존 allow 목록·model 같은 설정을 보존하고(보존 allow·MCP 설정은 해시를 policy에 기록해 doctor가 변경·광역 권한을 경고합니다. 렌더 이후 새로 생긴 allow·MCP는 재렌더로 자동 승인되지 않으며 사용자 승인 후 `--accept-preserved`로 재렌더할 때만 보존 기록에 들어갑니다. settings.local.json도 같은 기준으로 검사합니다),
   양립할 수 없는 충돌이 있을 때만 `.new`로 제안합니다 (아래 "병합 규칙")
@@ -549,7 +563,10 @@ sync_issues issue-map 등)는 실경로(realpath) 기준 프로젝트 안이어�
   `team.managed_settings: true` 또는 `team.sharing: managed`일 때 생성되는 조직 배포용 설정과 배포 안내.
   실제 배포(관리자 권한·조직 정책 적용)는 이 스킬이 하지 않으니 README 안내대로 수동으로 진행하세요.
 - `.gitignore` — 하네스 산출물 중 제외가 필요한 항목을 기존 내용에 병합합니다
-  (기존 줄 보존, 중복 추가 없음).
+  (기존 줄 보존, 중복 추가 없음). 비밀 파일 `.env*`도 제외하되
+  `!.env.example`·`!.env.sample`·`!.env.template` 예시만 예외로 되살리고,
+  대시보드 서버 상태·로그(`.harness/dashboard-server.json`·
+  `.harness/dashboard-server.log`)도 커밋 대상에서 제외합니다.
 - `traceability.yaml` — REQ→설계→코드→테스트 원장 (추적 켜진 경우). 빈 원장만 생성되며 행은 사람이 채웁니다 (자동 등록 없음)
 - `docs/adr/` — 결정 기록 시작점
 - `.claude/hooks/` — 공통 훅 스크립트 위치 (codex/opencode만인 프로젝트에도 여기 생깁니다).
@@ -677,7 +694,10 @@ doctor FAIL에는 항목별 조치 안내가 함께 출력됩니다.
   먹이는 echo 리터럴, 인코딩 파이프(`base64 -d | sh`)까지 따라가며
   검사합니다. echo/printf 인자, git commit/tag 메시지, which/command -v
   조회, mycurl 같은 부분 문자열, cat here-doc 본문(문서 데이터)은 오탐이라
-  통과합니다. 다만 **훅 한계**가 있습니다: 인터프리터 경유 실행
+  통과합니다. git plumbing인 `diff-tree`/`diff-index`/`diff-files`의
+  패치 출력과 `cat-file`의 보호 파일 내용 출력(`--batch` 포함)도
+  차단하고, `--stat`/`--name-only`/경로 축소나 `cat-file -t`·일반 파일
+  조회 같은 안전 형태는 허용합니다. 다만 **훅 한계**가 있습니다: 인터프리터 경유 실행
   (python3 -c, perl -e, node -e 등), 스크립트 파일 내용(bash script.sh,
   source script.sh), 값을 알 수 없는 변수/명령 치환 결과를 명령 위치에
   쓰는 경우는 정적 검사로 잡을 수 없습니다. 결정적 차단은 settings.json
@@ -690,11 +710,11 @@ doctor FAIL에는 항목별 조치 안내가 함께 출력됩니다.
 ## PR 자동화 (선택)
 
 인터뷰에서 새 차원을 만들지 않고 autonomy/team frontier 라운드에서 함께 묻습니다.
-선권고는 `draft`이며, 단계 차이와 3단계(auto-merge)의 위험, 그리고 전제
-(GitHub 레포 + `gh` CLI 필요, GitLab 미지원)를 질문 시점에 고지합니다.
-결정은 seed의 `pr` 섹션에 기록됩니다.
+선권고는 `draft`이며, 먼저 연계 플랫폼(`platform.provider: github|gitlab|none`)을 고르게 하고 단계 차이와 3단계(auto-merge)의 위험, 전제(사용자 CLI 로그인, 토큰 미저장)를 질문 시점에 고지합니다. GitHub는 PR·Actions(`.github/workflows/harness-verify.yml`), GitLab은 MR·`.gitlab-ci.yml`입니다. 결정은 seed의 `platform`·`pr` 섹션에 기록됩니다.
 
 ```yaml
+platform:
+  provider: github  # github | gitlab | none (없으면 github)
 pr:
   automation: draft        # none | draft | ready | auto-merge (기본 none)
   base_branch: main        # 기본 main
@@ -786,7 +806,7 @@ pm:
 
 ```yaml
 requirements:
-  - id: REQ-001
+  - id: SRS-001
     title: "주문 생성 API"
     priority: must
     owner: team-a          # 담당
@@ -803,7 +823,7 @@ requirements:
         then: "201과 주문 ID를 반환한다"
         verifies: [MET-002]        # 정책 POL-/지표 MET-/예외 EXC- ID
         verification: [TEST-001]   # tests에 {id, path}로 선언한 테스트 ID
-    bdd: {decision: recommended, rationale: "멱등 규칙이 있어 핵심 흐름만 시나리오로 고정"}  # 신호 있는 개발 REQ만
+    bdd: {decision: recommended, rationale: "멱등 규칙이 있어 핵심 흐름만 시나리오로 고정"}  # 신호 있는 SRS만
     tests: [{id: TEST-001, path: "tests/test_order_create.py"}]
     policy_rules: [{id: POL-001, text: "중복 요청은 멱등 키로 1건만 생성"}]
     exceptions: [{id: EXC-001, text: "재고 부족 시 409"}]
@@ -850,6 +870,8 @@ HTML 대시보드 (`--html [경로]`, basic/full):
   목록도 에이전트 탭과 함께 polling으로 갱신됩니다.
 - 한 화면에 다 넣지 않고 탭으로 나눕니다 (기본 개요, 키보드 화살표 이동
   가능). 탭은 개요/요구사항/진척율/검증/변경이력/에이전트/그래프입니다.
+  개요·요구사항·진척율은 상시 표시하고, 검증·변경이력·에이전트·그래프는
+  해당 기록이 있을 때만 표시하며 기록이 없으면 숨깁니다(기록이 생기면 다시 표시).
   개요는 현재 진행 단계·진척율 요약·에이전트 상태 요약과 오늘 할 일
   (기한 초과·차단·임박), 요구사항 탭은 전체 목록·담당자 필터·
   REQ 문서/PR 링크와 상세, 진척율 탭은 상태별 건수·완료율·담당자별
@@ -866,7 +888,7 @@ HTML 대시보드 (`--html [경로]`, basic/full):
   검색·타입 필터·호버 연결 강조·선택 상세, 연결 없는 REQ는
   추적 끊김으로 구분, 노드 400개 상한 경고). derived_from은 실제
   REQ ID와 일치할 때만 REQ 간 연결로 그립니다.
-- 모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/개발 REQ·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
+- 모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/SRS·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
 - 선택 필드(없으면 표시하지 않음, 기존 파일 호환): REQ의
   `links: {doc, pr}`(또는 `doc_url`/`pr_url`), `blocked_since`(차단
   시작일), `blocked_reason`(차단 사유), `tests`/`verify`(연결 기록),
@@ -894,7 +916,8 @@ SessionStart 배선이 남아 있으면 재렌더/doctor가 잔존으로 감지�
 - 정적 파일 vs 서버 접속: `--html`은 생성 시점 스냅샷이라 실시간이
   아닙니다. 서버는 같은 대시보드를 `127.0.0.1`에만 바인딩하고
   주소(기본 `http://127.0.0.1:8765/`)만 출력하며 브라우저를 자동으로
-  열지 않습니다. `pm.dashboard_server: auto`(기본)면 SessionStart 훅이
+  열지 않습니다. 요청 Host가 `127.0.0.1`·`localhost`·`::1` 중 하나가
+  아니면 403으로 거부해 DNS 리바인딩을 막습니다. 요청이 30분 없으면 자동 종료됩니다(다시 띄우려면 `--serve`). `pm.dashboard_server: auto`(기본)면 SessionStart 훅이
   `--ensure-server`로 자동 실행합니다. 신원(`/api/health` 프로젝트
   식별자·pid·포트와 `.harness/dashboard-server.json`)이 확인된 서버가
   이미 떠 있으면 중복 실행하지 않고, 다른 프로젝트/프로그램이 기본
@@ -914,13 +937,22 @@ SessionStart 배선이 남아 있으면 재렌더/doctor가 잔존으로 감지�
   2,000줄만 남기고, 대시보드는 최근 500건까지 표시합니다.
   프로젝트 밖을 가리키는 symlink면 랄프는 실행을 거부하고
   대시보드·서버는 그 파일을 읽지 않습니다.
-- 에이전트 탭은 에이전트별 상태 표와 오피스 뷰(책상·캐릭터 인라인 SVG/CSS, 외부 자산 없음),
-  에이전트 카드·타임라인을 함께 보여주고, 에이전트를 선택하면
-  작업·상태·마지막 이벤트·시도 횟수·경과를 상세로 표시합니다.
-  캐릭터는 역할(구현·리뷰·교차 리뷰·verify·서브에이전트·게이트·
-  PR·루프)마다 색·소품·명찰이 다르고, 상태(작업 중 타이핑·대기·
-  완료·오류·blocked)마다 표정·자세·상태 말풍선이 바뀝니다.
-  가벼운 애니메이션은 `prefers-reduced-motion`에서 꺼집니다.
+- 에이전트 탭은 에이전트별 상태 표와 오피스 뷰(귀여운 캐릭터
+  애니메이션 GIF 내장 data URI, 외부 자산 없음), 에이전트 카드·타임라인을 함께
+  보여줍니다. 캐릭터를 누르면(키보드 Enter/Space 포함) 상세 팝업이
+  열려 담당 요구사항·작업·상태·마지막 이벤트·메시지·시도 횟수·경과와
+  최근 활동을 보여주고, 닫기 버튼·Esc·바깥 클릭으로 닫으면 눌렀던
+  캐릭터로 포커스가 돌아갑니다. 아래 상세 패널에도 같은 내용이 남습니다.
+  캐릭터는 CSS/SVG로 그리지 않고 생성한 귀여운 마스코트의 상태별
+  애니메이션 GIF 4종을 내장해 쓰며(눈 뜨는 정도를 상태마다 차등해
+  작업 중은 눈을 크게 뜨고 땀 흘리며 깜빡이고, 대기는 처진 눈꺼풀로
+  졸며 눈이 감기고 Zzz가 떠오르고, 완료는 전 프레임 웃는 눈으로
+  반짝이고, 차단·오류는 굵은 X자 눈으로 떨며 ! 표시), 역할(구현·리뷰·교차
+  리뷰·verify·서브에이전트·게이트·PR·루프)마다 색조·명찰이 다르고
+  상태 말풍선도 함께 바뀝니다. 캐릭터 이미지는 에이전트 탭에만 있고
+  개요 탭 에이전트 상태 요약에는 넣지 않습니다. CSS 움직임(둥실·
+  꾸벅·떨림)은 `prefers-reduced-motion`에서 꺼지지만 GIF 자체
+  애니메이션은 계속 재생됩니다.
 - 랄프 에이전트는 별도 CLI 세션입니다. 일반 세션 서브에이전트 표시용
   이벤트 훅은 기본 생성하지 않습니다(다이어트). 필요하면 패키지의
   `execution_event_template.py`로 `.claude/hooks/execution_event.py`를
@@ -982,10 +1014,9 @@ SessionStart 배선이 남아 있으면 재렌더/doctor가 잔존으로 감지�
 - 파일 기반 보고입니다. 정적 대시보드는 생성 시점 스냅샷이고,
   `--serve` 서버 접속일 때만 에이전트 탭과 개요 요약이 실시간 갱신됩니다 (다른 탭은
   새로고침 시 최신화). 외부 서비스 상시 연동은 아닙니다.
-- GitHub Issues 연동은 GitHub + `gh` CLI 인증이 필요하고, 라벨과
-  마일스톤은 레포에 미리 있어야 합니다(없으면 gh가 실패합니다).
-  GitLab/Jira는 지원하지 않습니다.
-- 실제 gh 이슈 생성 실환경은 아직 검증되지 않았고 dry-run·목(mock)
+- Issues 연동은 platform.provider의 gh/glab 사용자 CLI 로그인이 필요하고(토큰 미저장), 라벨과 마일스톤은 레포에 미리 있어야 합니다(없으면 CLI가 실패합니다).
+  Jira는 지원하지 않습니다.
+- 실제 gh/glab 이슈 생성 실환경은 아직 검증되지 않았고 dry-run·목(mock)
   검증만 했습니다. 처음에는 dry-run으로 명령을 확인하면서 쓰세요.
 - 모드를 바꿔 재렌더하면 생성 스크립트와 `.harness/policy.json`의 pm
   결정이 갱신돼 doctor가 대조합니다. 모드를 낮추면 기존 생성 스크립트는
@@ -1006,7 +1037,8 @@ frontier 라운드로 묻고(질문 총량 기본 6~12개 + 제안 승인 1라�
 디자인/감리/데이터/운영 조건부 관점은 신호(화면·접근성, 규제·증적,
 지표 정의·이벤트, 수동 처리 등)가 있을 때만 대표 질문을 묻고,
 디자인 관점은 제품 방향 형태가 화면 있는 형태(web/mobile-app/
-desktop)이거나 화면 신호가 있으면 구성 단계에서 **간단 UX**
+desktop)이거나 화면 신호(로그인 페이지·대시보드 화면·화면 전환 같은
+화면·페이지 복합 키워드 포함)가 있으면 구성 단계에서 **간단 UX**
 (선권고, 화면 흐름·빈 화면/오류/로딩·기기 대응 대표 질문 2~3개)와
 **상세 UX**(사용자 여정·화면 흐름, 빈 상태·오류·로딩·권한 없음
 같은 상태별 화면과 문구·피드백, 반응형/기기·접근성·기존 디자인
@@ -1031,7 +1063,9 @@ ui-ux-pro-max)의 스타일·팔레트·폰트·UX 규칙을 근거로 상세 UX
 UX 파생 후보를 먼저 제안해 승인받은 것만 REQ로 등록합니다
 (derived_from 연결, 거절은 사유 기록). 화면 없는 API·백엔드는
 건너뛰고 사유를 기록하며, 화면 신호가 있는데 기록이 없으면
-req_check가 P1로 잡습니다. 상태별 화면 REQ는 BDD 판정 신호입니다.
+req_check가 P1로 잡습니다. 화면 있는 형태에서는 `ux_depth`가
+미기록이거나 `not_applicable`이어도 design `not_applicable` 기록으로
+건너뛸 수 없어 P1입니다(화면 없는 형태의 `not_applicable`+사유는 허용). 상태별 화면 REQ는 BDD 판정 신호입니다.
 `perspective_reviews` 최소형({perspective, status, reason, requirements},
 design은 depth: simple|detailed와 참고한 UX 설계 스킬 skill 포함)으로
 기록합니다. reviewer 필드는 두지 않습니다 — 검토 기록이 실제 승인으로
@@ -1059,8 +1093,8 @@ design은 depth: simple|detailed와 참고한 UX 설계 스킬 skill 포함)으�
 기획 요구사항이면 문제 정의, 대상 사용자, 사용자 여정·시나리오, 핵심
 가치와 성공 지표, 정책·예외 규칙, 화면·흐름, 우선순위와 범위 제외,
 이해관계자 승인을 대표 질문으로 확정합니다. 그 뒤 기획 항목마다 개발
-REQ 후보를 제안해 승인받아 등록하고, 개발 REQ의
-`source_requirements`/`derived_from`에 기획 REQ ID를 연결합니다.
+REQ 후보를 제안해 승인받아 등록하고, SRS의
+`source_requirements`/`derived_from`에 RFP 요구사항 ID를 연결합니다.
 기획/간이 인터뷰는 기존 스펙이 없는 경우에 합니다. 기존 스펙이 있으면
 기획 의도는 스펙에서 읽고, 부족한 부분만 대표 질문으로 보완한 뒤 개발
 요구사항으로 이어갑니다. 기존 스펙이 있어도 기획 의도가 명확하지
@@ -1071,10 +1105,10 @@ REQ 후보를 제안해 승인받아 등록하고, 개발 REQ의
 약하면 전체 기획 인터뷰와 간이 기획 인터뷰 중 하나를
 고르게 합니다. 간이 기획 인터뷰는 왜/누구/성공 기준만 대표 질문
 2~3개로 짧게 묻고, 결과는 목적·성공 지표·제외 범위만 채운 경량
-기획 REQ로 기록해 개발 REQ에 연결합니다. 아무것도 안 하고 가정으로
-넘어가는 경로는 두지 않습니다. 기획 REQ에는 여정(`journey`)·정책
-규칙(`policy_rules`)·승인자(`approver`)를, 개발 REQ에는 예외/오류
-조건(`exceptions`)과 기획→개발 대응(`planning_trace`)을 기록합니다. 수용 기준은 구조화 AC로 적고 정책·지표·예외·테스트 ID와 연결하며, BDD 신호가 있는 개발 REQ는 판정과 근거를 남깁니다(required면 범주별 시나리오 검사). 대시보드 REQ 상세에도 BDD 판정·근거와 AC가 표시됩니다.
+RFP 요구사항으로 기록해 SRS에 연결합니다. 아무것도 안 하고 가정으로
+넘어가는 경로는 두지 않습니다. RFP 요구사항에는 여정(`journey`)·정책
+규칙(`policy_rules`)·승인자(`approver`)를, SRS에는 예외/오류
+조건(`exceptions`)과 기획→개발 대응(`planning_trace`)을 기록합니다. 수용 기준은 구조화 AC로 적고 정책·지표·예외·테스트 ID와 연결하며, BDD 신호가 있는 SRS는 판정과 근거를 남깁니다(required면 범주별 시나리오 검사). 대시보드 REQ 상세에도 BDD 판정·근거와 AC가 표시됩니다.
 순서는 기획 인터뷰 → 개발 후보 번역 → 기획 외 5개 관점 대표
 질문입니다.
 질문마다 권고안·대안·이유를 먼저 제시하고 승인/수정/거절로 확정합니다.
@@ -1087,7 +1121,7 @@ req_check가 불일치를 경고합니다.
 자세한 절차는 `references/requirement-create.md`를 보세요.
 
 **기존 요구사항 적합성 점검 (Grill Me)** — "요구사항 점검해줘", "grill me"로
-시작합니다. 대응 개발 REQ가 없는 기획 REQ, 근거 없는 개발 REQ, 기획
+시작합니다. 대응 SRS가 없는 RFP 요구사항, 근거 없는 SRS, 기획
 의도 부재를 먼저 지적하고, 요구사항이 틀렸다고 가정하고 여섯 관점에서
 반박해 깨지는 지점을
 찾습니다. 발견 항목마다 심각도 P0/P1/P2, 근거 위치(REQ ID/문서 위치),
@@ -1146,7 +1180,7 @@ P1이면 완료 처리하지 않고, 결과를 reviewer 프롬프트에 전달�
 영향이 닿는지 목록으로 보여 줍니다. REQ 선택 필드 `code_paths`(관련
 파일 경로, 디렉터리 접두사는 끝 슬래시)를 기록해 두면 git diff 변경
 파일을 역추적해 직접 영향 REQ, `depends_on`으로 연결된 REQ,
-`source_requirements`/`planning_trace`로 연결된 기획 REQ, AC
+`source_requirements`/`planning_trace`로 연결된 RFP 요구사항, AC
 verification 연결 테스트까지 표시합니다. 자동 수정은 하지 않고
 알려주기까지만 하며, 수정은 목록과 테스트 결과를 보고 에이전트나
 사람이 합니다. 랄프 루프는 반복 전후 변경 파일로 같은 목록을 만들어
@@ -1160,8 +1194,14 @@ P2로 검사합니다 (차단 아님 — 아직 만들지 않은 테스트를 �
 흐름은 막지 않습니다). render_specs 재검사는 프로젝트 폴더를 아니까
 자동으로 이 검사를 돌려 P2를 WARN으로 출력합니다.
 
-**코드 지도 `scripts/code_map.py`** — 기본 꺼짐·수동 생성·조언 전용입니다.
-인터뷰에서 묻지 않고 자동 생성도 없으며, 사람이
+**코드 지도 (`interview.code_map_tool`)** — 기본 꺼짐·조언 전용입니다.
+선택지는 `none`(기본 꺼짐, 선권고) | `builtin`(내장 코드 지도) |
+`spannercg`(외부 SpannerCG 조언 전용 참고)이며 전문가 모드·팀
+프로젝트에서만 묻습니다. 쉬운 모드·초보자 프리셋에서는 묻지 않고
+`none`으로 기록합니다. 선택과 실제로 참고한 이름
+(`interview.code_map_tool_name`)은 seed·state·policy에 남습니다.
+
+내장 코드 지도 `scripts/code_map.py`는 자동 생성이 없으며, 사람이
 `python3 $S/code_map.py generate --project-dir .`를 실행한 프로젝트에만
 `.harness/code-map.json`이 생깁니다(gitignore, 커밋하지 않음). 모듈·파일·
 import 관계만 기계적으로 뽑고(Python·JS/TS·Java/Kotlin만 간선,
@@ -1175,6 +1215,32 @@ import 관계를 묻고, `check`로 낡음을 확인합니다(생성 시점 HEAD
 때만 포인터 한 줄을 알립니다. 지도는 게이트·완료 판정 근거가 아니며
 `code_paths`를 자동으로 채우지 않습니다. 파일럿에서는 첫 브라운필드
 과제 2~3건을 지도 없이 수행해 기준선을 남긴 뒤 켜서 비교합니다.
+
+**SpannerCG 선택지** — 용도는 심볼·호출 경로·영향 범위(blast
+radius) 조회와, 팀 공용 인스턴스가 있으면 클론하지 않은 저장소까지
+보는 다중 저장소 조회입니다. 큰 브라운필드 저장소에서 "이 함수
+바꾸면 어디가 깨지나"를 물을 때 쓰면 좋고, 검색 몇 번으로 끝나는
+작은 저장소에서는 이득이 없을 수 있습니다. 하네스에 동봉하지 않고
+자동 설치도 하지 않습니다. 인터뷰에서 선택하면 다운로드·설치 안내를
+제시해 사용자가 직접 다운받아 설치하고, 설치 확인(`spannercg` 명령
+또는 MCP 도구 `spannercg_explore`) 후에만 조언으로 참고합니다.
+다운로드는 npm 패키지 `@google-cloud/spannercg`(예:
+`npm i -g @google-cloud/spannercg@<버전 핀>`, Node.js 22.16+ 필요)와
+소스·문서 https://github.com/cloudspannerecosystem/spannercg 입니다.
+버전은 확인한 값으로 고정하고 무핀 `npx -y`는 피하며, 전역 설정을
+건드리는 `spannercg install`보다 프로젝트 MCP 설정 방식을 권합니다.
+팀 공용이면 플랫폼 팀의 Spanner Enterprise 인스턴스(과금·IAM·CI
+동기화 운영)에 `spannercg connect`와 gcloud 인증으로 붙고, 로컬
+단독이면 Docker Spanner Omni 컨테이너(자원 부담 큼, Windows 공식
+지원 없음)가 필요해 개인 실험용으로만 안내합니다. 설치돼 있지 않거나
+설치하지 않으면 내장 코드 지도로 폴백하고 이름 기록은 빈 값으로
+둡니다. 실제로 참고했으면 `code_map_tool_name`에 `spannercg`를
+기록합니다. 조언 전용이라 게이트·완료 판정·영향 목록 추론의 근거로
+쓰지 않으며, 그래프는 마지막 동기화 기준이라 낡을 수 있어 수정 전
+원본 파일을 직접 확인합니다. `--store-source`(소스 원문 저장)는 기본
+끔을 유지하고, 비밀 파일(.env류·키 파일) 제외 패턴을
+`spannercg.json`에 명시해 제외를 확인하기 전에는 민감 저장소에
+붙이지 않습니다(MCP 조회 결과는 보호 훅을 거치지 않습니다).
 
 ## 스펙 인터뷰 (소스·스펙이 없을 때)
 
@@ -1336,7 +1402,9 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
   점수를 부풀리면 게이트는 통과합니다. 승인 단계에서 seed 요약을 사람이
   확인하는 절차가 그래서 필요합니다.
 - **보호 훅 한계**: 보호 훅은 서브셸·eval/exec·timeout·변수 경유·인코딩
-  파이프·here-doc 같은 흔한 우회 패턴까지 따라가며 검사하지만(1.5.0),
+  파이프·here-doc 같은 흔한 우회 패턴과 git plumbing
+  (`diff-tree`/`diff-index`/`diff-files` 패치, `cat-file` 보호 파일
+  내용 출력)까지 검사하지만(안전 형태는 허용),
   인터프리터 경유 실행(python3 -c 등), 스크립트 파일 내용, 값을 알 수 없는
   변수/명령 치환 결과를 명령 위치에 쓰는 경우는 잡을 수 없습니다.
   결정적 차단은 settings의 deny 규칙과 샌드박스가 담당하고, 훅은 이중
@@ -1345,14 +1413,11 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
   생성된 deny 규칙·훅의 실제 의미론은 실제 Claude Code 세션에서 아직
   검증되지 않았습니다. 수동 평가를 돌리고
   결과를 기록하기 전까지는 발동 정확도를 보증하지 않습니다.
-- **PR 자동화 실환경 미검증**: GitHub + `gh` CLI 전제이며 GitLab은 지원하지
-  않습니다. 실제 gh/PR 실환경은 아직 검증되지 않았고 dry-run·목(mock) 검증만
-  했습니다. `gh` 인증·push 권한이 필요하고, auto-merge는 레포 브랜치 보호에서
+- **PR/MR 자동화 실환경 미검증**: `platform.provider`로 GitHub(`gh` PR)/GitLab(`glab` MR)/none을 고릅니다. 실제 gh/glab 실환경은 아직 검증되지 않았고 dry-run·목(mock) 검증만 했습니다. 사용자 CLI 로그인·push 권한이 필요하고 토큰은 저장하지 않으며, auto-merge는 브랜치 보호에서
   auto-merge 허용이 필요할 수 있습니다.
 - **요구사항 PM은 파일 기반**: 실시간 대시보드나 외부 서비스 상시 연동이
   아닙니다. 진행현황은 원장 파일을 고친 뒤 `pm_report.py`를 다시 실행해야
-  최신이 됩니다. GitHub Issues 연동(full)은 GitHub + `gh` CLI 전제이며
-  GitLab/Jira는 지원하지 않습니다. 실제 gh 이슈 생성 실환경은 미검증이고
+  최신이 됩니다. Issues 연동(full)은 platform.provider의 GitHub/GitLab 전제이며 Jira는 지원하지 않습니다. 실제 gh/glab 이슈 생성 실환경은 미검증이고
   dry-run·목(mock) 검증만 했으며, 라벨/마일스톤은 레포에 미리 있어야 합니다.
 - **실제 Codex 동작 미검증**: AGENTS.md/config.toml/hooks.json 생성과 보호
   훅의 apply_patch 입력 처리는 목(mock)·단위 테스트로만 검증했습니다. 실제

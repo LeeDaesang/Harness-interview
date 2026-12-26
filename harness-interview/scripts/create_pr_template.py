@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""PR 자동화 스크립트 템플릿 — harness-interview가 프로젝트 scripts/create_pr.py로 생성한다.
+"""PR/MR 자동화 스크립트 템플릿 — harness-interview가 프로젝트 scripts/create_pr.py로 생성한다.
 
-생성 시 PR_AUTOMATION/PR_CONFIG 자리에 seed의 pr 결정이 내장된다.
-단계: draft(1)=push+Draft PR까지 / ready(2)=PR+리뷰어+라벨+CI 체크 대기 /
-auto-merge(3)=2단계+베이스 브랜치 보호(필수 리뷰·필수 체크) 확인 후 자동 머지. 각 단계는 상위 단계 동작을
+생성 시 PLATFORM_PROVIDER/PR_AUTOMATION/PR_CONFIG 자리에 seed 결정이 내장된다.
+GitHub는 PR(gh), GitLab은 MR(glab)이다. 단계: draft(1)=push+Draft까지 /
+ready(2)=리뷰어+라벨+CI 체크 대기 / auto-merge(3)=2단계+베이스 브랜치
+보호(필수 승인·필수 체크) 확인 후 자동 머지. 각 단계는 상위 단계 동작을
 절대 실행하지 않는다 (1단계에서 리뷰어 지정·체크 대기·머지 금지).
-전제: GitHub + gh CLI 인증 + push 권한. GitLab 미지원.
+전제: 사용자 CLI 로그인(gh auth login / glab auth login) + push 권한.
+토큰은 이 스크립트·seed·policy 어디에도 저장하지 않는다.
 원장(tasks.yaml/traceability.yaml)과 CODEOWNERS는 줄 단위로만 가볍게
 읽되, 파일 크기 상한 1MiB를 넘는 파일은 읽지 않고 건너뛴다 (YAML 입력
 상한과 같은 기준 — 거대 파일로 인한 지연 방지).
@@ -35,6 +37,9 @@ if sys.version_info[:2] < MIN_PYTHON:
           "Python을 업그레이드한 뒤 다시 실행하세요.", file=sys.stderr)
     raise SystemExit(2)
 
+PLATFORM_PROVIDER = "__PLATFORM_PROVIDER__"
+if PLATFORM_PROVIDER not in ("github", "gitlab"):
+    PLATFORM_PROVIDER = "github"  # 템플릿 원본 직접 실행/구형 생성본
 PR_AUTOMATION = "__PR_AUTOMATION__"
 try:
     PR_CONFIG = json.loads(r"""__PR_CONFIG_JSON__""")
@@ -63,7 +68,7 @@ def git_output(*args):
 
 def codeowners_reviewers(root="."):
     """CODEOWNERS에서 소유자(@user, @org/team)를 중복 없이 뽑는다."""
-    for rel in ("CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"):
+    for rel in ("CODEOWNERS", ".github/CODEOWNERS", ".gitlab/CODEOWNERS", "docs/CODEOWNERS"):
         path = os.path.join(root, rel)
         if not os.path.exists(path):
             continue
@@ -137,7 +142,7 @@ def cross_review_text(args, entries):
 
 
 def resolve_title_body(args):
-    """제목·본문: 인자 > REQ 원장 > 마지막 커밋 메시지 순."""
+    """제목·본문: 인자 > SRS 원장 > 마지막 커밋 메시지 순."""
     entries = ledger_entries()
     done = [e for e in entries if e.get("status") == "done"] or entries
     title = args.title
@@ -147,7 +152,7 @@ def resolve_title_body(args):
     if not title and not args.dry_run:
         title = git_output("log", "-1", "--pretty=%s")
     if not title:
-        title = "<PR 제목>"
+        title = "<MR 제목>" if PLATFORM_PROVIDER == "gitlab" else "<PR 제목>"
     if args.body:
         body = args.body
     else:
@@ -165,7 +170,7 @@ def resolve_title_body(args):
                   "", "## 교차 리뷰", "",
                   f"- {cross_review_text(args, entries)}",
                   "", "## 비고", "",
-                  f"- PR 자동화 단계: {PR_AUTOMATION} "
+                  f"- {'MR' if PLATFORM_PROVIDER == 'gitlab' else 'PR'} 자동화 단계: {PR_AUTOMATION} "
                   "(harness-interview 생성 스크립트)"]
         body = "\n".join(lines) + "\n"
     return title, body
@@ -199,6 +204,11 @@ def recheck_policy(root="."):
             problems.append(
                 "ready/auto-merge인데 policy verification.ci_gate가 "
                 "꺼져 있습니다 (CI 체크 없이 진행할 수 없습니다)")
+        policy_provider = (policy.get("platform") or {}).get("provider")
+        if policy_provider and policy_provider != PLATFORM_PROVIDER:
+            problems.append(
+                f"policy platform.provider={policy_provider}인데 이 "
+                f"스크립트는 {PLATFORM_PROVIDER}용으로 생성됐습니다")
         if LEVEL == 3 and not policy.get("approval_evidence"):
             problems.append(
                 "auto-merge인데 policy approval_evidence가 없습니다")
@@ -215,6 +225,16 @@ def recheck_policy(root="."):
             text = ""
         match = re.search(r"(?m)^pr:\s*\n(?:[ \t]+.*\n)*?[ \t]+automation:"
                           r"\s*([A-Za-z-]+)", text)
+        provider_match = re.search(
+            r"(?m)^platform:\s*\n(?:[ \t]+.*\n)*?[ \t]+provider:"
+            r"\s*([A-Za-z-]+)", text) or re.search(
+            r"(?m)^platform:\s*([A-Za-z-]+)\s*$", text)
+        if provider_match and provider_match.group(1).lower() != \
+                PLATFORM_PROVIDER:
+            problems.append(
+                f"harness-seed.yaml platform.provider="
+                f"{provider_match.group(1)}인데 이 스크립트는 "
+                f"{PLATFORM_PROVIDER}용으로 생성됐습니다")
         if match and match.group(1) != PR_AUTOMATION:
             problems.append(
                 f"harness-seed.yaml pr.automation={match.group(1)}인데 "
@@ -244,6 +264,8 @@ def auto_merge_preflight(base, runner=None):
     보호가 없으면 gh pr merge --auto가 사실상 즉시 머지이기 때문이다.
     """
     runner = runner or run
+    if PLATFORM_PROVIDER == "gitlab":
+        return _gitlab_auto_merge_preflight(base, runner)
     problems = []
     r = runner(["gh", "repo", "view", "--json", "nameWithOwner",
                 "--jq", ".nameWithOwner"], capture=True)
@@ -281,9 +303,74 @@ def auto_merge_preflight(base, runner=None):
     return problems
 
 
+def _gitlab_auto_merge_preflight(base, runner):
+    """GitLab 보호 브랜치·필수 승인 확인. 확인 불가도 중단(fail-closed)."""
+    quoted = urllib.parse.quote(base, safe="")
+    r = runner(["glab", "api",
+                f"projects/:id/protected_branches/{quoted}"],
+               capture=True)
+    if r.returncode != 0:
+        return [f"auto-merge 사전 확인 실패: {base} 보호 브랜치를 "
+                "확인할 수 없습니다 (보호 없음 또는 권한 부족). "
+                "보호 브랜치를 설정한 뒤 다시 실행하세요"]
+    try:
+        protected = json.loads(r.stdout or "")
+    except Exception:
+        return ["auto-merge 사전 확인 실패: 보호 브랜치 응답을 "
+                "해석할 수 없습니다"]
+    if not isinstance(protected, dict) or not protected.get("name"):
+        return ["auto-merge 사전 확인 실패: 보호 브랜치 응답 형식 오류"]
+    r = runner(["glab", "api", "projects/:id/approval_rules"],
+               capture=True)
+    if r.returncode != 0:
+        return ["auto-merge 사전 확인 실패: 승인 규칙(approval_rules)을 "
+                "확인할 수 없습니다"]
+    try:
+        rules = json.loads(r.stdout or "")
+    except Exception:
+        return ["auto-merge 사전 확인 실패: 승인 규칙 응답을 "
+                "해석할 수 없습니다"]
+    if not isinstance(rules, list) or not any(
+            isinstance(rule, dict)
+            and isinstance(rule.get("approvals_required"), int)
+            and rule["approvals_required"] >= 1 for rule in rules):
+        return [f"{base}에 필수 승인 규칙이 없습니다 "
+                "(approval_rules approvals_required >= 1 필요). "
+                "파이프라인 성공만으로 자동 머지하지 않습니다"]
+    return []
+
+
 def build_commands(args, branch, title, reviewers):
     """단계별 실행 명령 목록. 상위 단계 명령은 하위 단계에 절대 포함되지 않는다."""
     base = args.base or PR_CONFIG.get("base_branch") or "main"
+    if PLATFORM_PROVIDER == "gitlab":
+        cmds = [["glab", "auth", "status"]]
+        if args.create_branch:
+            cmds.append(["git", "checkout", "-b", branch])
+        cmds.append(["git", "push", "-u", "origin", branch])
+        create = ["glab", "mr", "create", "--source-branch", branch,
+                  "--target-branch", base, "--title", title,
+                  "--description", "<본문>", "--yes"]
+        if LEVEL == 1:
+            create.append("--draft")
+        if LEVEL >= 2:
+            for label in PR_CONFIG.get("labels") or []:
+                create += ["--label", label]
+            for reviewer in reviewers:
+                create += ["--reviewer", reviewer.lstrip("@")]
+        cmds.append(create)
+        if LEVEL >= 2:
+            cmds.append(["glab", "ci", "status", "--branch", branch])
+        if LEVEL == 3:
+            merge = ["glab", "mr", "merge", branch, "--auto-merge",
+                     "--yes"]
+            method = PR_CONFIG.get("merge_method") or "squash"
+            if method == "squash":
+                merge.append("--squash")
+            elif method == "rebase":
+                merge.append("--rebase")
+            cmds.append(merge)
+        return cmds
     cmds = [["gh", "auth", "status"]]
     if args.create_branch:
         cmds.append(["git", "checkout", "-b", branch])
@@ -308,14 +395,14 @@ def build_commands(args, branch, title, reviewers):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        description=f"PR 자동화 ({PR_AUTOMATION} 단계, harness-interview 생성). "
-                    "GitHub/gh CLI 전제, GitLab 미지원.")
+        description=f"{'MR' if PLATFORM_PROVIDER == 'gitlab' else 'PR'} 자동화 ({PR_AUTOMATION} 단계, harness-interview 생성). "
+                    "사용자 CLI 로그인 전제, 토큰 미저장.")
     ap.add_argument("--dry-run", action="store_true",
                     help="실행할 명령만 출력하고 아무것도 실행하지 않음")
     ap.add_argument("--allow-dirty", action="store_true",
                     help="작업 트리가 더러워도 진행 (기본은 거부)")
-    ap.add_argument("--title", help="PR 제목 (기본: REQ 원장 → 커밋 메시지)")
-    ap.add_argument("--body", help="PR 본문 (기본: 원장/커밋 기반 자동 작성)")
+    ap.add_argument("--title", help="PR/MR 제목 (기본: SRS 원장 → 커밋 메시지)")
+    ap.add_argument("--body", help="PR/MR 본문 (기본: 원장/커밋 기반 자동 작성)")
     ap.add_argument("--verify-result", default="미실행 — verify.sh 결과를 확인해 채우세요",
                     help="본문에 넣을 verify 결과")
     ap.add_argument("--cross-review", default=None,
@@ -329,7 +416,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     if LEVEL == 0:
-        print("오류: PR 자동화가 꺼져 있습니다 (pr.automation=none). "
+        print("오류: PR/MR 자동화가 꺼져 있습니다 (pr.automation=none). "
               "seed에서 단계를 정하고 재렌더하세요.", file=sys.stderr)
         return 2
 
@@ -363,7 +450,7 @@ def main(argv=None):
     commands = build_commands(args, branch, title, reviewers)
 
     if args.dry_run:
-        print(f"PR 자동화 단계: {PR_AUTOMATION} (dry-run — 아무것도 실행하지 않음)")
+        print(f"{'MR' if PLATFORM_PROVIDER == 'gitlab' else 'PR'} 자동화 단계: {PR_AUTOMATION} (dry-run — 아무것도 실행하지 않음)")
         print(f"제목: {title}")
         print("본문:")
         print(body)
@@ -380,8 +467,9 @@ def main(argv=None):
         return 0
 
     # --- 실제 실행 전제 확인 ---
-    if not shutil.which("gh"):
-        print("오류: gh CLI가 없습니다. GitHub CLI를 설치하고 `gh auth login` 하세요.",
+    cli = "glab" if PLATFORM_PROVIDER == "gitlab" else "gh"
+    if not shutil.which(cli):
+        print(f"오류: {cli} CLI가 없습니다. 설치하고 `{cli} auth login` 하세요.",
               file=sys.stderr)
         return 2
     if not shutil.which("git"):
@@ -392,15 +480,15 @@ def main(argv=None):
         print("오류: 현재 브랜치를 확인할 수 없습니다 (detached HEAD?).", file=sys.stderr)
         return 2
     if branch == base and not args.create_branch:
-        print(f"오류: 베이스 브랜치({base})에서는 PR을 만들 수 없습니다. "
+        print(f"오류: 베이스 브랜치({base})에서는 PR/MR을 만들 수 없습니다. "
               "작업 브랜치로 이동하거나 --create-branch를 쓰세요.", file=sys.stderr)
         return 2
     if not args.allow_dirty and git_output("status", "--porcelain"):
         print("오류: 작업 트리가 더럽습니다. 커밋하거나 --allow-dirty를 명시하세요.",
               file=sys.stderr)
         return 2
-    if run(["gh", "auth", "status"], capture=True).returncode != 0:
-        print("오류: gh 인증이 안 돼 있습니다. `gh auth login` 후 다시 실행하세요.",
+    if run([cli, "auth", "status"], capture=True).returncode != 0:
+        print(f"오류: {cli} 인증이 안 돼 있습니다. `{cli} auth login` 후 다시 실행하세요.",
               file=sys.stderr)
         return 2
 
@@ -411,26 +499,26 @@ def main(argv=None):
                 print(f"오류: {problem}", file=sys.stderr)
             return 2
 
-    for cmd in commands[1:]:  # gh auth status는 위에서 확인 완료
+    for cmd in commands[1:]:  # auth status는 위에서 확인 완료
         actual = [body if part == "<본문>" else part for part in cmd]
         print("+ " + shlex.join(cmd))
-        result = run(actual, capture=(cmd[:3] == ["gh", "pr", "create"]))
+        result = run(actual, capture=(cmd[1:3] in (["pr", "create"], ["mr", "create"])))
         if result.returncode != 0:
             detail = ((result.stdout or "") + (result.stderr or "")).strip()
             print(f"오류: 명령 실패 (exit {result.returncode}): {shlex.join(cmd)}"
                   + (f"\n{detail}" if detail else ""), file=sys.stderr)
-            if cmd[:3] == ["gh", "pr", "checks"]:
-                print("CI 체크가 실패했거나 완료되지 않았습니다. PR은 열려 있으니 "
+            if cmd[1:3] in (["pr", "checks"], ["ci", "status"]):
+                print("CI 체크가 실패했거나 완료되지 않았습니다. PR/MR은 열려 있으니 "
                       "체크 결과를 확인하세요.", file=sys.stderr)
             return result.returncode or 1
-        if cmd[:3] == ["gh", "pr", "create"] and result.stdout.strip():
+        if cmd[1:3] in (["pr", "create"], ["mr", "create"]) and result.stdout.strip():
             print(result.stdout.strip())
     if LEVEL == 1:
-        print("Draft PR 생성 완료. Ready 전환·리뷰 요청·머지는 사람이 합니다.")
+        print(f"Draft {'MR' if PLATFORM_PROVIDER == 'gitlab' else 'PR'} 생성 완료. Ready 전환·리뷰 요청·머지는 사람이 합니다.")
     elif LEVEL == 2:
-        print("PR 생성 + 체크 대기 완료. 머지는 사람이 합니다.")
+        print(f"{'MR' if PLATFORM_PROVIDER == 'gitlab' else 'PR'} 생성 + 체크 대기 완료. 머지는 사람이 합니다.")
     else:
-        print("PR 생성 + 체크 통과 + 자동 머지 활성화 완료.")
+        print(f"{'MR' if PLATFORM_PROVIDER == 'gitlab' else 'PR'} 생성 + 체크 통과 + 자동 머지 활성화 완료.")
     return 0
 
 

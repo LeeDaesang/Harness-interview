@@ -67,7 +67,7 @@ Git Bash 설치/HARNESS_VERIFY_SHELL 지정을 안내하고 종료한다(건너�
 P1로 막고 완료 처리하지 않는다. 하드코딩·예외 삼키기·TODO/stub은 경고로
 기록하고 reviewer 프롬프트에 전달한다. 정상 테스트 추가·수정은 허용한다.
 영향 목록 검사: 반복 전후 스냅샷의 변경 파일을 impact_check로 REQ
-code_paths에 역추적해 영향 REQ·의존 REQ·기획 REQ·연결 테스트 목록을
+code_paths에 역추적해 영향 REQ·의존 REQ·RFP 요구사항·연결 테스트 목록을
 로그와 reviewer 프롬프트에 전달한다. 목록만 보여 주고 자동 수정이나
 완료 차단은 하지 않는다. code_paths가 비었거나 간접 의존이면 못 잡는다.
 스케줄링: depends_on 선행이 모두 done인 ready 작업만 priority
@@ -168,7 +168,7 @@ def execution_event(run_id, agent_role, agent_label, event, status,
         task_id = _event_text(task.get("id"), 80) or None
         req_id = _event_text(task.get("req_id")
                              or task.get("requirement_id"), 80) or None
-        if not req_id and task_id and re.match(r"^REQ[-_]", task_id):
+        if not req_id and task_id and re.match(r"^(?:RFP|SRS|REQ)[-_]", task_id):
             req_id = task_id
     record = {
         "ts": datetime.datetime.now().astimezone()
@@ -267,9 +267,9 @@ def is_todo(task):
 
 
 def is_planning_task(task):
-    """기획 REQ는 구현 대상이 아니다 (생애주기: 승인→개발 REQ 파생).
+    """RFP 요구사항은 구현 대상이 아니다 (생애주기: 승인→SRS 파생).
 
-    기획 REQ는 spec-seed에 남고 tasks 원장에는 들어가지 않는 것이
+    RFP 요구사항은 spec-seed에 남고 tasks 원장에는 들어가지 않는 것이
     원칙이다. 구버전 원장에 섞여 있어도 랄프가 선택하지 않는다.
     """
     return schema.requirement_kind_of(task) == "planning"
@@ -860,6 +860,146 @@ def load_seed_dict(root):
     return {}
 
 
+# ---------------------------------------------------------------- 원격 CI 1스텝 루프
+_INFRA_CI_PATTERNS = ("runner lost", "runner has received a shutdown",
+    "network is unreachable", "connection timed out", "could not resolve host",
+    "permission denied", "secret not found", "secrets.", "resource not accessible",
+    "rate limit", "service unavailable", "502 bad gateway", "503 service")
+_SECRET_VALUE_RE = re.compile(
+    r"(?i)\b(token|secret|password|passwd|api[_-]?key|authorization)\b"
+    r"(\s*[:=]\s*|\s+)(\S+)")
+_TOKEN_RE = re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{15,}|sk-[A-Za-z0-9]{20,})\b")
+
+def summarize_ci_failure(log_text, limit=2000):
+    """실패 로그 요약: 비밀값 가리고 뒤쪽 limit자만."""
+    text = _TOKEN_RE.sub("[가림]", str(log_text or ""))
+    text = _SECRET_VALUE_RE.sub(lambda m: m.group(1) + m.group(2) + "[가림]", text)
+    return text[-limit:] if len(text) > limit else text
+
+def is_infra_ci_failure(log_text):
+    """러너·네트워크·권한·비밀 누락 등 코드 문제가 아닌 실패."""
+    low = str(log_text or "").lower()
+    return any(pat in low for pat in _INFRA_CI_PATTERNS)
+
+def ci_wait_command(platform, branch):
+    if platform == "gitlab":
+        return ["glab", "ci", "status", "--branch", branch]
+    return ["gh", "pr", "checks", branch, "--watch"]
+
+def _ci_failure_log(root, platform, branch, wait_output, timeout):
+    if platform == "gitlab":
+        return wait_output
+    r = run(["gh", "run", "list", "--branch", branch, "--limit", "1",
+             "--json", "databaseId", "--jq", ".[0].databaseId"],
+            cwd=root, timeout=min(timeout, 120))
+    run_id = (r.stdout or "").strip()
+    if r.returncode == 0 and run_id.isdigit():
+        log_r = run(["gh", "run", "view", run_id, "--log-failed"],
+                    cwd=root, timeout=min(timeout, 300))
+        if (log_r.stdout or "").strip():
+            return log_r.stdout + (log_r.stderr or "")
+    return wait_output
+
+def remote_ci_loop(root, args, agent_argv, agent_name, verify_shell,
+                   log, emit, task, attempt_no, baseline_dirty):
+    """원격 CI 대기→실패 요약→수정(상한)→재Push. (성공, 메시지)."""
+    seed = load_seed_dict(root)
+    platform = ((seed.get("platform") or {}).get("provider")
+                if isinstance(seed.get("platform"), dict) else None) or "github"
+    branch_r = run(["git", "branch", "--show-current"], cwd=root, timeout=30)
+    branch = (branch_r.stdout or "").strip()
+    if not branch:
+        return False, "원격 CI: 현재 브랜치를 확인할 수 없습니다"
+    seen = set()
+    for fix_no in range(args.ci_fix_attempts + 1):
+        emit("ci_started", "running", f"원격 CI 대기 ({platform} {branch})",
+             task=task, attempt=attempt_no, agent_role="pr",
+             agent_label="원격 CI")
+        wait = run(ci_wait_command(platform, branch), cwd=root,
+                   timeout=args.ci_timeout)
+        if wait.returncode == 0:
+            emit("ci_finished", "passed", "원격 CI 통과", task=task,
+                 attempt=attempt_no, agent_role="pr", agent_label="원격 CI")
+            return True, "원격 CI 통과"
+        raw = _ci_failure_log(root, platform, branch,
+                              (wait.stdout or "") + (wait.stderr or ""),
+                              args.ci_timeout)
+        summary = summarize_ci_failure(raw)
+        if getattr(wait, "timed_out", False):
+            msg = f"원격 CI 대기 시간 상한({args.ci_timeout}초) 초과 — 중단·보고"
+        elif is_infra_ci_failure(raw):
+            msg = "원격 CI 인프라 실패로 판단 — 자동 수정 없이 보고: " + summary[-500:]
+        elif fix_no >= args.ci_fix_attempts:
+            msg = f"원격 CI 실패, 수정 상한({args.ci_fix_attempts}회) 도달 — 중단·보고: " + summary[-500:]
+        elif summary in seen:
+            msg = "원격 CI 같은 실패 반복 — 중단·보고: " + summary[-500:]
+        else:
+            seen.add(summary)
+            log(f"원격 CI 실패 — 요약으로 수정 {fix_no + 1}/{args.ci_fix_attempts}회 시도")
+            emit("ci_fix_started", "running",
+                 f"원격 CI 실패 수정 {fix_no + 1}회", task=task,
+                 attempt=attempt_no, agent_role="implementer",
+                 agent_label="원격 CI 수정")
+            prompt = ("원격 CI가 실패했다. 아래 실패 요약만 보고 원인을 고쳐라. "
+                      "테스트 삭제·skip·assert 약화 금지, 다른 항목은 건드리지 마라.\n"
+                      "실패 요약:\n" + summary)
+            agent = run_agent(agent_argv, prompt, cwd=root,
+                              timeout=args.agent_timeout,
+                              mode=args.prompt_mode, agent_name=agent_name)
+            verify = run([verify_shell, "./verify.sh"], cwd=root,
+                         timeout=args.verify_timeout)
+            if agent.returncode != 0 or verify.returncode != 0:
+                msg = "원격 CI 수정 후 로컬 verify 실패 — 재Push 없이 중단·보고"
+                emit("ci_finished", "failed", msg, task=task,
+                     attempt=attempt_no, agent_role="pr", agent_label="원격 CI")
+                return False, msg
+            if not commit_changes(root, f"ralph: CI 실패 수정 {fix_no + 1}",
+                                  log, baseline_dirty=baseline_dirty):
+                msg = "원격 CI 수정 커밋 실패 — 중단·보고"
+                emit("ci_finished", "failed", msg, task=task,
+                     attempt=attempt_no, agent_role="pr", agent_label="원격 CI")
+                return False, msg
+            push = run(["git", "push", "origin", branch], cwd=root,
+                       timeout=min(args.ci_timeout, 600))
+            if push.returncode != 0:
+                msg = "원격 CI 수정 재Push 실패(force push 안 함) — 중단·보고"
+                emit("ci_finished", "failed", msg, task=task,
+                     attempt=attempt_no, agent_role="pr", agent_label="원격 CI")
+                return False, msg
+            continue
+        emit("ci_finished", "failed", msg, task=task, attempt=attempt_no,
+             agent_role="pr", agent_label="원격 CI")
+        return False, msg
+    return False, "원격 CI 실패 — 중단·보고"
+
+
+def branch_guard_problem(root, commit=False, pr=False):
+    """--commit/--pr인데 베이스 브랜치면 문제 문구, 아니면 None.
+
+    베이스는 seed pr.base_branch(기본 main). 베이스에서 커밋하면
+    PR 단계에서 거부돼 main 직접 커밋만 남으므로 시작 전에 막는다.
+    """
+    if not (commit or pr):
+        return None
+    seed_pr = load_seed_dict(root).get("pr")
+    base = seed_pr.get("base_branch") if isinstance(seed_pr, dict) else None
+    base = str(base).strip() if base else "main"
+    try:
+        r = subprocess.run(["git", "-C", root, "branch", "--show-current"],
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return "--commit/--pr에는 git 저장소가 필요합니다. feature 브랜치를 만들어 다시 실행하세요."
+    current = r.stdout.strip() if r.returncode == 0 else ""
+    if not current:
+        return ("--commit/--pr인데 현재 브랜치를 확인할 수 없습니다"
+                "(git 저장소 아님 또는 분리 HEAD). feature 브랜치에서 다시 실행하세요.")
+    if current == base:
+        return (f"베이스 브랜치({base})에서는 --commit/--pr을 실행할 수 없습니다. "
+                f"feature 브랜치를 만들어 다시 실행하세요 "
+                f"(예: git switch -c feature/<작업>).")
+    return None
+
+
 def default_agent(root):
     """harness-seed.yaml targets 첫 항목 → 에이전트 이름. 없으면 claude."""
     targets = load_seed_dict(root).get("targets")
@@ -1378,6 +1518,15 @@ def main(argv=None):
                     help="모든 작업 완료+verify+reviewer PASS 후 scripts/create_pr.py를 "
                          "정책 단계대로 호출 (커밋 포함, --reviewer와 함께 써야 함). "
                          "기본은 호출 안 함")
+    ap.add_argument("--watch-ci", action="store_true",
+                    help="PR/MR 생성 후 원격 CI를 기다리고, 실패하면 요약으로 "
+                         "수정해 같은 feature 브랜치에 재Push한다 (--pr과 함께)")
+    ap.add_argument("--ci-fix-attempts", type=int, choices=(0, 1, 2),
+                    default=1,
+                    help="원격 CI 실패 자동 수정 상한 (기본 1, 최대 2, "
+                         "0이면 보고만). 인프라 실패는 수정하지 않는다")
+    ap.add_argument("--ci-timeout", type=int, default=1800,
+                    help="원격 CI 대기 시간 상한(초, 기본 1800)")
     ap.add_argument("--dry-run", action="store_true",
                     help="실행 없이 preflight 결과와 다음 항목만 표시 "
                          "(preflight 차단 항목이 있어도 dry-run은 "
@@ -1395,9 +1544,12 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     if args.max_iterations < 1 or args.max_attempts < 1 or args.report_every < 0 \
-            or args.agent_timeout < 1 or args.verify_timeout < 1:
+            or args.agent_timeout < 1 or args.verify_timeout < 1 or args.ci_timeout < 1:
         print("오류: --max-iterations/--max-attempts/타임아웃은 1 이상, "
               "--report-every는 0 이상이어야 합니다.", file=sys.stderr)
+        return 2
+    if args.watch_ci and not args.pr:
+        print("오류: --watch-ci는 --pr과 함께 써야 합니다.", file=sys.stderr)
         return 2
     if args.pr and not args.reviewer:
         print("오류: --pr은 --reviewer와 함께 써야 합니다 "
@@ -1492,6 +1644,15 @@ def main(argv=None):
                   "draft/ready/auto-merge로 정하고 재렌더하세요.", file=sys.stderr)
             return 2
 
+    branch_problem = branch_guard_problem(root, commit=args.commit,
+                                          pr=args.pr)
+    if branch_problem:
+        if args.dry_run:
+            print(f"preflight 경고: {branch_problem} (dry-run이라 차단하지 "
+                  "않습니다 — 실제 실행은 시작 전에 중단됩니다)")
+        else:
+            print(f"오류: {branch_problem}", file=sys.stderr)
+            return 2
     # preflight: 에이전트 CLI가 없으면 시도 횟수를 소모하지 않고
     # 시작 전에 중단한다 (dry-run은 경고만).
     if not agent_cmd_available(agent_argv, root):
@@ -2025,6 +2186,14 @@ def main(argv=None):
                         emit("pr_finished", "passed", "PR 단계 완료",
                              task=task, attempt=attempt_no,
                              agent_role="pr", agent_label="PR 자동화")
+                        if args.watch_ci:
+                            ci_ok, ci_msg = remote_ci_loop(
+                                root, args, agent_argv, agent_name,
+                                verify_shell, log, emit, task,
+                                attempt_no, baseline_dirty)
+                            log(ci_msg)
+                            if not ci_ok:
+                                return finish("blocked", 1, ci_msg)
                         if isinstance(current.get("ralph_post_steps"),
                                       dict):
                             current["ralph_post_steps"]["pr"] = "done"

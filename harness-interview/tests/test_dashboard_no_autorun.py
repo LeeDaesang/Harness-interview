@@ -68,6 +68,8 @@ requirements:
     scope_out: ["쿠폰 제외"]
     exceptions: ["재고 부족 시 409"]
     source_requirements: ["REQ-000"]
+    success_goal: "중복 없는 주문 생성을 보장한다"
+    success_criteria: [{id: SC-001, text: "중복 주문 0건", verification: ["주문 로그 집계"], origin: user}]
     derived_from: "REQ-000"
     links: {doc: "docs/adr/0001-order.md", pr: "https://example.com/pull/12"}
     tests: ["tests/test_order.py"]
@@ -81,6 +83,8 @@ requirements:
     scope_out: ["배송 제외"]
     exceptions: ["없는 주문은 404"]
     source_requirements: ["REQ-000"]
+    success_goal: "본인 주문만 조회하게 한다"
+    success_criteria: [{id: SC-002, text: "타인 주문 노출 0건", verification: ["조회 로그 집계"], origin: user}]
 interview:
   ambiguity: 0.1
   clarity: {problem: 0.9, users: 0.9, scope: 0.9, functional: 0.9, nonfunctional: 0.9, architecture: 0.9, infrastructure: 0.9, acceptance: 0.9}
@@ -372,8 +376,12 @@ class ReqDetailPanelTest(unittest.TestCase):
         self.assertIn("&lt;b&gt;주문 생성&lt;/b&gt;", block)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", block)
         self.assertNotIn("<script>alert", body)
-        for marker in ("<link", "@import", "url(", 'src="http', "src='http"):
+        for marker in ("<link", "@import", "url(http", "url(//",
+                       "url('http", 'url("http', 'src="http', "src='http"):
             self.assertNotIn(marker, body, marker)
+        # 캐릭터 이미지는 외부 자산이 아니라 상태별 내장 GIF data URI만 쓴다
+        self.assertEqual(body.count("data:image/gif;base64,"), 4)
+        self.assertNotIn("data:image/webp;base64,", body)
 
     def test_rows_and_nodes_keyboard_selectable_closeable(self):
         body = self.dashboard()
@@ -425,11 +433,11 @@ class ReqDetailPanelTest(unittest.TestCase):
         self.assertIn("carol", removed)
 
     def test_version_and_docs_sync(self):
-        self.assertIn('SKILL_VERSION = "0.11.0"',
+        self.assertIn('SKILL_VERSION = "0.11.1"',
                       read("scripts/render_harness.py"))
-        self.assertIn("0.11.0", read("README.md"))
-        self.assertIn("버전: 0.11.0", read("SKILL.md"))
-        self.assertIn("## 0.11.0", read("CHANGELOG.md"))
+        self.assertIn("0.11.1", read("README.md"))
+        self.assertIn("버전: 0.11.1", read("SKILL.md"))
+        self.assertIn("## 0.11.1", read("CHANGELOG.md"))
 
 
 if __name__ == "__main__":

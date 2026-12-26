@@ -441,7 +441,7 @@ class HarnessTest(unittest.TestCase):
                 "  - id: REQ-002\n    title: \"기한 초과\"\n    status: in-progress\n"
                 "    owner: alice\n    due: \"2027-01-15\"\n    milestone: M1\n"
                 "    priority: must\n    attempts: 0\n"
-                "  - id: REQ-003\n    title: \"임박+차단\"\n    status: blocked\n"
+                "  - id: SRS-003\n    title: \"임박+차단\"\n    status: blocked\n"
                 "    due: \"2027-01-22\"\n    milestone: M2\n"
                 "    priority: should\n    attempts: 3\n"
                 "  - id: REQ-004\n    title: \"미정\"\n    status: pending\n"
@@ -466,10 +466,10 @@ class HarnessTest(unittest.TestCase):
         # 가중: must 3+3, should 2, could 1 → 완료 3/9
         self.assertEqual(data["completion"]["weighted_rate"], round(3 / 9, 4))
         self.assertEqual([i["id"] for i in data["overdue"]], ["REQ-002"])
-        self.assertEqual([i["id"] for i in data["due_soon"]], ["REQ-003"])
-        self.assertEqual([i["id"] for i in data["blocked"]], ["REQ-003"])
+        self.assertEqual([i["id"] for i in data["due_soon"]], ["SRS-003"])
+        self.assertEqual([i["id"] for i in data["blocked"]], ["SRS-003"])
         self.assertEqual({i["id"] for i in data["owner_missing"]},
-                         {"REQ-003", "REQ-004"})
+                         {"SRS-003", "REQ-004"})
         self.assertEqual([i["id"] for i in data["due_missing"]], ["REQ-004"])
         md = self.pm_report("--today", "2027-01-20")
         self.assertIn("기한 초과 (1건)", md.stdout)
@@ -560,7 +560,7 @@ class HarnessTest(unittest.TestCase):
         text = re.sub(r"(?m)^    due:.*\n", "", text, count=1)
         r = self.render_specs(text, "--tasks")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("PM 필드 누락: REQ-001", r.stdout)
+        self.assertIn("PM 필드 누락: SRS-001", r.stdout)
         self.assertIn("owner, due", r.stdout)
 
     def test_spec_pm_field_validation_rejected(self):
@@ -603,11 +603,11 @@ class HarnessTest(unittest.TestCase):
         changed = self.spec_text()
         changed = changed.replace('due: "2027-01-15"', 'due: "2027-02-01"')
         changed = changed.replace("status: in-progress", "status: done")
-        # REQ-002 삭제 + REQ-003 추가
-        changed = re.sub(r"(?m)^  - id: REQ-002\n(?:    .*\n)+", "", changed)
+        # SRS-002 삭제 + SRS-003 추가
+        changed = re.sub(r"(?m)^  - id: SRS-002\n(?:    .*\n)+", "", changed)
         changed = changed.replace(
             "nonfunctional:\n",
-            "  - id: REQ-003\n    title: \"주문 취소 API\"\n"
+            "  - id: SRS-003\n    title: \"주문 취소 API\"\n"
             "    priority: should\n    owner: team-a\n"
             "    due: \"2027-02-10\"\n    milestone: M2\n    status: todo\n"
             "    acceptance: \"취소 시 재고 복원\"\nnonfunctional:\n", 1)
@@ -618,8 +618,8 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(rep.returncode, 0, rep.stdout + rep.stderr)
         changes = json.loads(rep.stdout)["changes"]
         self.assertTrue(changes["available"])
-        self.assertEqual([i["id"] for i in changes["added"]], ["REQ-003"])
-        self.assertEqual([i["id"] for i in changes["removed"]], ["REQ-002"])
+        self.assertEqual([i["id"] for i in changes["added"]], ["SRS-003"])
+        self.assertEqual([i["id"] for i in changes["removed"]], ["SRS-002"])
         self.assertEqual(len(changes["changed"]), 1)
         fields = changes["changed"][0]["fields"]
         self.assertEqual(fields["due"], {"from": "2027-01-15",
@@ -668,22 +668,22 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
         self.assertIn("dry-run", dry.stdout)
         self.assertIn("gh issue create", dry.stdout)
-        self.assertIn("--label REQ-001", dry.stdout)
+        self.assertIn("--label SRS-001", dry.stdout)
         self.assertIn("--label milestone:M1", dry.stdout)
         self.assertIn("--milestone M1", dry.stdout)
         self.assertIn("--assignee team-a", dry.stdout)
         # dry-run은 issue-map을 만들지 않는다
         self.assertFalse(os.path.exists(os.path.join(
             self.proj, ".harness", "issue-map.yaml")))
-        # 이미 기록된 REQ는 건너뛴다
+        # 이미 기록된 SRS는 건너뛴다
         os.makedirs(os.path.join(self.proj, ".harness"), exist_ok=True)
         with open(os.path.join(self.proj, ".harness", "issue-map.yaml"),
                   "w", encoding="utf-8") as f:
-            f.write("issues:\n  REQ-001: 42\n")
+            f.write("issues:\n  SRS-001: 42\n")
         dry = self.sync_issues("--dry-run")
-        self.assertIn("건너뜀: REQ-001", dry.stdout)
-        self.assertNotIn("--label REQ-001", dry.stdout)
-        self.assertIn("--label REQ-002", dry.stdout)
+        self.assertIn("건너뜀: SRS-001", dry.stdout)
+        self.assertNotIn("--label SRS-001", dry.stdout)
+        self.assertIn("--label SRS-002", dry.stdout)
 
     def test_sync_issues_execute_mock_gh(self):
         self.render_full_spec()
@@ -711,8 +711,8 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         issue_map = Path(os.path.join(
             self.proj, ".harness", "issue-map.yaml")).read_text(encoding="utf-8")
-        self.assertIn('"REQ-001": 101', issue_map)
-        self.assertIn('"REQ-002": 101', issue_map)
+        self.assertIn('"SRS-001": 101', issue_map)
+        self.assertIn('"SRS-002": 101', issue_map)
         # 다시 실행하면 전부 건너뛰어 gh를 부르지 않는다
         before = Path(calls).read_text(encoding="utf-8")
         r = self.sync_issues("--execute", env=env)
@@ -733,7 +733,7 @@ class HarnessTest(unittest.TestCase):
                 "    priority: must\n    attempts: 0\n"
                 "  - id: REQ-002\n    title: \"진행 중\"\n"
                 "    status: in-progress\n    owner: bob\n    attempts: 0\n"
-                "  - id: REQ-003\n    title: \"다음 작업\"\n    status: todo\n"
+                "  - id: SRS-003\n    title: \"다음 작업\"\n    status: todo\n"
                 "    owner: carol\n    due: \"2027-01-22\"\n    attempts: 0\n")
         with open(os.path.join(proj, "fake_agent.py"), "w", encoding="utf-8") as f:
             f.write("print('done')\n")
@@ -765,7 +765,7 @@ class HarnessTest(unittest.TestCase):
                 "    status: in-progress\n"
                 "    owner: \"<b>eve</b>\"\n    due: \"2027-01-15\"\n"
                 "    milestone: M1\n    priority: must\n    attempts: 0\n"
-                "  - id: REQ-003\n    title: \"임박\"\n    status: in-review\n"
+                "  - id: SRS-003\n    title: \"임박\"\n    status: in-review\n"
                 "    owner: bob\n    due: \"2027-01-22\"\n    milestone: M2\n"
                 "    priority: should\n    attempts: 0\n"
                 "  - id: REQ-004\n    title: \"미정\"\n    status: todo\n"
@@ -792,7 +792,8 @@ class HarnessTest(unittest.TestCase):
         self.assertNotIn("<script>alert", body)
         self.assertIn("&lt;b&gt;eve&lt;/b&gt;", body)
         # 외부 참조 없음 (단일 파일 자급자족)
-        for marker in ("http://", "https://", "src=", "<link", "@import", "url("):
+        for marker in ("http://", "https://", "src=", "<link", "@import",
+                       "url(http", "url(//"):  # 캐릭터 이미지는 내장 data URI만
             self.assertNotIn(marker, body, marker)
         # 지정 경로
         r = self.pm_report("--today", "2027-01-20", "--html", "docs/custom.html")
@@ -814,7 +815,7 @@ class HarnessTest(unittest.TestCase):
         r = self.pm_report("--today", "2027-01-20", "--html")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         body = Path(os.path.join(self.proj, "docs", "pm-dashboard.html")).read_text(encoding="utf-8")
-        self.assertIn("전체 0건", body)
+        self.assertIn("구현 0건", body)
         self.assertIn("없음", body)
 
     def test_no_dashboard_autorun_user_hook_preserved(self):
@@ -864,8 +865,9 @@ class HarnessTest(unittest.TestCase):
         rep = self.pm_report("--today", "2027-01-20", "--json", env=env)
         self.assertEqual(rep.returncode, 0, rep.stdout + rep.stderr)
         data = json.loads(rep.stdout)
-        self.assertEqual(data["total"], 2)
-        self.assertEqual([i["id"] for i in data["overdue"]], ["REQ-001"])
+        self.assertEqual(data["total"], 2)  # 구현 SRS 2건 (기획 RFP 별도)
+        self.assertEqual(data["planning_total"], 1)
+        self.assertEqual([i["id"] for i in data["overdue"]], ["SRS-001"])
 
     # --- v1.0.0: Codex 지원 (targets) -----------------------------------
     def seed_with_targets(self, targets_line):
@@ -1178,7 +1180,7 @@ class HarnessTest(unittest.TestCase):
 
     def test_skill_md_host_neutral(self):
         skill = self.read_pkg("SKILL.md")
-        self.assertIn("버전: 0.11.0", skill)
+        self.assertIn("버전: 0.11.1", skill)
         # 양쪽 설치 경로 병기
         self.assertIn(".claude/skills/harness-interview", skill)
         self.assertIn(".agents/skills/harness-interview", skill)
@@ -1457,7 +1459,7 @@ class HarnessTest(unittest.TestCase):
         skill = read_pkg("SKILL.md")
         for needle in ("신규 요구사항", "requirement-create.md",
                        "requirement-grill.md", "적합성 점검", "req_check.py",
-                       "버전: 0.11.0"):
+                       "버전: 0.11.1"):
             self.assertIn(needle, skill)
         readme = read_pkg("README.md")
         for needle in ("1.1.0", "req_check.py", "Interview Me", "Grill Me",

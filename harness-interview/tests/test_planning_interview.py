@@ -98,10 +98,10 @@ class PlanningInterviewDocsTest(unittest.TestCase):
     def test_planning_result_derives_approved_development_requirements(self):
         create = read("references/requirement-create.md")
         for needle in (
-                "기획 항목마다", "개발 REQ 후보", "승인받아 등록",
+                "기획 항목마다", "SRS 후보", "승인받아 등록",
                 "source_requirements", "derived_from",
-                "대응 개발 REQ가 없는 기획 항목",
-                "근거 없는 개발 REQ"):
+                "대응 SRS가 없는 기획 항목",
+                "근거 없는 SRS"):
             self.assertIn(needle, create, needle)
         skill = read("SKILL.md")
         self.assertIn("기획 요구사항인지 개발 요구사항인지", skill)
@@ -113,8 +113,8 @@ class PlanningInterviewDocsTest(unittest.TestCase):
     def test_grill_checks_planning_development_links(self):
         grill = read("references/requirement-grill.md")
         for needle in (
-                "기획-개발 연결", "대응 개발 REQ가 없는 기획 REQ",
-                "근거 없는 개발 REQ", "source_requirements",
+                "기획-개발 연결", "대응 SRS가 없는 RFP 요구사항",
+                "근거 없는 SRS", "source_requirements",
                 "planning-without-development",
                 "development-without-planning-basis"):
             self.assertIn(needle, grill, needle)

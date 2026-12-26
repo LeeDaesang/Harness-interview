@@ -260,5 +260,128 @@ class CodeMapTest(unittest.TestCase):
                       render_harness.GITIGNORE_ENTRIES)
 
 
+class SpannerCGChoiceTest(unittest.TestCase):
+    """코드 지도 선택지: SpannerCG 조언 전용 opt-in (기본 꺼짐).
+
+    동봉·자동 설치 없이 설치된 외부 도구만 참고하고, 없으면 내장
+    코드 지도로 폴백한다. 게이트 증거·낡은 지도 사용 금지 유지.
+    """
+
+    def _load(self, name):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            name, os.path.join(SCRIPTS, name + ".py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_normalize_default_off_and_modes(self):
+        gate = self._load("_gate")
+        schema = self._load("_spec_schema")
+        n = gate.normalize_code_map_tool
+        # 미지정 = 기본 꺼짐(unset), 이름 없음
+        self.assertEqual({"mode": "unset", "name": ""}, n({}))
+        self.assertEqual({"mode": "none", "name": ""},
+                         n({"interview": {"code_map_tool": "none"}}))
+        self.assertEqual({"mode": "builtin", "name": ""},
+                         n({"interview": {"code_map_tool": "builtin"}}))
+        self.assertEqual(
+            {"mode": "spannercg", "name": "spannercg"},
+            n({"interview": {"code_map_tool": "spannercg",
+                             "code_map_tool_name": "spannercg"}}))
+        # spannercg인데 이름 빈 값 = 미설치/미참고라 내장 폴백 상태
+        self.assertEqual({"mode": "spannercg", "name": ""},
+                         n({"interview": {"code_map_tool": "spannercg"}}))
+        # _spec_schema 사본과 동일 정규화
+        for interview in ({}, {"code_map_tool": "none"},
+                          {"code_map_tool": "spannercg",
+                           "code_map_tool_name": "spannercg"}):
+            self.assertEqual(n({"interview": interview}),
+                             schema.normalize_code_map_tool(
+                                 {"interview": interview}))
+
+    def test_problems_reject_bogus_and_mismatch(self):
+        gate = self._load("_gate")
+        for interview in (
+                {"code_map_tool": "bogus"},
+                {"code_map_tool": "spannercg",
+                 "code_map_tool_name": "../evil"},
+                {"code_map_tool": "spannercg",
+                 "code_map_tool_name": "https://example.com/x"},
+                {"code_map_tool": "spannercg",
+                 "code_map_tool_name": "codegraph"},
+                {"code_map_tool": "none",
+                 "code_map_tool_name": "spannercg"},
+                {"code_map_tool": "builtin",
+                 "code_map_tool_name": "spannercg"},
+                {"code_map_tool_name": 123}):
+            problems = gate.code_map_tool_problems(interview)
+            self.assertTrue(any("code_map_tool" in p for p in problems),
+                            interview)
+        self.assertEqual([], gate.code_map_tool_problems(
+            {"code_map_tool": "spannercg",
+             "code_map_tool_name": "spannercg"}))
+        self.assertEqual([], gate.code_map_tool_problems(
+            {"code_map_tool": "spannercg"}))
+        self.assertEqual([], gate.code_map_tool_problems({}))
+
+    def test_beginner_preset_rejects_spannercg(self):
+        gate = self._load("_gate")
+        # 초보자 프리셋에서는 묻지 않고 꺼짐으로 접는다 — spannercg 거부.
+        # (프리셋 전체 검사는 다른 안전값도 보므로 code_map_tool
+        #  관련 문제만 골라 본다)
+        seed = {"interview": {"preset": "beginner",
+                              "code_map_tool": "spannercg"}}
+        problems = [p for p in gate.beginner_preset_problems(seed)
+                    if "code_map_tool" in p]
+        self.assertTrue(problems)
+        seed = {"interview": {"preset": "beginner",
+                              "code_map_tool": "none"}}
+        problems = [p for p in gate.beginner_preset_problems(seed)
+                    if "code_map_tool" in p]
+        self.assertEqual([], problems)
+
+    def test_policy_state_and_generated_rules(self):
+        render = self._load("render_harness")
+        s = {"autonomy": {"level": "gated"}, "interview": {
+            "code_map_tool": "spannercg",
+            "code_map_tool_name": "spannercg"}}
+        policy = render.build_policy(s, "sha")
+        self.assertEqual("spannercg", policy["code_map_tool"])
+        self.assertEqual("spannercg", policy["code_map_tool_name"])
+        body = render.render_instruction_body(s, [])
+        self.assertIn("SpannerCG", body)
+        self.assertIn("조언", body)
+        self.assertIn("게이트", body)
+        self.assertIn("폴백", body)
+        # 기본 꺼짐이면 생성 규칙에 SpannerCG 절이 없다
+        s2 = {"autonomy": {"level": "gated"}, "interview": {}}
+        self.assertNotIn("SpannerCG",
+                         render.render_instruction_body(s2, []))
+        policy2 = render.build_policy(s2, "sha")
+        self.assertEqual("unset", policy2["code_map_tool"])
+        self.assertEqual("", policy2["code_map_tool_name"])
+        with open(os.path.join(SCRIPTS, "init_seed.py"),
+                  encoding="utf-8") as fh:
+            init = fh.read()
+        self.assertIn("code_map_tool", init)
+        self.assertIn("code_map_tool_name", init)
+
+    def test_docs_install_guidance(self):
+        for rel in ("SKILL.md", "README.md",
+                    "references/harness-seed-schema.md"):
+            with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertIn("code_map_tool", text, rel)
+            self.assertIn("SpannerCG", text, rel)
+        with open(os.path.join(ROOT, "SKILL.md"), encoding="utf-8") as fh:
+            skill = fh.read()
+        # 설치 안내: 로컬 단독 vs 팀 공용, 요구사항, 비밀 파일 주의
+        for word in ("Spanner Omni", "Docker", "Node",
+                     "Spanner Enterprise", "gcloud", "CI",
+                     "--store-source", "비밀", "동봉"):
+            self.assertIn(word, skill, word)
+
+
 if __name__ == "__main__":
     unittest.main()

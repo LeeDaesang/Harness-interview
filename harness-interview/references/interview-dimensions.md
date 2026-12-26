@@ -82,7 +82,8 @@ references/easy-mode.md "쉬운 질문 문안" 절). 전문가 문안을 즉석 
     고지한다. OpenCode는 AGENTS.md/opencode.json/.opencode/skills·
     agents·plugins가 생기지만 샌드박스 격리가 permission으로 강제되지
     않고 플러그인 로드(V1/V2)가 실세션 미검증임을 고지한다.
-- PR 자동화는 어느 단계까지 맡길 건가요? (새 차원이 아니라 autonomy/team frontier
+- 연계 플랫폼은 어디인가요? `platform.provider: github|gitlab|none` 중 고르게 한다(원격·CI 파일로 추정되면 선권고 제시). GitHub=`gh` PR·Actions, GitLab=`glab` MR·`.gitlab-ci.yml`, none=PR/MR·이슈·CI 게이트 없음. 계정 연결은 사용자 CLI 로그인이며 토큰은 저장하지 않는다.
+- PR/MR 자동화는 어느 단계까지 맡길 건가요? (새 차원이 아니라 autonomy/team frontier
   라운드에서 함께 묻는다. 선권고는 `draft`.)
   - `none`(0, 기본): 자동화 없음, 기존 동작. `scripts/create_pr.py`를 만들지 않는다.
   - `draft`(1, 선권고): push + Draft PR 생성까지만. Ready 전환·리뷰 요청·머지는
@@ -94,8 +95,7 @@ references/easy-mode.md "쉬운 질문 문안" 절). 전문가 문안을 즉석 
     `interview.risk_acceptance`에 `target: auto-merge` 구조화 항목과 `interview.approver`,
     승인 외부 증거 `interview.approval_evidence`가 모두 있어야
     validate/render를 통과한다 (`--force` 우회 불가).
-  - 질문 시점에 전제를 고지한다: GitHub 레포와 `gh` CLI가 필요하고 GitLab은
-    지원하지 않는다. 전제가 맞지 않으면 `none`을 권고한다.
+  - 질문 시점에 전제를 고지한다: GitHub(`gh`)/GitLab(`glab`) 중 `platform.provider`로 고르고 사용자 CLI 로그인을 쓰며 토큰은 저장하지 않는다. 전제가 맞지 않으면 `none`을 권고한다.
   - 단계를 정하면 후속으로 base 브랜치(기본 `main`)·브랜치 접두사(기본 `feature/`)를
     확인하고, 2·3단계면 라벨/리뷰어, 3단계면 머지 방식(squash/merge/rebase,
     기본 squash)과 위험 수용·승인자를 확정해 seed `pr` 섹션에 기록한다.
@@ -106,11 +106,9 @@ references/easy-mode.md "쉬운 질문 문안" 절). 전문가 문안을 즉석 
     진행현황 보고와 단일 파일 HTML 대시보드(`--html` →
     `docs/pm-dashboard.html`, 생성 시점 기준·실시간 아님) 포함.
   - `full`: basic + 승인 게이트(spec-seed approval 기록과 승인 외부 증거
-    `approval_evidence` 없으면 스펙 렌더 거부) + GitHub Issues 연동
-    (`scripts/sync_issues.py`, 기본 dry-run).
+    `approval_evidence` 없으면 스펙 렌더 거부) + GitHub/GitLab Issues 연동(`scripts/sync_issues.py`, 기본 dry-run).
   - 질문 시점에 한계를 고지한다: 파일 기반이라 원장을 고친 뒤 보고를 다시
-    실행해야 최신이고, full의 이슈 연동은 GitHub + `gh` CLI 전제이며
-    GitLab/Jira는 지원하지 않는다.
+    실행해야 최신이고, full의 이슈 연동은 `platform.provider`의 GitHub(`gh`)/GitLab(`glab`) 전제이며 Jira는 지원하지 않고 토큰은 저장하지 않는다.
   - 모드를 정하면 후속으로 report_path(기본 `docs/pm-report.md`)와 기한
     임박 기준 overdue_warn_days(기본 3)를 확인해 seed `pm` 섹션에 기록한다.
   - basic/full이면 대시보드 로컬 서버 자동 실행도 함께 묻는다

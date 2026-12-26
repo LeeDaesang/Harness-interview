@@ -3,19 +3,22 @@
 
 검사: ID 중복, 제목 유사 중복(동의어 정규화, 부분 겹침은 P2로 하향),
 scope_out과 겹치는 REQ(완전 포함 P1/부분 겹침 P2), 수용 기준
-없음/측정 불가 표현/숫자 토큰만 있는 기준, 기획 REQ의 목적·성공 지표·
+없음/측정 불가 표현/숫자 토큰만 있는 기준, RFP 요구사항의 목적·성공 지표·
 제외 범위 누락(P1), 목적·근거·해당 없음 이유의 채우기 문구·실질 길이
 부족(명백하면 P1, 짧으면 P2), 자명하거나 기준선보다 훨씬 나쁜 수치
 지표 임계(P1/P2), kind 누락+기획 신호 시 기획 검사 승격(P1),
 clarity 전 차원 만점인데 실질 결정 근거가 없는 자기 채점(P1),
-측정 불가 성공 지표(P1), 개발 REQ 예외/오류 조건
+측정 불가 성공 지표(P1), SRS 예외/오류 조건
 누락(P1), 열린 질문 잔존(P1), depends_on 참조·순환 오류(P1),
-개발 REQ 제외 범위 누락(P2), 제외 범위 '없음' 단독·승인자 누락·
+SRS 제외 범위 누락(P2), 제외 범위 '없음' 단독·승인자 누락·
 priority 누락(P2), 모호 표현(P2),
 must REQ의 PM 필드 누락,
 문제·사용자·범위 누락, 기획/개발 요구사항 구분과 기획-개발 연결 누락,
 비기능·보안·데이터 신호 부재, KPI 신호 부재(PM 모드),
 구조화 AC·정책/지표/예외/테스트 ID 연결, BDD 판정·범주 누락,
+SRS마다 성공 목표(success_goal)·성공 기준(success_criteria SC-,
+측정 가능 문장+verification 검증 방법, 제안은 origin: proposed 표기)
+누락(covers 연결 SRS는 P1, 구형 미연결은 P2),
 제품 방향(product_direction 형태·구조) 누락·형식 오류·decisions
 로그 누락(P2 경고 수준),
 기획 지표 기준선(baseline)·측정 계획(measure 담당·시점·관찰 방법)
@@ -113,7 +116,7 @@ REQUIREMENT_KINDS = schema.REQUIREMENT_KINDS
 DUE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # "없음" 단독 값: 이유가 붙으면("해당 없음 — ...") 인정하고, 단독이면 P2.
 NONE_ONLY = {"없음", "해당 없음", "해당없음", "none", "n/a", "na", "-"}
-# 정책·권한 신호가 있는 기획 REQ는 policy_rules 기록을 요구한다 (P2).
+# 정책·권한 신호가 있는 RFP 요구사항은 policy_rules 기록을 요구한다 (P2).
 POLICY_SIGNALS = ["권한", "정책", "금액", "상태 전이", "환불", "과금"]
 # 성능·품질 저하가 문제 되는 신호. 있는데 수치 상한이 없으면
 # 허용 가능한 회귀 범위가 정해지지 않은 것으로 보고 P2 경고한다.
@@ -197,15 +200,20 @@ def _requirement_kind(req):
 
 
 def _source_requirement_refs(req, known_ids):
-    """source_requirements와 derived_from의 정확한 REQ ID 참조를 모은다.
+    """covers/source_requirements와 derived_from의 REQ ID 참조를 모은다.
+
+    covers는 SRS 서브 태스크가 덮는 RFP N:M 연결이고,
+    구 source_requirements와 같은 뜻으로 합쳐 읽는다.
 
     반환: (참조 ID 목록, 형식 오류 여부). derived_from의 자유 텍스트는
     실제 REQ ID와 정확히 일치하는 토큰만 연결로 인정한다.
     """
     refs = []
     invalid = False
-    raw = req.get("source_requirements")
-    if raw is not None:
+    for field in ("source_requirements", "covers"):
+        raw = req.get(field)
+        if raw is None:
+            continue
         if isinstance(raw, str):
             values = [raw]
         elif isinstance(raw, list):
@@ -487,7 +495,7 @@ def _ac_bdd_findings(seed, req_by_id, kind_by_id):
 
     - AC/POL/MET/EXC ID 중복·형식 오류 P1
     - verifies(정책·지표·예외 ID)·verification(테스트 ID) 끊긴 참조 P1
-    - BDD 신호 있는 개발 REQ의 판정·근거 누락 P1 (간이 경로는 기본값)
+    - BDD 신호 있는 SRS의 판정·근거 누락 P1 (간이 경로는 기본값)
     - BDD required REQ의 범주(정상·예외·권한·경계·상태) 누락 P1,
       대안 범주 누락은 P2
     - 구형 문자열 acceptance는 호환을 유지하되 마이그레이션 안내 P2
@@ -497,9 +505,10 @@ def _ac_bdd_findings(seed, req_by_id, kind_by_id):
     simple_path = isinstance(interview, dict) and str(
         interview.get("planning_path") or "").strip().lower() in (
             "simple", "간이", "light")
-    registries = {"AC": {}, "POL": {}, "MET": {}, "EXC": {}}
+    registries = {"AC": {}, "POL": {}, "MET": {}, "EXC": {}, "SC": {}}
     kind_names = {"AC": "acceptance", "POL": "policy",
-                  "MET": "metric", "EXC": "exception"}
+                  "MET": "metric", "EXC": "exception",
+                  "SC": "success-criterion"}
 
     def register(prefix, item, req_id):
         item_id = item.get("id")
@@ -543,12 +552,14 @@ def _ac_bdd_findings(seed, req_by_id, kind_by_id):
         per_req[req_id] = (acs, groups)
         for ac in acs:
             register("AC", ac, req_id)
+        for item in schema.normalize_success_criteria(req):
+            register("SC", item, req_id)
         for prefix, items in groups.items():
             for item in items:
                 register(prefix, item, req_id)
 
     linkable = set(registries["POL"]) | set(registries["MET"]) \
-        | set(registries["EXC"])
+        | set(registries["EXC"]) | set(registries["SC"])
     for req_id in sorted(req_by_id):
         req = req_by_id[req_id]
         acs, groups = per_req[req_id]
@@ -605,7 +616,7 @@ def _ac_bdd_findings(seed, req_by_id, kind_by_id):
                     findings, "P1", "acceptance-verifies-dangling",
                     f"{req_id} {label} verifies가 존재하지 않는 "
                     f"정책·지표·예외 ID를 참조합니다: {', '.join(dangling)}",
-                    "실제 POL-/MET-/EXC- ID로 고치거나 해당 항목을 "
+                    "실제 POL-/MET-/EXC-/SC- ID로 고치거나 해당 항목을 "
                     "먼저 등록하세요", req_id)
             dangling_test = [v for v in ac.get("verification") or []
                              if v not in test_ids]
@@ -626,7 +637,7 @@ def _ac_bdd_findings(seed, req_by_id, kind_by_id):
 
         # 판정 기록이 있으면 종류와 무관하게 근거·해당 없음 이유의
         # 실질을 검사한다 (kind를 빼거나 기획으로 바꿔 채우기 문구를
-        # 숨기는 우회 방지). 판정 누락·범주 커버리지는 개발 REQ만 본다.
+        # 숨기는 우회 방지). 판정 누락·범주 커버리지는 SRS만 본다.
         decision = schema.bdd_decision(req)
         req_simple = simple_path or str(
             req.get("planning_path") or "").strip().lower() in (
@@ -721,6 +732,270 @@ def _ac_bdd_findings(seed, req_by_id, kind_by_id):
     return findings
 
 
+def _srs_success_findings(seed, req_by_id, kind_by_id):
+    """SRS마다 성공 목표·기준 검사.
+
+    covers로 RFP에 연결된 SRS와 SRS- 번호 SRS는 누락·측정 불가·
+    검증 방법 없음이 P1이다. 연결 없는 구형 REQ- seed만 P2 안내다.
+    제안(origin: proposed) 기준은 todo면 P2, 구현 중
+    (in-progress/in-review/done)이면 P1로 막는다.
+    """
+    findings = []
+    # RFP 성공 지표의 제안 표기도 확정 아님을 알린다.
+    for req_id in sorted(req_by_id):
+        if kind_by_id.get(req_id) != "planning":
+            continue
+        req = req_by_id[req_id]
+        items = schema.normalize_id_items(
+            req.get("success_metrics") or req.get("success_metric")
+            or req.get("kpi"), "MET", req_id)
+        proposed = [i["id"] for i in items if i.get("proposed")]
+        if proposed:
+            _finding(
+                findings, "P2", "planning-success-metrics-proposed",
+                f"{req_id} RFP 성공 지표가 제안 상태입니다: "
+                f"{', '.join(proposed)}",
+                "사용자 확인을 받아 origin: user로 바꾸거나, 제안인 "
+                "채로는 확정 기준으로 쓰지 마세요", req_id)
+    for req_id in sorted(req_by_id):
+        if kind_by_id.get(req_id) != "development":
+            continue
+        req = req_by_id[req_id]
+        refs, _invalid = _source_requirement_refs(req, set(req_by_id))
+        connected = bool(refs)
+        sev = "P1" if connected or req_id.startswith("SRS-") else "P2"
+        goal = schema.success_goal_of(req)
+        if not goal:
+            _finding(
+                findings, sev, "srs-success-goal-missing",
+                f"{req_id} SRS에 성공 목표(success_goal)가 없습니다",
+                "이 SRS가 무엇을 달성하면 성공인지 한 문장으로 "
+                "success_goal에 기록하세요. 없으면 인터뷰에서 묻거나 "
+                "제안해 제안임을 표기하세요", req_id)
+        elif _weak_text_severity(goal):
+            weak = _weak_text_severity(goal)
+            _finding(
+                findings, sev if weak == "P1" else "P2",
+                "srs-success-goal-weak",
+                f"{req_id} SRS 성공 목표가 채우기 문구이거나 너무 "
+                f"짧습니다: {goal!r}",
+                "누구의 어떤 문제를 줄이는지 한 문장으로 확정하세요",
+                req_id)
+        criteria = schema.normalize_success_criteria(req)
+        if not criteria:
+            _finding(
+                findings, sev, "srs-success-criteria-missing",
+                f"{req_id} SRS에 성공 기준(success_criteria)이 없습니다",
+                "측정 가능한 기준을 success_criteria에 "
+                "[{id: SC-001, text, verification: [TEST-001 또는 "
+                "측정 방법], origin: user|proposed}]로 기록하세요. "
+                "없으면 묻거나 제안하고 제안은 origin: proposed로 "
+                "표기하세요", req_id)
+            continue
+        test_ids = schema.declared_test_ids(req)
+        proposed = []
+        for item in criteria:
+            label = item.get("id") or "SC-?"
+            if item.get("proposed"):
+                proposed.append(label)
+            if item.get("origin") and item["origin"] not in (
+                    "user", "proposed", "proposal", "제안", "confirmed"):
+                _finding(
+                    findings, "P2", "srs-success-criteria-origin-invalid",
+                    f"{req_id} {label} origin이 올바르지 않습니다: "
+                    f"{item['origin']!r}",
+                    "origin은 user(사용자 확정) 또는 proposed(제안)로 "
+                    "적으세요", req_id)
+            text = item.get("text") or ""
+            verification = item.get("verification") or []
+            if not text or _is_filler_text(text):
+                _finding(
+                    findings, sev, "srs-success-criteria-unmeasurable",
+                    f"{req_id} {label} 성공 기준 문장이 비었거나 "
+                    f"채우기 문구입니다: {text!r}",
+                    "숫자·비율·기한·판정 조건으로 측정 가능한 문장으로 "
+                    "바꾸세요", req_id)
+            elif not MEASURABLE_RE.search(text) and not any(
+                    v.startswith("TEST-") for v in verification):
+                # 자유 텍스트 verification("대충 확인")으로는 측정
+                # 불가 문장을 우회할 수 없다. 숫자·판정 조건이 없는
+                # 이진 기준은 TEST- 연결로만 인정한다.
+                _finding(
+                    findings, sev, "srs-success-criteria-unmeasurable",
+                    f"{req_id} {label} 성공 기준에 측정 기준이 "
+                    f"없습니다: {text}",
+                    "숫자·비율·기한·판정 조건을 문장에 넣으세요. "
+                    "이진 기준이면 verification에 TEST- ID를 연결하세요",
+                    req_id)
+            if not verification:
+                _finding(
+                    findings, sev,
+                    "srs-success-criteria-verification-missing",
+                    f"{req_id} {label} 성공 기준에 검증 방법"
+                    "(verification)이 없습니다",
+                    "verification에 TEST- ID 또는 측정 방법(예: 로그 "
+                    "집계)을 적으세요", req_id)
+            dangling = [v for v in verification
+                        if v.startswith("TEST-") and v not in test_ids]
+            if dangling:
+                _finding(
+                    findings, "P1",
+                    "srs-success-criteria-verification-dangling",
+                    f"{req_id} {label} verification이 선언되지 않은 "
+                    f"테스트를 참조합니다: {', '.join(dangling)}",
+                    "tests에 선언된 TEST- ID로 고치거나 테스트를 먼저 "
+                    "선언하세요", req_id)
+        if proposed:
+            implementing = str(req.get("status") or "").strip().lower() \
+                in ("in-progress", "in-review", "done")
+            _finding(
+                findings, "P1" if implementing else "P2",
+                "srs-success-criteria-proposed",
+                f"{req_id} SRS 성공 기준이 제안 상태입니다: "
+                f"{', '.join(proposed)}"
+                + (" (구현 중이라 확정 전에는 진행할 수 없습니다)"
+                   if implementing else ""),
+                "사용자 확인을 받아 origin: user로 바꾸세요. 제안인 "
+                "채로는 확정 기준으로 쓰지 않고, 구현 시작 전에 "
+                "확정해야 합니다", req_id)
+    return findings
+
+
+def _interface_findings(seed, req_by_id, kind_by_id):
+    """인터페이스 계약(interfaces) 검사. 계약이 없으면 침묵한다.
+
+    계약 형식·ID 중복·SRS 참조 끊김·AC interfaces 끊김은 P1,
+    계약을 검증하는 BDD 시나리오가 없으면 P2다. BDD 시나리오는
+    계약을 검증할 뿐 계약 정의 자체가 아니다.
+    """
+    findings = []
+    interfaces = schema.normalize_interfaces(seed)
+    # modules 형식 검사 (계약 유무와 무관, 필드가 있을 때만)
+    for req_id in sorted(req_by_id):
+        req = req_by_id[req_id]
+        for field in ("modules", "module"):
+            raw = req.get(field)
+            if raw is None:
+                continue
+            values = [raw] if isinstance(raw, str) else raw
+            if not isinstance(values, list) or not values or any(
+                    not isinstance(v, str) or not v.strip()
+                    for v in values):
+                _finding(
+                    findings, "P1", "modules-format",
+                    f"{req_id} {field} 형식이 올바르지 않습니다: {raw!r}",
+                    "modules는 담당 모듈 이름 문자열 목록으로 적으세요 "
+                    "(예: modules: [order])", req_id)
+    if not interfaces:
+        # AC가 없는 계약을 가리키면 계약 목록이 없어도 끊긴 참조다.
+        for req_id in sorted(req_by_id):
+            for ac in schema.normalize_acceptance(
+                    req_by_id[req_id].get("acceptance"), req_id):
+                if ac.get("interfaces"):
+                    _finding(
+                        findings, "P1", "acceptance-interface-dangling",
+                        f"{req_id} {ac.get('id') or 'AC-?'} interfaces가 "
+                        f"존재하지 않는 계약을 참조합니다: "
+                        f"{', '.join(ac['interfaces'])}",
+                        "최상위 interfaces에 계약을 먼저 등록하거나 "
+                        "실제 IF- ID로 고치세요", req_id)
+        return findings
+    seen = {}
+    known = set()
+    for item in interfaces:
+        if_id = item.get("id")
+        if not schema.valid_id("IF", if_id):
+            _finding(
+                findings, "P1", "interface-format",
+                f"인터페이스 계약 ID가 없거나 형식이 올바르지 않습니다: "
+                f"{if_id!r}",
+                "IF-001처럼 IF- 접두 ID를 부여하세요")
+            continue
+        if if_id in seen:
+            _finding(
+                findings, "P1", "interface-id-duplicate",
+                f"인터페이스 계약 ID 중복: {if_id}",
+                "한쪽에 새 IF- ID를 부여하고 AC interfaces 연결을 "
+                "함께 고치세요")
+        seen[if_id] = item
+        known.add(if_id)
+        problems = []
+        if not item["title"]:
+            problems.append("title")
+        if not item["provider_module"]:
+            problems.append("provider_module(제공 모듈)")
+        if not item["consumer_modules"]:
+            problems.append("consumer_modules(사용 모듈)")
+        if item["provider_module"] and item["provider_module"] in \
+                item["consumer_modules"]:
+            problems.append("제공 모듈과 사용 모듈이 같음")
+        if not item["operations"]:
+            problems.append("operations(연산·이벤트)")
+        for op in item["operations"]:
+            if not op["name"]:
+                problems.append("연산·이벤트 name")
+            if op["kind"] not in schema.INTERFACE_KINDS:
+                problems.append(f"{op['name'] or '?'} kind"
+                                "(operation|event)")
+            for field, label in (("request", "요청"),
+                                 ("response", "응답")):
+                if not op[field]:
+                    problems.append(f"{op['name'] or '?'} {label}"
+                                    f"({field})")
+            if not op["errors"]:
+                problems.append(f"{op['name'] or '?'} 오류(errors)")
+        if schema.code_path_problems(item.get("code_paths_raw")):
+            problems.append("code_paths 형식")
+        if problems:
+            _finding(
+                findings, "P1", "interface-format",
+                f"{if_id} 인터페이스 계약이 불완전합니다: "
+                f"{', '.join(problems)}",
+                "제공 모듈→계약→사용 모듈과 연산·이벤트별 "
+                "요청·응답·오류를 모두 적으세요. BDD 시나리오는 "
+                "이 계약을 검증할 뿐 계약 정의를 대신하지 않습니다")
+        for field in ("provider_srs", "consumer_srs"):
+            dangling = [r for r in item[field]
+                        if r not in req_by_id
+                        or kind_by_id.get(r) != "development"]
+            if dangling:
+                _finding(
+                    findings, "P1", "interface-srs-dangling",
+                    f"{if_id} {field}가 존재하지 않는 SRS 서브 태스크를 "
+                    f"참조합니다: {', '.join(dangling)}",
+                    "실제 SRS ID로 고치세요")
+    linked = set()
+    for req_id in sorted(req_by_id):
+        for ac in schema.normalize_acceptance(
+                req_by_id[req_id].get("acceptance"), req_id):
+            refs = ac.get("interfaces") or []
+            dangling = [r for r in refs if r not in known]
+            if dangling:
+                _finding(
+                    findings, "P1", "acceptance-interface-dangling",
+                    f"{req_id} {ac.get('id') or 'AC-?'} interfaces가 "
+                    f"존재하지 않는 계약을 참조합니다: "
+                    f"{', '.join(dangling)}",
+                    "최상위 interfaces에 계약을 먼저 등록하거나 "
+                    "실제 IF- ID로 고치세요", req_id)
+            if refs and ac.get("format") != "scenario":
+                _finding(
+                    findings, "P1", "acceptance-interface-format",
+                    f"{req_id} {ac.get('id') or 'AC-?'} 계약 검증은 "
+                    "BDD 시나리오(format: scenario)여야 합니다",
+                    "Given-When-Then 시나리오로 계약 흐름을 검증하세요",
+                    req_id)
+            if ac.get("format") == "scenario":
+                linked.update(r for r in refs if r in known)
+    for if_id in sorted(known - linked):
+        _finding(
+            findings, "P2", "interface-bdd-missing",
+            f"{if_id} 인터페이스 계약을 검증하는 BDD 시나리오가 없습니다",
+            "SRS 수용 기준에 format: scenario 시나리오를 추가하고 "
+            f"interfaces: [{if_id}]로 연결하세요")
+    return findings
+
+
 HIGH_RISK_LEVELS = {"high", "regulated", "sensitive-data"}
 
 
@@ -812,6 +1087,49 @@ def _path_existence_findings(req_by_id, project_dir):
     return findings
 
 
+UX_TOPIC_KEYWORDS = {
+    "화면 흐름": ("화면 흐름", "사용자 흐름", "흐름", "여정", "이동",
+                 "navigation", "flow", "journey"),
+    "기기 대응": ("기기", "반응형", "모바일", "데스크톱", "화면 크기",
+                 "viewport", "responsive", "device"),
+    "접근성": ("접근성", "키보드", "스크린리더", "명도 대비",
+              "accessibility", "a11y"),
+}
+UX_STATE_KEYWORDS = {
+    "빈 화면": ("빈 화면", "빈 상태", "empty"),
+    "오류": ("오류", "에러", "error"),
+    "로딩": ("로딩", "loading"),
+    "권한 없음": ("권한 없음", "권한없음", "permission"),
+}
+
+
+def _ux_coverage_missing(item, req_by_id, depth):
+    """UX 답변 내용이 실제로 있는지 검사해 빠진 주제 목록 반환.
+
+    design 기록 ux_answers({flow, states, device, accessibility})와
+    연결 요구사항 본문을 합쳐 본다. 상태 화면은 빈 화면·오류·로딩·
+    권한 없음 중 최소 2종이 언급돼야 한다. 상세 UX는 접근성까지.
+    """
+    answers = item.get("ux_answers") or {}
+    corpus = " ".join(answers.values())
+    for req_id in item.get("requirements") or []:
+        req = req_by_id.get(req_id)
+        if isinstance(req, dict):
+            corpus += " " + _corpus(req)
+    corpus = corpus.lower()
+    missing = []
+    for topic in ("화면 흐름", "기기 대응"):
+        if not any(kw in corpus for kw in UX_TOPIC_KEYWORDS[topic]):
+            missing.append(topic)
+    states = [name for name, kws in UX_STATE_KEYWORDS.items()
+              if any(kw in corpus for kw in kws)]
+    if len(states) < 2:
+        missing.append("상태 화면(빈 화면·오류·로딩·권한 없음 중 2종 이상)")
+    if depth == "detailed" and not any(
+            kw in corpus for kw in UX_TOPIC_KEYWORDS["접근성"]):
+        missing.append("접근성")
+    return missing
+
 def _perspective_decision_findings(seed, req_by_id, force_audit=False):
     """다관점 기록 검사 (v0.10.0 안에서 반영).
 
@@ -859,6 +1177,9 @@ def _perspective_decision_findings(seed, req_by_id, force_audit=False):
         recorded.add(item["perspective"])
         if item["perspective"] == "design":
             chosen = schema.normalize_ux_depth(seed)
+            form = schema.normalize_product_direction(
+                seed.get("product_direction")
+                if isinstance(seed, dict) else None)["form"]
             if item.get("depth_raw") is not None and \
                     item.get("depth") not in ("simple", "detailed",
                                               "not_applicable"):
@@ -884,6 +1205,22 @@ def _perspective_decision_findings(seed, req_by_id, force_audit=False):
                     f"선택한 UX 깊이({chosen})와 design 기록 "
                     f"depth({item.get('depth')})가 다릅니다",
                     "실제로 진행한 깊이로 기록을 맞추세요")
+            elif item["status"] == "not_applicable" and \
+                    form in schema.SCREEN_FORMS:
+                # 화면 있는 형태는 ux_depth 미기록(unset)·
+                # not_applicable이어도 design not_applicable로
+                # 건너뛸 수 없다 — 간단/상세 선택 시 위 분기가 이미
+                # 같은 코드로 보고하므로 여기서는 중복 보고하지 않는다.
+                # 화면 없는 형태(api 등)의 not_applicable+사유는 허용.
+                _finding(
+                    findings, "P1", "ux-depth-mismatch",
+                    f"화면 있는 형태({form})인데 design 기록이 "
+                    f"not_applicable입니다 (ux_depth={chosen})",
+                    "간단 UX(simple, 선권고) 또는 상세 UX(detailed) 중 "
+                    "골라 interview.ux_depth에 기록하고, UX 인터뷰를 "
+                    "진행해 design을 reviewed+depth로 남기세요. 실제로 "
+                    "화면 없는 형태면 product_direction.form을 그 "
+                    "형태로 고치고 not_applicable 사유를 남기세요")
             skill_choice = schema.normalize_ux_design_skill(seed)
             record_skill = item.get("skill")
             if item.get("skill_raw") is not None and not (
@@ -932,6 +1269,37 @@ def _perspective_decision_findings(seed, req_by_id, force_audit=False):
                     "간단 UX(simple)인지 상세 UX(detailed)인지 "
                     "depth로 남기세요. 간단이어도 화면 흐름·빈 화면/"
                     "오류/로딩·기기 대응 최소 질문은 거쳤어야 합니다")
+            answers_raw = item.get("ux_answers_raw")
+            if answers_raw is not None and (
+                    not isinstance(answers_raw, dict) or any(
+                        k not in ("flow", "states", "device",
+                                  "accessibility")
+                        or not isinstance(v, str)
+                        for k, v in answers_raw.items())):
+                _finding(
+                    findings, "P1", "ux-answers-format",
+                    "design 기록 ux_answers 형식이 올바르지 않습니다: "
+                    f"{answers_raw!r}",
+                    "ux_answers는 {flow, states, device, "
+                    "accessibility} 문자열 항목만 적으세요")
+            effective_depth = chosen if chosen in ("simple", "detailed") \
+                else item.get("depth")
+            if item["status"] == "reviewed" and \
+                    effective_depth in ("simple", "detailed"):
+                missing = _ux_coverage_missing(
+                    item, req_by_id, effective_depth)
+                if missing:
+                    _finding(
+                        findings, "P1", "ux-coverage-missing",
+                        "UX 인터뷰를 했다는 기록은 있지만 답변 내용이 "
+                        f"스펙에 없습니다: {', '.join(missing)}",
+                        "답변을 design 기록 ux_answers({flow, states, "
+                        "device"
+                        + (", accessibility" if effective_depth ==
+                           "detailed" else "")
+                        + "})에 적거나, 해당 주제를 담은 파생 요구사항을 "
+                        "만들어 design requirements에 연결하세요. "
+                        "기록만으로는 게이트를 통과할 수 없습니다")
         if item["status"] == "not_applicable" and (
                 not item["reason"]
                 or item["reason"].lower() in schema._NONE_ONLY_REASONS):
@@ -1058,7 +1426,7 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
     if not isinstance(reqs, list):
         _finding(findings, "P0", "requirements-format",
                  "requirements가 리스트가 아닙니다",
-                 "requirements를 REQ 목록으로 고치세요")
+                 "requirements를 RFP/SRS 목록으로 고치세요")
         reqs = []
 
     seen_ids = {}
@@ -1068,7 +1436,7 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                 or not req.get("title"):
             _finding(findings, "P0", "req-format",
                      f"requirements[{idx}]에 id/title이 없습니다",
-                     "REQ마다 id와 title을 채우세요")
+                     "항목마다 id와 title을 채우세요")
             continue
         rid = str(req["id"])
         title = str(req["title"])
@@ -1081,6 +1449,26 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
         else:
             seen_ids[rid] = idx
         titles.append((rid, title))
+
+        # 번호 체계: RFP 요구사항은 RFP-, SRS 서브 태스크는 SRS-.
+        # 구형 REQ-는 읽되 마이그레이션 안내(P2), 접두사와 종류가
+        # 어긋나면 P1이다.
+        kind = schema.requirement_kind_of(req)
+        prefix = schema.id_prefix_of(rid)
+        expected = schema.ID_KIND_PREFIXES.get(kind)
+        if prefix == "REQ" and expected:
+            target = schema.migrated_id(rid, kind)
+            _finding(findings, "P2", "legacy-req-id",
+                     f"{rid}는 구형 REQ 번호입니다",
+                     f"{target}로 바꾸고 covers·depends_on·계약·"
+                     "traceability/tasks 참조를 함께 고치세요. "
+                     "바꾸기 전에도 그대로 읽힙니다", rid)
+        elif expected and prefix in ("RFP", "SRS") \
+                and prefix != expected:
+            _finding(findings, "P1", "id-prefix-kind-mismatch",
+                     f"{rid} 번호 접두사와 종류({kind})가 어긋납니다",
+                     f"{expected}- 번호로 바꾸거나 requirement_kind를 "
+                     "고치세요", rid)
 
         acs = schema.normalize_acceptance(req.get("acceptance"), rid)
         if not acs or not _acceptance_body(req).strip():
@@ -1144,12 +1532,15 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                          "derived_from은 비어 있지 않은 문자열 또는 "
                          "문자열 목록으로 출처를 적으세요", rid)
 
-        if pm_mode in ("basic", "full") and priority == "must":
+        # 담당·기한·마일스톤은 SRS 서브 태스크 단위다.
+        # RFP에는 강제하지 않는다.
+        if pm_mode in ("basic", "full") and priority == "must" \
+                and schema.requirement_kind_of(req) != "planning":
             missing = [f for f in ("owner", "due", "milestone")
                        if not req.get(f)]
             if missing:
                 _finding(findings, "P1", "pm-field-missing",
-                         f"{rid} must REQ에 PM 필드 누락: "
+                         f"{rid} must SRS에 PM 필드 누락: "
                          f"{', '.join(missing)} "
                          "(owner/due/milestone 중 빠진 항목)",
                          "담당·기한·마일스톤을 확정해 기록하세요", rid)
@@ -1212,14 +1603,15 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                 findings, "P1", "source-requirements-invalid",
                 f"{req_id} source_requirements 연결이 올바르지 않습니다: "
                 f"{detail}",
-                "source_requirements에는 근거가 되는 기획 REQ ID만 "
+                "covers(또는 source_requirements)에는 근거가 되는 "
+                "RFP ID만 "
                 "문자열 목록으로 적으세요", req_id)
         if planning_ids and not valid_refs:
             _finding(
                 findings, "P2", "development-without-planning-basis",
-                f"{req_id} 개발 REQ에 연결된 기획 REQ 근거가 없습니다",
+                f"{req_id} SRS에 연결된 RFP 요구사항 근거가 없습니다",
                 "기획 인터뷰 결과에서 도출했다면 source_requirements에 "
-                "기획 REQ ID를 기록하고, 기술 제약만으로 필요한 항목이면 "
+                "RFP 요구사항 ID를 기록하고, 기술 제약만으로 필요한 항목이면 "
                 "그 근거를 Grill Me에서 확인하세요", req_id)
     for req_id in sorted(development_ids):
         req = req_by_id[req_id]
@@ -1227,7 +1619,7 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                                  "out_of_scope")):
             _finding(
                 findings, "P2", "development-scope-out-missing",
-                f"{req_id} 개발 REQ에 제외 범위(scope_out)가 없습니다",
+                f"{req_id} SRS에 제외 범위(scope_out)가 없습니다",
                 "기획 제외 범위와 예외/오류 조건을 확인해 이 REQ에서 "
                 "하지 않는 것을 scope_out에 기록하세요", req_id)
         # 필수 2: 예외/오류 조건은 필드로 남긴다. 없으면 게이트 P1,
@@ -1236,7 +1628,7 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                                  "error_conditions")):
             _finding(
                 findings, "P1", "development-exceptions-missing",
-                f"{req_id} 개발 REQ에 예외/오류 조건(exceptions)이 없습니다",
+                f"{req_id} SRS에 예외/오류 조건(exceptions)이 없습니다",
                 "실패·중복·권한 없음·동시 수정 등 예외 조건을 exceptions "
                 "목록으로 기록하세요. 정말 없으면 '해당 없음 + 이유'로 "
                 "적으세요", req_id)
@@ -1282,16 +1674,16 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
         if invalid_format or refs:
             _finding(
                 findings, "P1", "source-requirements-invalid",
-                f"{req_id} 기획 REQ에는 source_requirements를 적지 않습니다",
-                "연결은 개발 REQ의 source_requirements에 기획 REQ ID를 "
+                f"{req_id} RFP 요구사항에는 source_requirements를 적지 않습니다",
+                "연결은 SRS의 source_requirements에 RFP 요구사항 ID를 "
                 "적어 기록하세요", req_id)
         # 기획 명확성 게이트(v0.9.8): 목적·성공 지표·제외 범위가
-        # 필수 필드다. 없으면 기획 REQ로 확정하지 않는다.
+        # 필수 필드다. 없으면 RFP 요구사항으로 확정하지 않는다.
         purpose_text = _field_text(req, ("purpose", "why", "rationale"))
         if not purpose_text:
             _finding(
                 findings, "P1", "planning-purpose-missing",
-                f"{req_id} 기획 REQ에 목적(purpose, 왜 만드는지)이 없습니다",
+                f"{req_id} RFP 요구사항에 목적(purpose, 왜 만드는지)이 없습니다",
                 "목적을 한 문장으로 확정해 purpose에 기록하세요. "
                 "답이 없으면 가정으로 넘기지 말고 대표 질문으로 되물으세요",
                 req_id)
@@ -1299,7 +1691,7 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
             _finding(
                 findings, _weak_text_severity(purpose_text),
                 "planning-purpose-weak",
-                f"{req_id} 기획 REQ 목적이 채우기 문구이거나 너무 "
+                f"{req_id} RFP 요구사항 목적이 채우기 문구이거나 너무 "
                 f"짧습니다: {purpose_text!r}",
                 "누구의 어떤 비용·문제를 줄이는지 한 문장으로 "
                 "확정하세요. 한 글자·반복·순서 나열·'추후 작성'은 "
@@ -1308,7 +1700,7 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                                  "kpi")):
             _finding(
                 findings, "P1", "planning-success-metrics-missing",
-                f"{req_id} 기획 REQ에 성공 지표(success_metrics)가 없습니다",
+                f"{req_id} RFP 요구사항에 성공 지표(success_metrics)가 없습니다",
                 "숫자 또는 판정 기준으로 측정 가능한 성공 지표를 "
                 "success_metrics에 기록하세요", req_id)
         metrics_text = _field_text(
@@ -1316,7 +1708,7 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
         if metrics_text and not MEASURABLE_RE.search(metrics_text):
             _finding(
                 findings, "P1", "planning-success-metrics-unmeasurable",
-                f"{req_id} 기획 REQ 성공 지표에 측정 기준이 없습니다: "
+                f"{req_id} RFP 요구사항 성공 지표에 측정 기준이 없습니다: "
                 f"{metrics_text}",
                 "숫자·비율·기한·판정 조건처럼 측정 가능한 지표로 "
                 "바꾸세요 (예: '문의율 월 10% 이하'). '만족도 향상' "
@@ -1332,7 +1724,7 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
             if trivial:
                 _finding(
                     findings, trivial, "planning-success-metrics-trivial",
-                    f"{req_id} 기획 REQ 성공 지표 임계가 자명하거나 "
+                    f"{req_id} RFP 요구사항 성공 지표 임계가 자명하거나 "
                     f"기준선보다 훨씬 나쁩니다: {item.get('text')!r}"
                     + (f" (baseline: {item.get('baseline')!r})"
                        if item.get("baseline") else ""),
@@ -1345,7 +1737,7 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
             if any(not i.get("baseline") for i in metric_items):
                 _finding(
                     findings, "P2", "planning-metric-baseline-missing",
-                    f"{req_id} 기획 REQ 성공 지표에 기준선(baseline, "
+                    f"{req_id} RFP 요구사항 성공 지표에 기준선(baseline, "
                     "현재 값)이 없습니다",
                     "지표 항목에 baseline으로 현재 값을 기록하세요 "
                     "(예: {id: MET-101, text: '문의율 월 10% 이하', "
@@ -1356,7 +1748,7 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                    for i in metric_items):
                 _finding(
                     findings, "P2", "planning-metric-measure-missing",
-                    f"{req_id} 기획 REQ 성공 지표에 측정 계획"
+                    f"{req_id} RFP 요구사항 성공 지표에 측정 계획"
                     "(measure 담당·시점·관찰 방법)이 없습니다",
                     "지표 항목에 measure: {owner, when, source}로 "
                     "누가 언제 어떤 데이터로 재는지 기록하세요",
@@ -1364,7 +1756,7 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
         if not _field_text(req, ("approver",)):
             _finding(
                 findings, "P2", "planning-approver-missing",
-                f"{req_id} 기획 REQ에 승인자(approver)가 없습니다",
+                f"{req_id} RFP 요구사항에 승인자(approver)가 없습니다",
                 "최종 승인자를 approver에 기록하세요. PM full 모드의 "
                 "승인 기록·외부 증거 강제는 그대로 유지됩니다", req_id)
         policy_corpus = " ".join(
@@ -1374,7 +1766,7 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                 not _field_text(req, ("policy_rules", "policy")):
             _finding(
                 findings, "P2", "planning-policy-rules-missing",
-                f"{req_id} 기획 REQ에 정책·권한 신호가 있는데 "
+                f"{req_id} RFP 요구사항에 정책·권한 신호가 있는데 "
                 "policy_rules가 없습니다",
                 "권한·상태 전이·금액/기간 규칙을 policy_rules에 "
                 "기록하세요", req_id)
@@ -1382,15 +1774,15 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                                  "out_of_scope")):
             _finding(
                 findings, "P1", "planning-scope-out-missing",
-                f"{req_id} 기획 REQ에 제외 범위(scope_out)가 없습니다",
+                f"{req_id} RFP 요구사항에 제외 범위(scope_out)가 없습니다",
                 "이번에 명시적으로 하지 않는 것을 scope_out에 "
                 "기록하세요", req_id)
         if req_id not in linked_planning_ids:
             _finding(
                 findings, "P1", "planning-without-development",
-                f"{req_id} 기획 REQ에 대응하는 개발 REQ가 없습니다",
-                "기획 항목마다 개발 REQ 후보를 제안해 승인받아 등록하고, "
-                "개발 REQ의 source_requirements에 이 ID를 연결하세요",
+                f"{req_id} RFP 요구사항에 대응하는 SRS가 없습니다",
+                "기획 항목마다 SRS 후보를 제안해 승인받아 등록하고, "
+                "SRS의 source_requirements에 이 ID를 연결하세요",
                 req_id)
 
     # 최상위 성공 지표도 같은 자명 임계 검사를 받는다.
@@ -1450,6 +1842,8 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                 "세지 않습니다")
 
     findings += _ac_bdd_findings(seed, req_by_id, kind_by_id)
+    findings += _srs_success_findings(seed, req_by_id, kind_by_id)
+    findings += _interface_findings(seed, req_by_id, kind_by_id)
     findings += _perspective_decision_findings(
         seed, req_by_id,
         force_audit=_project_risk(seed, harness_seed)
@@ -1908,7 +2302,7 @@ def main(argv=None):
                           "heuristic_limit": HEURISTIC_LIMIT},
                          ensure_ascii=False, indent=2))
     else:
-        print(f"# 요구사항 적합성 점검 (REQ {summary['req_count']}건, "
+        print(f"# 요구사항 적합성 점검 (RFP/SRS {summary['req_count']}건, "
               f"pm.mode={pm_mode})")
         print(f"\n{HEURISTIC_LIMIT}\n")
         if not findings:

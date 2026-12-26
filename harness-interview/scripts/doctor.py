@@ -88,7 +88,7 @@ except Exception:  # 렌더러 없이 doctor만 복사된 경우
 try:
     from _gate import (HARNESS_DIM_MIN, HARNESS_WEIGHTS, agent_model_for,
                        apply_mcp_registry, evaluate, mcp_registry_of,
-                       normalize_model_policy, normalize_pm,
+                       normalize_model_policy, normalize_platform, normalize_pm,
                        normalize_status, normalize_targets, parse_due_date,
                        approval_evidence_offline, risk_accepted,
                        validate_approval, validate_approval_evidence,
@@ -101,6 +101,14 @@ except Exception:  # _gate 없이 doctor만 복사된 경우 최소 폴백
             if out:
                 return list(dict.fromkeys(out))
         return ["claude-code"]
+    def normalize_platform(seed):
+        platform = seed.get("platform") if isinstance(seed, dict) else None
+        provider = platform.get("provider") if isinstance(platform, dict) \
+            else platform
+        provider = str(provider or "github").lower()
+        return {"provider": provider if provider in
+                ("github", "gitlab", "none") else "github"}
+
     def normalize_pm(seed_or_pm):
         pm = seed_or_pm.get("pm") if isinstance(seed_or_pm, dict) else None
         pm = pm if isinstance(pm, dict) else {}
@@ -903,6 +911,8 @@ def main(project_dir=".", today=None):
                              ("ux_design_skill_name", ""),
                              ("frontend_design_skill", "unset"),
                              ("frontend_design_skill_name", ""),
+                             ("code_map_tool", "unset"),
+                             ("code_map_tool_name", ""),
                              ("product_kind", "unset"),
                              ("product_kind_detail", "")):
             if _k not in policy and expected.get(_k) == _default:
@@ -1033,6 +1043,15 @@ def main(project_dir=".", today=None):
             check(not missing_deny,
                   "policy deny_paths가 settings deny에 반영됨",
                   "settings deny에 없는 policy deny_paths: " + ", ".join(missing_deny))
+            # .env.local·하위 .env까지 패턴 deny가 있어야 훅 미로드
+            # 시에도 최종 방어선이 비지 않는다.
+            env_patterns = ("Read(**/.env)", "Read(**/.env.*)",
+                            "Edit(**/.env.*)", "Write(**/.env.*)")
+            missing_env = [p for p in env_patterns if p not in deny]
+            check(not missing_env,
+                  "settings deny에 .env 패턴(**/.env·**/.env.*) 반영됨",
+                  "settings deny에 없는 .env 패턴: "
+                  + ", ".join(missing_env) + " — 재렌더하세요")
         else:
             oks.append("deny_paths 비어 있음 (risk_acceptance 전제 — Edit deny 검사 생략)")
         check("CLAUDE_PROJECT_DIR" in json.dumps(settings),
@@ -1420,16 +1439,31 @@ def main(project_dir=".", today=None):
 
     # --- CI 게이트 / managed / reviewer ↔ policy ---
     if policy is not None:
-        ci_path = os.path.join(project_dir, ".github", "workflows", "harness-verify.yml")
+        provider = normalize_platform(
+            {"platform": policy.get("platform") or
+             (seed or {}).get("platform")})["provider"]
+        expected_ci = ".gitlab-ci.yml" if provider == "gitlab" else \
+            ".github/workflows/harness-verify.yml"
+        ci_path = os.path.join(project_dir, expected_ci)
         if ver_policy.get("ci_gate"):
             check(os.path.exists(ci_path),
-                  "ci_gate=true — .github/workflows/harness-verify.yml 있음",
-                  "ci_gate=true인데 CI 워크플로가 없습니다 — 재렌더하세요")
-        elif os.path.exists(ci_path) and "harness-interview" in Path(ci_path).read_text(encoding="utf-8", errors="ignore"):
-            problems.append("ci_gate=false인데 생성된 CI 워크플로가 남아 있습니다 — "
-                            "삭제하거나 seed를 되돌리세요")
+                  f"ci_gate=true — {expected_ci} 있음 (platform={provider})",
+                  f"ci_gate=true인데 {expected_ci}가 없습니다 — 재렌더하세요")
         else:
-            oks.append("ci_gate=false — CI 워크플로 없음 (정상)")
+            oks.append("ci_gate=false — CI 없음 (정상)")
+        for stale_ci in (".github/workflows/harness-verify.yml",
+                         ".gitlab-ci.yml"):
+            stale_path = os.path.join(project_dir, stale_ci)
+            if os.path.exists(stale_path) and (
+                    not ver_policy.get("ci_gate")
+                    or stale_ci != expected_ci) and \
+                    "harness-interview 생성" in Path(stale_path).read_text(
+                        encoding="utf-8", errors="ignore"):
+                problems.append(
+                    f"platform={provider} ci_gate="
+                    f"{bool(ver_policy.get('ci_gate'))}인데 생성된 "
+                    f"{stale_ci}가 남아 있습니다 — 삭제하거나 seed를 "
+                    "되돌리세요")
 
         if claude_target:  # managed settings는 Claude Code 전용
             managed = _as_dict(policy.get("team")).get("managed_settings")
@@ -1560,6 +1594,14 @@ def main(project_dir=".", today=None):
                       f"PR 자동화 단계 일치 (policy={automation}, create_pr.py={stage})",
                       f"PR 자동화 단계 불일치: policy={automation}, "
                       f"create_pr.py={stage!r} — 재렌더하세요")
+                pmatch = re.search(
+                    r'PLATFORM_PROVIDER = "([^"]+)"', pr_body)
+                script_provider = pmatch.group(1) if pmatch else "github"
+                check(script_provider == provider,
+                      f"PR/MR 플랫폼 일치 (policy={provider}, "
+                      f"create_pr.py={script_provider})",
+                      f"PR/MR 플랫폼 불일치: policy={provider}, "
+                      f"create_pr.py={script_provider!r} — 재렌더하세요")
                 check(os.access(pr_script, os.X_OK),
                       "scripts/create_pr.py 실행 권한 OK",
                       "scripts/create_pr.py 실행 권한 없음 (chmod +x 필요)")
@@ -1579,7 +1621,9 @@ def main(project_dir=".", today=None):
                          + ", ".join(mcp_policy["conflicts"]) + " (기존 설정 유지 중)")
         if mcp_policy.get("unpinned"):
             warns.append("버전 핀 없는 MCP 서버: " + ", ".join(mcp_policy["unpinned"])
-                         + " — 실행 시점 최신 코드가 내려받아집니다. @버전 핀 권장")
+                         + " — 실행 시점 최신 코드가 내려받아지거나 원격 배포가 "
+                           "바뀔 수 있습니다. 정확한 버전·이미지 다이제스트 핀 "
+                           "권장 (원격 URL은 신뢰 경계 확인)")
         npx_names = [name for name, cfg in expected_mcp_entries(seed).items()
                      if isinstance(cfg, dict) and cfg.get("command") == "npx"]
         if npx_names and not mcp_registry_of(seed or {}):
@@ -1620,6 +1664,14 @@ def main(project_dir=".", today=None):
             body = Path(script_path).read_text(encoding="utf-8", errors="ignore")
         generated = (f"harness-interview가 프로젝트 {rel}로 생성" in body
                      or f"harness-interview가 {rel}로 생성" in body)
+        if rel == "scripts/sync_issues.py" and generated and needed:
+            provider = normalize_platform(
+                {"platform": (policy or {}).get("platform") or
+                 (seed or {}).get("platform")})["provider"]
+            check(f'"provider": "{provider}"' in body,
+                  f"이슈 동기화 플랫폼 일치 (policy={provider})",
+                  f"이슈 동기화 플랫폼 불일치: policy={provider}인데 "
+                  "sync_issues.py 내장 설정이 다릅니다 — 재렌더하세요")
         if rel == "scripts/dashboard_on_start.py":
             # v0.9.7 자동 열기 제거 잔존 감지 (자동 삭제 금지)
             if generated:

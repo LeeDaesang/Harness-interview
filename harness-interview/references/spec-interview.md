@@ -58,7 +58,8 @@ problem/scope 최소 점수는 open_questions로도 우회할 수 없다.
 - 구조가 MSA로 정해지면 하네스 인터뷰 Round 0 토폴로지 확정(서비스
   인벤토리·소유권·계약 경계)으로 이어진다.
 - 형태가 화면 있는 형태(web/mobile-app/desktop)이거나 화면
-  신호가 있으면 구성 단계에서 간단 UX(선권고, 화면 흐름·빈
+  신호(로그인 페이지·대시보드 화면·화면 전환 같은 화면·페이지 복합
+  키워드 포함)가 있으면 구성 단계에서 간단 UX(선권고, 화면 흐름·빈
   화면/오류/로딩·기기 대응 대표 질문 2~3개)와 상세 UX(여정·
   상태별 화면·기기/접근성/디자인 시스템 재사용·형태별 질문까지)
   중 골라 `interview.ux_depth`에 기록하고, 기획 인터뷰 뒤에 그
@@ -66,7 +67,8 @@ problem/scope 최소 점수는 open_questions로도 우회할 수 없다.
   (`references/perspective-expansion.md` UX 인터뷰 절). 화면 없는
   api/batch/cli/library는 `ux_depth: not_applicable`로 기록하고
   사유를 perspective_reviews design not_applicable 기록으로
-  남긴다. UX 파생 후보는 먼저
+  남긴다. 화면 있는 형태에서는 `ux_depth` 미기록·`not_applicable`이어도
+  design `not_applicable` 기록이면 req_check P1이다. UX 파생 후보는 먼저
   제안해 승인받은 것만 REQ로 등록한다.
   깊이 선택 때 UX 설계 스킬 참고(`interview.ux_design_skill`,
   auto 선권고 — 설치돼 있으면 스타일·팔레트·폰트·UX 규칙 근거로
@@ -92,15 +94,15 @@ problem/scope 최소 점수는 open_questions로도 우회할 수 없다.
   번호 매긴 frontier 라운드로 묶고, 답변 후 재채점해 다음 라운드를 다시 계산한다.
   전제가 다른 답변에 걸린 질문은 같은 라운드에 넣지 않는다.
 - "알아서 해줘" → 제안 기본값을 가정(assumption)으로 기록, clarity 상한 0.7.
-- 기능은 REQ ID(REQ-001...)를 붙여 결정화한다. 각 REQ에 우선순위와 수용 기준.
+- 기능은 RFP ID(RFP-001...)와 SRS ID(SRS-001...)를 붙여 결정화한다. 각 항목에 우선순위와 수용 기준.
 - 요구사항을 정할 때는 먼저 기획 요구사항인지 개발 요구사항인지 정한다.
   기능·사용자 경험·정책 결정은 `requirement_kind: planning`, 기술
   구현·제약은 `requirement_kind: development`다. 기획 요구사항은
   문제 정의, 대상 사용자, 사용자 여정·시나리오, 핵심 가치와 성공 지표,
   정책·예외 규칙, 화면·흐름, 우선순위와 범위 제외, 이해관계자 승인을
-  대표 질문으로 확정한다. 그 뒤 기획 항목마다 개발 REQ 후보를 제안해
-  승인받아 등록하고, 개발 REQ의 `source_requirements`/`derived_from`에
-  기획 REQ ID를 연결한다.
+  대표 질문으로 확정한다. 그 뒤 기획 항목마다 SRS 후보를 제안해
+  승인받아 등록하고, SRS의 `source_requirements`/`derived_from`에
+  RFP 요구사항 ID를 연결한다.
 - 기획/간이 인터뷰는 기존 스펙이 없는 경우에 한다. 기존 스펙이 있으면
   그 스펙을 기준으로 인터뷰해서 확장한다. 기획 의도는 스펙에서 읽고,
   부족한 부분만 대표 질문으로 보완한 뒤 개발 요구사항으로 이어간다.
@@ -134,7 +136,7 @@ problem/scope 최소 점수는 open_questions로도 우회할 수 없다.
 
 인터뷰 결과를 `spec-seed.yaml`에 결정화하고 `scripts/render_specs.py`로 렌더한다.
 
-- `docs/requirements.md` — 문제, 사용자, 범위/범위 밖, REQ 목록
+- `docs/requirements.md` — 문제, 사용자, 범위/범위 밖, RFP/SRS 목록
 - `docs/srs.md` — REQ별 상세, 비기능 요구사항, 수용 기준
 - `docs/architecture.md` — 시스템 경계, 연동, 데이터, 결정과 대안
 - `tasks.yaml` — REQ를 랄프 루프 작업 원장으로 변환 (선택, PM 필드 포함)
@@ -181,7 +183,7 @@ PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed `pm.mode` > `none`.
 
 - 신규 요구사항 1건 추가는 전체 스펙 인터뷰를 다시 하지 않고
   `references/requirement-create.md`(Interview Me)로 진행한다. 먼저
-  기획/개발 요구사항 종류를 정하고, 기획이면 기획자 인터뷰 후 개발 REQ를
+  기획/개발 요구사항 종류를 정하고, 기획이면 기획자 인터뷰 후 SRS를
   도출해 연결한다. PM·기획·
   여섯 관점 대표 질문·확장 제안과 중복·충돌 선확인, 문제·사용자·범위·수용 기준 게이트를
   거치며, KPI는 spec-seed `success_metrics`에 기록한다.
@@ -222,3 +224,52 @@ PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed `pm.mode` > `none`.
   생략할 수 없다.
 - 기록 단계에서는 전문 용어를 병기해 req_check 키워드 검사 경고가
   늘지 않게 한다. seed 필드명·enum 값은 그대로다.
+
+### RFP-SRS-인터페이스 계약-BDD 구조
+
+철학: SDD로 스펙 정의 → RFP(왜·무엇) → SRS 서브 태스크(누가·모듈) →
+인터페이스 계약(개발 전, 주고받는 지점만) → BDD 검증 → TDD 개발.
+작은 프로젝트(모듈·담당 하나, 외부 연동 없음)는 계약을 생략하고 AC로
+충분하며, 경계가 생기면 그때 추가한다. 쉬운 모드에서는 용어를 묻지 않고
+왜/누가·나눈 일·주고받는 것·상황 예시로 묻고 기록만 매핑한다.
+
+
+스펙은 네 층으로 기록한다. 새 선택지를 묻는 단계가 아니라 기존
+기획/SRS에 연결을 명시하는 기록 규칙이다.
+
+- **RFP**: RFP 요구사항(`requirement_kind: planning`)가 기준 문서 단위다.
+  왜 만드는지(purpose), 무엇을 만족해야 하는지(success_metrics),
+  제외 범위(scope_out), 승인자(approver)를 확정한다. RFP에는
+  담당자·공정율을 직접 적지 않는다.
+- **SRS 서브 태스크**: SRS(`requirement_kind: development`)가
+  구현 단위다. `covers: [RFP-001]`로 덮는 RFP를 N:M으로 연결하고
+  (구 `source_requirements`도 같은 뜻으로 합쳐 읽는다),
+  `modules: [order]`로 담당 모듈을 적는다. 담당자(owner)·상태
+  (status)·추정(estimate)은 SRS에 있으며, RFP 공정율은 덮는 SRS의
+  estimate 가중 완료율로 계산한다.
+- **성공 목표·기준은 SRS마다 정확히 적는다.** 각 SRS에 한 문장
+  `success_goal`과 측정 가능한 `success_criteria`
+  (`{id: SC-001, text, verification: [TEST-001 또는 측정 방법],
+  origin: user|proposed}`)를 둔다. RFP `success_metrics`(MET-)와
+  별개이며 다른 SRS 기준으로 대신하지 않는다. 없으면 묻거나
+  제안하되 제안은 `origin: proposed`·표시 `[제안]`으로 확정과
+  구분한다. 연결된 SRS 누락·측정 불가·검증 누락은 req_check P1.
+- **인터페이스 계약**: 서브 태스크 간 계약은 최상위 `interfaces`에
+  적는다. `id: IF-001`, 제공 모듈(provider_module), 사용 모듈
+  (consumer_modules), 제공·사용 SRS(provider_srs/consumer_srs),
+  연산·이벤트(operations: kind operation|event)마다 요청(request)·
+  응답(response)·오류(errors)를 적는다. 흐름은
+  제공 모듈→계약→사용 모듈로 표시한다.
+- **BDD**: BDD 자체가 인터페이스 정의는 아니다. BDD 시나리오
+  (AC `format: scenario`, Given-When-Then)에 `interfaces: [IF-001]`을
+  적어 계약이 실제 흐름에서 지켜지는지 검증한다. 계약이 있는데
+  연결된 BDD 시나리오가 없으면 req_check P2, 끊긴 계약·SRS·RFP
+  참조는 P1이다.
+- 계약이 바뀌면 `impact_check.py --contract IF-001`로 영향 SRS와
+  연결 BDD 시나리오를 추적한다. 계약 `code_paths` 파일이 바뀌어도
+  같은 목록이 나온다. 대시보드 요구사항 탭에서 RFP 아래 SRS,
+  계약 칩, 계약 클릭 상세 팝업(연산·이벤트, 요청·응답·오류,
+  BDD 시나리오)을 확인한다.
+- `interfaces`/`covers`/`modules`가 없는 기존 프로젝트는 그대로
+  동작한다. 모듈이 하나뿐이거나 계약 경계가 없으면 억지로 만들지
+  않는다.

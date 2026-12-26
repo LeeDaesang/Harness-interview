@@ -60,3 +60,11 @@ Requirements/gotchas: Python >= 3.8 (`_pyversion.py` enforces; `shlex.join` is t
 **`ralph_loop.py`** — autonomous task loop: reads `tasks.yaml`, runs one ready task at a time through an agent CLI (`claude -p` / `codex exec`, prompts via stdin by default), runs `verify.sh`, optional reviewer verdict, optional read-only cross-review via Codex, reward-hack and impact checks, optional commit and PR via generated `create_pr.py`. Preflight checks the ledger, verify shell/script, agent CLI; it snapshots gate files (`verify.sh`, hooks, seed/policy) at loop start and aborts on tamper. It writes execution events to `reports/execution-events.jsonl`.
 
 **Trust boundary conventions:** seed/spec/tasks/snapshots and all YAML inputs are untrusted (repo-committed), hence the YAML limits, structured-only `risk_acceptance`/`approval_evidence` gates, fail-closed hook parsing, and realpath write checks. Error messages and user-facing output are Korean; tests invoke scripts as subprocesses in temp directories and assert both behavior and Korean messages. When changing gate behavior, update `_gate.py` and the tests that encode the policy (e.g. `test_gate_hardening.py`, `test_security_hardening.py`, `test_review*_p*.py`, `test_ac_bdd.py`).
+
+## Herdr 위임 규칙 ($HC_TERMINAL_ID 있을 때만)
+- 시작 시 `hc --skill`을 읽고 위임·대기·보고는 `hc`로 처리한다.
+- Claude: 설계·구현·테스트·PR (`gh pr create` / `gh pr checks --watch`)
+- Codex: `hc run --bg`로 `codex --no-daemon` 읽기 전용 실행 (설계 검증·diff 리뷰), 끝나면 `hc send $HC_TERMINAL_ID` 보고
+- CI 실패 시 로그 확인→최소 수정→push (최대 3회, 초과 시 중단·보고)
+- 금지: `main` 직접 push, 자동 머지, 테스트 삭제/skip/약화, 승인 없는 배포
+- 종료 전 추가 질문 없는 Codex 세션은 `hc kill` → `hc rm`

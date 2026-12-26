@@ -72,6 +72,8 @@ mcp:
 memory:
   enabled: true
   max_lines: 150
+platform:
+  provider: github  # github|gitlab|none (인터뷰에서 고름, 없으면 github). 계정은 사용자 CLI 로그인, 토큰 미저장
 pr:
   automation: draft      # 1단계: push + Draft PR까지만. Ready·리뷰 요청·머지는 사람
   base_branch: main
@@ -79,6 +81,12 @@ pr:
   labels: []
   reviewers: []
   merge_method: squash
+deployment:
+  target: none  # none|staging|staging+production (CD 기록. 운영은 위험 수용·승인자·승인 증거 필수)
+  tool: manual  # manual|github-actions-environment|gitlab-environments|external (배포 도구는 만들지 않고 기록·연결만)
+  tool_name: ""  # external일 때 도구 이름(예: ArgoCD)
+  rollback: ""  # 롤백 방법 한 줄 (target이 none이 아니면 필수)
+  measure: ""  # 배포 후 성공 지표 측정 담당·시점 (target이 none이 아니면 필수)
 pm:
   mode: basic            # none|basic|full (선권고 basic: 담당·기한·마일스톤·진행현황)
   report_path: docs/pm-report.md
@@ -98,6 +106,8 @@ interview:
   ux_design_skill_name: ui-ux-pro-max   # 실제로 참고한 UX 설계 스킬 이름. 폴백이면 ""
   frontend_design_skill: auto   # unset|auto(선권고: 구현 때 설치된 화면 구성 스킬 참고, 없으면 내장 규칙 폴백)|none. 동봉 안 함
   frontend_design_skill_name: frontend-design   # 실제로 참고한 화면 구성 스킬 이름. 폴백이면 ""
+  code_map_tool: none   # unset|none(기본 꺼짐)|builtin(내장 코드 지도 수동 생성)|spannercg(설치된 외부 SpannerCG 조언 전용 — 호출 경로·영향 범위·다중 저장소 조회용, 동봉·자동 설치 안 함, 선택 시 다운로드 안내 후 직접 설치, 없으면 내장 폴백, 게이트 증거 아님)
+  code_map_tool_name: ""   # 실제로 참고했을 때만 spannercg
   product_kind: data-management   # unset|game(게임)|data-management(정보 관리)|commerce(쇼핑/결제)|content(콘텐츠/미디어)|work-tool(업무 도구)|community|education|custom(직접 입력)
   product_kind_detail: 주문·재고 관리   # 종류별 세부. custom이면 직접 입력한 종류
   interviewer: "하네스 담당자"

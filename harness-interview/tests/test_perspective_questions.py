@@ -71,9 +71,9 @@ class V130Test(unittest.TestCase):
         skill = read_pkg("SKILL.md")
         self.assertIn("perspective-expansion.md", skill)
         self.assertIn("여섯 관점", skill)
-        self.assertIn("0.11.0", skill)
+        self.assertIn("0.11.1", skill)
         readme = read_pkg("README.md")
-        self.assertIn("0.11.0", readme)
+        self.assertIn("0.11.1", readme)
         self.assertIn("perspective-expansion", readme)
 
     # 3. req_check 관점 커버리지: 신호 없는 seed는 관점별 경고
@@ -87,10 +87,13 @@ class V130Test(unittest.TestCase):
         codes = {f["code"] for f in findings}
         for key in ("developer", "infrastructure", "security"):
             self.assertIn(f"perspective-{key}-missing", codes, codes)
-        # 관점 신호 부재는 경고 수준(P2) 이하
+        # 관점 신호 부재는 경고 수준(P2) 이하. 단 "목록 화면"은
+        # 전면검토 P1-5 이후 디자인 신호라 기록 없음이 P1이다.
         for f in findings:
-            if f["code"].startswith("perspective-"):
+            if f["code"].startswith("perspective-") and \
+                    f["code"] != "perspective-review-missing":
                 self.assertEqual(f["severity"], "P2", f)
+        self.assertIn("perspective-review-missing", codes)
 
     # 4. 예제 seed는 관점 커버리지 포함해 깨끗해야 함
     def test_req_check_example_clean_with_perspectives(self):

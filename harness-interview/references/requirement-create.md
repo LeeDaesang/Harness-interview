@@ -50,8 +50,8 @@
   그 스펙을 기준으로 인터뷰해서 확장하는 흐름으로 진행한다.
   기획 의도는 스펙에서 읽고, 부족한 부분만 대표 질문으로 보완한 뒤
   개발 요구사항으로 이어간다. 스펙에 이미 답이 있는 항목은 묻지 않고
-  근거를 인용해 확인만 받는다. 보완한 기획 항목은 기존 기획 REQ를
-  갱신하거나 새 기획 REQ로 기록하고, 개발 REQ의
+  근거를 인용해 확인만 받는다. 보완한 기획 항목은 기존 RFP 요구사항을
+  갱신하거나 새 RFP 요구사항으로 기록하고, SRS의
   `source_requirements`에 연결한다.
   기존 스펙이 있어도 기획 의도가 명확하지 않으면, 간이 인터뷰와 심층(전체 기획) 인터뷰 중 선택해서 기획 의도를 명확하게 유도한다.
   선택지와 선권고를 제시하되 가정으로 넘어가는 경로는 없다.
@@ -63,7 +63,7 @@
   인용 가능하면 보완만, 왜/누구/성공 기준 중 빠진 것이 있으면 간이
   인터뷰, 정책·승인까지 빠졌으면 심층 인터뷰를 선권고한다. 인용한
   근거는 결정 기록에 "항목: 스펙 위치" 형식(예: "성공 기준:
-  docs/srs.md REQ-001 수용 기준")으로 남겨 다시 묻지 않았음을
+  docs/srs.md SRS-001 수용 기준")으로 남겨 다시 묻지 않았음을
   사후 확인 가능하게 한다.
 
 ### 개발로 시작했는데 기획 의도가 약하면 간이 인터뷰라도 한다
@@ -88,10 +88,10 @@
   승인/수정으로 확정한다. 답이 모호하면 같은 항목을 한 번만 더 파고,
   그래도 정해지지 않으면 REQ를 확정하지 않고 미결로 남긴다.
 - **전체 기획 인터뷰**: 아래 기획자 인터뷰 전체를 진행하고, 그 결과에서
-  개발 REQ를 도출한다.
-- 간이 인터뷰 결과는 최소 기획 REQ 1건으로 기록하는 것을 원칙으로
+  SRS를 도출한다.
+- 간이 인터뷰 결과는 최소 RFP 1건으로 기록하는 것을 원칙으로
   한다. 목적(`purpose`)·성공 지표(`success_metrics`)·제외 범위
-  (`scope_out`)만 채운 경량 기획 REQ로 남기고, 개발 REQ의
+  (`scope_out`)만 채운 경량 RFP로 남기고, SRS의
   `source_requirements`에 연결한다. 결정 기록에만 남기면 연결 검사가
   간이 인터뷰 수행 여부를 확인할 수 없으므로 그렇게 하지 않는다.
 - 사용자가 둘 다 거절하면 개발 인터뷰로 진행하지 않는다. 기획 의도가
@@ -113,15 +113,18 @@ existing_integration}, rationale}`와 `decisions` 로그(topic에
 "제품 방향" 포함)에 기록한다. 이미 정해진 프로젝트는 다시 묻지 않고
 기록만 하며, 비어 있으면 req_check P2 경고 수준이다.
 구조가 MSA면 하네스 인터뷰 Round 0 토폴로지 확정으로 이어진다.
-형태가 화면 있는 형태(web/mobile-app/desktop)이거나 화면 신호가
-있으면 구성 단계에서 간단 UX(선권고, 화면 흐름·빈 화면/오류/로딩·
+형태가 화면 있는 형태(web/mobile-app/desktop)이거나 화면 신호
+(로그인 페이지·대시보드 화면·화면 전환 같은 화면·페이지 복합 키워드
+포함)가 있으면 구성 단계에서 간단 UX(선권고, 화면 흐름·빈 화면/오류/로딩·
 기기 대응 대표 질문 2~3개)와 상세 UX(여정·상태별 화면·기기/
 접근성/디자인 시스템 재사용·형태별 질문까지) 중 골라
 `interview.ux_depth`에 기록하고, 기획 인터뷰 뒤에 그 깊이로
 UX 인터뷰를 진행한다
 (`references/perspective-expansion.md` UX 인터뷰 절). 화면 없는
 형태는 `ux_depth: not_applicable`로 기록하고 사유를
-perspective_reviews design not_applicable 기록으로 남긴다. UX 파생 후보는 먼저 제안해 승인받은 것만
+perspective_reviews design not_applicable 기록으로 남긴다. 화면 있는
+형태에서는 `ux_depth` 미기록·`not_applicable`이어도 design
+`not_applicable` 기록이면 req_check P1이다. UX 파생 후보는 먼저 제안해 승인받은 것만
 등록하고 derived_from·source_requirements로 연결하며, 거절은
 rejected_suggestions에 사유와 함께 기록한다.
 깊이 선택 때 UX 설계 스킬 참고(`interview.ux_design_skill`, auto
@@ -160,13 +163,13 @@ rejected_suggestions에 사유와 함께 기록한다.
 
 기획 인터뷰 종료 조건은 엄격하다. 문제·대상 사용자·여정(핵심
 시나리오)·성공 지표·정책/예외·우선순위·제외 범위가 **각각 구체
-문장으로 확정**되지 않으면 기획 REQ로 등록하지 않는다. "대략",
+문장으로 확정**되지 않으면 RFP 요구사항으로 등록하지 않는다. "대략",
 "일반적으로", "적당히", "상황에 따라", "필요시", "추후" 같은 모호
 표현이 남으면 대표 질문으로 되묻고, 답이 없으면 가정으로 넘기지
 않는다 (가정 기록으로 게이트를 통과시키지 않는다). 승인자까지
-확정돼야 기획 REQ를 확정으로 쓴다.
+확정돼야 RFP 요구사항을 확정으로 쓴다.
 
-기획 REQ 필수 필드:
+RFP 요구사항 필수 필드:
 
 - `purpose`: 목적(왜 만드는지)을 한 문장으로.
 - `success_metrics`: 성공 지표. 숫자 또는 판정 기준으로 측정 가능하게.
@@ -201,17 +204,17 @@ P1로, 모호 표현·승인자 누락·"없음" 단독 제외 범위·지표 �
 계획 누락을 P2로 알린다.
 P1이 남아 있으면 등록을 보류하고 인터뷰로 되돌린다.
 
-기획 REQ는 구현 대상이 아니다: tasks 원장·랄프 실행에 넣지 않고,
-생애주기는 기획 승인 → 개발 REQ 파생 → 개발 REQ만 실행이다.
+RFP 요구사항은 구현 대상이 아니다: tasks 원장·랄프 실행에 넣지 않고,
+생애주기는 기획 승인 → SRS 파생 → SRS만 실행이다.
 
 ## 기획 결과에서 개발 요구사항 이어가기
 
-기획 인터뷰가 끝나면 기획 REQ만 등록하고 끝내지 않는다. 기획 항목마다
-대응하는 개발 REQ 후보를 제안해 승인받아 등록한다.
+기획 인터뷰가 끝나면 RFP 요구사항만 등록하고 끝내지 않는다. 기획 항목마다
+대응하는 SRS 후보를 제안해 승인받아 등록한다.
 
-1. 기획 REQ를 `requirement_kind: planning`으로 먼저 확정한다.
-2. 기획 항목마다 개발 REQ 후보를 만든다. 제목만이 아니라 후보마다
-   **수용 기준·제외 범위·예외/오류 조건·연결된 기획 근거
+1. RFP 요구사항을 `requirement_kind: planning`으로 먼저 확정한다.
+2. 기획 항목마다 SRS 후보를 만든다. 제목만이 아니라 후보마다
+   **성공 목표·성공 기준·수용 기준·제외 범위·예외/오류 조건·연결된 기획 근거
    (`source_requirements`)**를 함께 제안하고 승인받는다. 기획의 성공
    지표·정책이 개발 수용 기준으로 어떻게 옮겨졌는지 대응을 표시한다
    (예: "기획 성공 지표 '문의율 월 10% 이하' → 수용 기준 '상태 변경
@@ -219,19 +222,19 @@ P1이 남아 있으면 등록을 보류하고 인터뷰로 되돌린다.
    않은 후보는 승인 대상으로 올리지 않는다.
 3. 사용자는 묶음/개별 단위로 승인/수정/거절한다. 승인된 후보만
    `requirement_kind: development` REQ로 등록한다.
-4. 승인된 개발 REQ에는 `source_requirements: ["REQ-..."]`로 근거 기획
-   REQ ID를 기록하고, 그래프 추적을 위해 `derived_from: "REQ-..."`도
+4. 승인된 SRS에는 `covers: ["RFP-..."]`로 근거 기획
+   REQ ID를 기록하고, 그래프 추적을 위해 `derived_from: "RFP-..."`도
    함께 적는다. 승인된 수용 기준·제외 범위(`scope_out`)는 그대로
    기록하고, 예외/오류 조건은 `exceptions` 목록(실패·중복·권한 없음·
    동시 수정 등)으로 기록한다. 예외가 정말 없으면 "해당 없음 + 이유"
    로 적고, `exceptions`가 비어 있으면 req_check가 P1로 막는다.
    기획→개발 대응은 `planning_trace` 한 줄로 남긴다(예: "지표
    '문의율 10% 이하' → 수용 기준 '1분 이내 알림, 실패 시 재시도
-   3회'"). 기획 REQ가 바뀌면 스냅샷 diff와 함께 `planning_trace`가
-   있는 개발 REQ를 재검토 대상으로 본다. 거절한 후보는
+   3회'"). RFP 요구사항이 바뀌면 스냅샷 diff와 함께 `planning_trace`가
+   있는 SRS를 재검토 대상으로 본다. 거절한 후보는
    `rejected_suggestions`에 사유를 남긴다.
-5. 대응 개발 REQ가 없는 기획 항목과 근거 없는 개발 REQ가 남지 않았는지
-   `req_check.py`로 확인한다. 의도적으로 개발 REQ를 만들지 않는 기획
+5. 대응 SRS가 없는 기획 항목과 근거 없는 SRS가 남지 않았는지
+   `req_check.py`로 확인한다. 의도적으로 SRS를 만들지 않는 기획
    항목은 그 이유와 재검토 시점을 결정 기록에 남긴다.
 
 개발 요구사항으로 바로 시작하는 경우에도 기존 여섯 관점 대표 질문과
@@ -241,7 +244,7 @@ P1이 남아 있으면 등록을 보류하고 인터뷰로 되돌린다.
 진행 순서는 고정한다: 기획 인터뷰 → 개발 후보 번역 → 여섯 관점 중
 기획 외 5개(개발자/설계자/인프라/품질/보안) 대표 질문 → 파생 후보
 승인. 기획 관점 대표 질문(KPI·제외 범위)은 기획 인터뷰로 대체하므로
-다시 묻지 않는다. 관점 파생 후보는 기획 REQ에 `source_requirements`로
+다시 묻지 않는다. 관점 파생 후보는 RFP 요구사항에 `source_requirements`로
 연결하거나, 기술 근거만으로 필요한 항목이면 그 근거를
 `derived_from`에 명시해 연결 경고가 근거 없는 항목과 섞이지 않게
 한다. 개발자/설계자 중복은 현행 구분(구현 방법 vs 구조 결정)을
@@ -259,7 +262,7 @@ P1이 남아 있으면 등록을 보류하고 인터뷰로 되돌린다.
 
 1. `python3 "$SKILL_DIR/scripts/req_check.py" spec-seed.yaml`를 실행해
    현재 기준선의 발견 항목을 파악한다 (휴리스틱이라 최종 판정은 사람이 한다).
-2. 새 요구의 제목·목적을 기존 REQ 목록, `scope_in`, `scope_out`과 대조한다.
+2. 새 요구의 제목·목적을 기존 RFP/SRS 목록, `scope_in`, `scope_out`과 대조한다.
    - 기존 REQ와 같은 요구면: 새로 만들지 말고 기존 REQ 보완으로 전환할지 묻는다.
    - `scope_out`에 있는 항목이면: 범위 밖 결정이 바뀐 것인지, 결정 기록을
      남기고 `scope_in`으로 옮길지 먼저 확정한다. 조용히 추가하지 않는다.
@@ -315,7 +318,7 @@ acceptance:
   then은 관찰 가능한 결과(상태 코드·수치·상태 변화)로 쓴다. 한 시나리오에
   행동을 여러 개 섞지 않고, 구현 방법(API 경로·내부 함수명)이 아니라
   사용자·호출자 관점 행동으로 쓴다.
-- BDD 판정: 권한·상태 전이·업무 규칙·사용자 흐름 신호가 있는 개발 REQ만
+- BDD 판정: 권한·상태 전이·업무 규칙·사용자 흐름 신호가 있는 SRS만
   `bdd: {decision: required|recommended|not_applicable, rationale: 한 줄 근거}`를
   기록한다. 신호가 없으면 무기록이 기본값(not_applicable로 본다)이라
   판정을 강제하지 않는다. 선권고 근거는 신호 개수가 아니라 "이 REQ에서
@@ -371,7 +374,7 @@ acceptance:
 구현을 시작하기 전에 스펙 확정 게이트를 통과해야 한다.
 
 1. `req_check.py` 실행: 구조화 AC·ID 연결(verifies/verification 끊긴 참조), BDD 판정·범주 누락, 수용 기준·제외 범위·예외 조건(`exceptions`)·
-   기획 근거 연결(`source_requirements`)과 기획 REQ 목적·성공 지표·
+   기획 근거 연결(`source_requirements`)과 RFP 요구사항 목적·성공 지표·
    제외 범위 누락, 측정 불가 성공 지표, 열린 질문(`open_questions`)
    잔존, `depends_on` 참조·순환 오류(P1)가 없어야 한다. 최상위와
    REQ별 `open_questions`가 비어 있지 않으면 미결인 채 구현을
@@ -444,7 +447,7 @@ acceptance:
 4. **영향 목록**: `python3 "$SKILL_DIR/scripts/impact_check.py"
    --project-dir .`를 실행해 변경 파일이 REQ `code_paths`(관련 파일
    경로 기록, 선택 필드) 기준으로 어떤 REQ·의존 REQ(depends_on)·
-   기획 REQ(source_requirements/planning_trace)·연결 테스트(AC
+   RFP 요구사항(source_requirements/planning_trace)·연결 테스트(AC
    verification)에 닿는지 확인한다. 목록에 오른 REQ의 수용 기준과
    연결 테스트가 깨지지 않았는지 reviewer가 직접 검증한다. 영향
    목록은 알려주기까지만 하며 다른 코드·문서를 자동 수정하지 않는다.
@@ -461,9 +464,9 @@ acceptance:
 승인 게이트(REQ 요약 + 여섯 관점 결정·승인된 파생 후보 + 가정·미결 목록 제시)를 통과하면:
 
 1. `spec-seed.yaml`의 `requirements`에 새 REQ를 추가한다. ID는 기존 최대
-   번호 다음 값(REQ-00N). `requirement_kind`(planning/development),
+   번호 다음 값(RFP-00N/SRS-00N, 구형 REQ-는 마이그레이션 안내). `requirement_kind`(planning/development),
    priority, acceptance, PM 모드면 owner/due/milestone/status(todo)까지
-   채운다. 기획에서 도출한 개발 REQ는 `source_requirements`에 기획 REQ
+   채운다. 기획에서 도출한 SRS는 `source_requirements`에 RFP 요구사항
    ID를, `derived_from`에도 같은 ID를 기록한다. 확장 제안에서 파생된
    REQ는 `derived_from`에 출처를, 거절한 후보는
    `rejected_suggestions`에 사유를 기록한다.
@@ -471,7 +474,7 @@ acceptance:
    기각한 대안은 결정 기록으로 남긴다. 가정에는 검증 시점과 담당을
    표기한다(예: "초기 사용자는 국내 고객만 — 검증: 베타 출시 전,
    담당: 기획"). 비기능 요구(`nonfunctional`)는 측정 기준을 포함해
-   적고 관련 REQ ID를 표기하는 관행을 따른다(예: "REQ-002: 응답
+   적고 관련 SRS ID를 표기하는 관행을 따른다(예: "SRS-002: 응답
    시간 p95 300ms 이하"). 성능·품질 저하가 문제 되는 항목은 허용 회귀 범위
    (감수할 저하 상한)를 수치로 기록한다: 구조 항목
    `{metric: "응답 시간 p95", budget: "300ms 이하",
@@ -527,3 +530,52 @@ acceptance:
   생략할 수 없다.
 - 기록 단계에서는 전문 용어를 병기해 req_check 키워드 검사 경고가
   늘지 않게 한다. seed 필드명·enum 값은 그대로다.
+
+### RFP-SRS-인터페이스 계약-BDD 구조
+
+철학: SDD로 스펙 정의 → RFP(왜·무엇) → SRS 서브 태스크(누가·모듈) →
+인터페이스 계약(개발 전, 주고받는 지점만) → BDD 검증 → TDD 개발.
+작은 프로젝트(모듈·담당 하나, 외부 연동 없음)는 계약을 생략하고 AC로
+충분하며, 경계가 생기면 그때 추가한다. 쉬운 모드에서는 용어를 묻지 않고
+왜/누가·나눈 일·주고받는 것·상황 예시로 묻고 기록만 매핑한다.
+
+
+스펙은 네 층으로 기록한다. 새 선택지를 묻는 단계가 아니라 기존
+기획/SRS에 연결을 명시하는 기록 규칙이다.
+
+- **RFP**: RFP 요구사항(`requirement_kind: planning`)가 기준 문서 단위다.
+  왜 만드는지(purpose), 무엇을 만족해야 하는지(success_metrics),
+  제외 범위(scope_out), 승인자(approver)를 확정한다. RFP에는
+  담당자·공정율을 직접 적지 않는다.
+- **SRS 서브 태스크**: SRS(`requirement_kind: development`)가
+  구현 단위다. `covers: [RFP-001]`로 덮는 RFP를 N:M으로 연결하고
+  (구 `source_requirements`도 같은 뜻으로 합쳐 읽는다),
+  `modules: [order]`로 담당 모듈을 적는다. 담당자(owner)·상태
+  (status)·추정(estimate)은 SRS에 있으며, RFP 공정율은 덮는 SRS의
+  estimate 가중 완료율로 계산한다.
+- **성공 목표·기준은 SRS마다 정확히 적는다.** 각 SRS에 한 문장
+  `success_goal`과 측정 가능한 `success_criteria`
+  (`{id: SC-001, text, verification: [TEST-001 또는 측정 방법],
+  origin: user|proposed}`)를 둔다. RFP `success_metrics`(MET-)와
+  별개이며 다른 SRS 기준으로 대신하지 않는다. 없으면 묻거나
+  제안하되 제안은 `origin: proposed`·표시 `[제안]`으로 확정과
+  구분한다. 연결된 SRS·SRS- 번호 SRS 누락·측정 불가·검증 누락은 req_check P1. 제안 기준은 구현 시작 전 확정해야 하며 구현 중이면 P1.
+- **인터페이스 계약**: 서브 태스크 간 계약은 최상위 `interfaces`에
+  적는다. `id: IF-001`, 제공 모듈(provider_module), 사용 모듈
+  (consumer_modules), 제공·사용 SRS(provider_srs/consumer_srs),
+  연산·이벤트(operations: kind operation|event)마다 요청(request)·
+  응답(response)·오류(errors)를 적는다. 흐름은
+  제공 모듈→계약→사용 모듈로 표시한다.
+- **BDD**: BDD 자체가 인터페이스 정의는 아니다. BDD 시나리오
+  (AC `format: scenario`, Given-When-Then)에 `interfaces: [IF-001]`을
+  적어 계약이 실제 흐름에서 지켜지는지 검증한다. 계약이 있는데
+  연결된 BDD 시나리오가 없으면 req_check P2, 끊긴 계약·SRS·RFP
+  참조는 P1이다.
+- 계약이 바뀌면 `impact_check.py --contract IF-001`로 영향 SRS와
+  연결 BDD 시나리오를 추적한다. 계약 `code_paths` 파일이 바뀌어도
+  같은 목록이 나온다. 대시보드 요구사항 탭에서 RFP 아래 SRS,
+  계약 칩, 계약 클릭 상세 팝업(연산·이벤트, 요청·응답·오류,
+  BDD 시나리오)을 확인한다.
+- `interfaces`/`covers`/`modules`가 없는 기존 프로젝트는 그대로
+  동작한다. 모듈이 하나뿐이거나 계약 경계가 없으면 억지로 만들지
+  않는다.

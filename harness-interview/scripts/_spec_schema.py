@@ -22,7 +22,7 @@ exceptions는 읽을 때 이 모듈로 정규화한다. 정규화된 구형 항�
 legacy=True가 붙고, ID는 REQ 번호에서 결정적으로 만든다. req_check는
 구형 acceptance에 마이그레이션 안내(P2)를 내지만 차단하지 않는다.
 
-BDD 판정은 개발 REQ의 bdd: {decision, rationale}에 기록한다.
+BDD 판정은 SRS의 bdd: {decision, rationale}에 기록한다.
 decision은 required|recommended|not_applicable이며, required면
 not_applicable_categories: [{category, reason}]로 범주 제외를 남길 수 있다.
 신호 점수 임계값이나 methodology.sdd 같은 중복 기록은 두지 않는다.
@@ -37,9 +37,22 @@ runtime VM/컨테이너/서버리스/관리형, managed_services 기존 관리�
 하네스 인터뷰 Round 0 토폴로지 확정(서비스 인벤토리·소유권·계약
 경계)으로 이어진다.
 
+번호: RFP 요구사항은 RFP-001, SRS 서브 태스크는 SRS-001식으로
+분리한다. 구형 REQ- 번호는 그대로 읽되 req_check가 마이그레이션
+안내(P2)를 낸다. 종류 필드가 없으면 RFP-/SRS- 접두사로 판정한다.
+
+성공 목표·기준: RFP는 purpose+success_metrics(MET-),
+SRS 서브 태스크는 각자 success_goal(한 문장)+
+success_criteria([{id: SC-, text: 측정 가능 문장,
+verification: [TEST- 또는 측정 방법], origin: user|proposed}])를
+가진다. 없으면 인터뷰에서 묻거나 제안하고 제안은 origin: proposed로
+표기한다([제안] 표시, 확정 아님). covers로 RFP에 연결된 SRS의
+누락·측정 불가·검증 방법 없음은 req_check P1, 연결 없는 구형
+seed는 P2 안내다. AC verifies는 SC- ID도 참조할 수 있다.
+
 목표·회귀 범위: 성공 지표 항목은 선택 필드 baseline(기준선, 현재 값)과
 measure({owner, when, source} 측정 담당·시점·관찰 방법)를 가질 수 있다.
-기획 REQ에서 비어 있으면 req_check가 P2로 경고한다(차단 아님).
+RFP 요구사항에서 비어 있으면 req_check가 P2로 경고한다(차단 아님).
 비기능(nonfunctional) 항목은 문자열 또는 {metric, budget, tolerance}
 구조를 허용한다. budget은 목표 상한(예: "p95 300ms 이하"), tolerance는
 허용 가능한 회귀 범위(예: "이전 측정 대비 +10%까지")다. 성능 신호가
@@ -73,7 +86,7 @@ _CATEGORY_ALIASES.update({"error": "exception", "auth": "permission",
                           "edge": "boundary", "transition": "state",
                           "alt": "alternative"})
 BDD_DECISIONS = ("required", "recommended", "not_applicable")
-# BDD 판정 기록을 요구하는 신호. 신호가 없는 개발 REQ는 무기록을
+# BDD 판정 기록을 요구하는 신호. 신호가 없는 SRS는 무기록을
 # not_applicable로 본다. 점수화하지 않는다 — 선권고 근거는
 # "틀리면 비싼 지점"을 문장으로 적는 것이 원칙이다.
 BDD_SIGNALS = ("권한", "인가", "역할", "본인", "타인", "운영자", "관리자",
@@ -85,14 +98,15 @@ BDD_SIGNALS = ("권한", "인가", "역할", "본인", "타인", "운영자", "�
                "빈 상태", "로딩 상태", "권한 없음", "오류 상태",
                "화면 상태")
 ID_PREFIXES = {"AC": "acceptance", "POL": "policy", "MET": "metric",
-               "EXC": "exception", "TEST": "test"}
+               "EXC": "exception", "TEST": "test", "IF": "interface",
+               "SC": "success_criterion"}
 _ID_RE = {prefix: re.compile(r"^" + prefix + r"-[A-Za-z0-9][\w-]*$")
           for prefix in ID_PREFIXES}
 _TEXT_KEYS = ("text", "rule", "metric", "description", "title", "name")
 
 # 요구사항 종류 정규화의 단일 기준. 모듈마다 표를 따로 두면
 # req_check는 product를 기획으로 보는데 render·랄프는 개발로 보는
-# 식의 불일치가 생겨 기획 REQ가 구현 대상이 된다. 새 별칭은
+# 식의 불일치가 생겨 RFP 요구사항이 구현 대상이 된다. 새 별칭은
 # 여기에만 추가한다. (pm_report_template은 프로젝트에 복사되는
 # 단독 파일이라 같은 표의 사본을 두며, 테스트가 일치를 검사한다.)
 REQUIREMENT_KINDS = {
@@ -109,15 +123,39 @@ def normalize_requirement_kind(value):
     return REQUIREMENT_KINDS.get(str(value).strip().lower())
 
 
+# 번호 체계: RFP 요구사항 RFP-, SRS 서브 태스크 SRS-.
+# 구형 REQ-는 하위호환으로 읽는다.
+ID_KIND_PREFIXES = {"planning": "RFP", "development": "SRS"}
+
+
+def id_prefix_of(req_id):
+    match = re.match(r"^([A-Za-z]+)-", str(req_id or "").strip())
+    return match.group(1).upper() if match else ""
+
+
+def migrated_id(req_id, kind):
+    """구형 REQ-001의 마이그레이션 제안 ID (번호 유지)."""
+    prefix = ID_KIND_PREFIXES.get(kind)
+    suffix = re.search(r"(\d+)\s*$", str(req_id or ""))
+    if not prefix or not suffix:
+        return None
+    return f"{prefix}-{suffix.group(1)}"
+
+
 def requirement_kind_of(item, default="development"):
-    """REQ/task dict의 종류. 필드 없음·빈 값은 default, 모르는 값은
-    원문 그대로 돌려줘 표시·진단에서 드러나게 한다."""
+    """요구사항 dict의 종류. 필드 없음·빈 값은 ID 접두사
+    (RFP-=기획, SRS-=개발)로 판정하고, 구형 REQ-는 default다.
+    모르는 종류 값은 원문 그대로 돌려준다."""
     if not isinstance(item, dict):
         return default
     raw = item.get("requirement_kind")
     if raw is None or str(raw).strip() == "":
         raw = item.get("kind")
     if raw is None or str(raw).strip() == "":
+        prefix = id_prefix_of(item.get("id"))
+        for kind, wanted in ID_KIND_PREFIXES.items():
+            if prefix == wanted:
+                return kind
         return default
     return normalize_requirement_kind(raw) or str(raw).strip().lower()
 
@@ -176,7 +214,7 @@ def normalize_acceptance(value, req_id="REQ-000"):
     if not isinstance(value, (list, tuple)):
         return [{"id": None, "format": None, "scenario_type": None,
                  "checklist": [], "verifies": [], "verification": [],
-                 "legacy": False, "raw": value}]
+                 "interfaces": [], "legacy": False, "raw": value}]
     out = []
     for idx, item in enumerate(value, 1):
         if isinstance(item, (str, int, float)):
@@ -186,12 +224,14 @@ def normalize_acceptance(value, req_id="REQ-000"):
             out.append({"id": _legacy_id("AC", req_id, idx),
                         "format": "checklist", "scenario_type": None,
                         "checklist": [text], "verifies": [],
-                        "verification": [], "legacy": True})
+                        "verification": [], "interfaces": [],
+                        "legacy": True})
             continue
         if not isinstance(item, dict):
             out.append({"id": None, "format": None, "scenario_type": None,
                         "checklist": [], "verifies": [],
-                        "verification": [], "legacy": False, "raw": item})
+                        "verification": [], "interfaces": [],
+                        "legacy": False, "raw": item})
             continue
         fmt = str(item.get("format") or "").strip().lower() or None
         if fmt is None:
@@ -214,6 +254,8 @@ def normalize_acceptance(value, req_id="REQ-000"):
             "checklist": checklist,
             "verifies": _str_list(item.get("verifies")),
             "verification": _str_list(item.get("verification")),
+            "interfaces": _str_list(item.get("interfaces")
+                                    or item.get("interface")),
             "legacy": False,
         })
     return out
@@ -237,7 +279,11 @@ def normalize_id_items(value, prefix, req_id="REQ-000"):
                     break
             entry = {
                 "id": str(item["id"]).strip() if item.get("id") else None,
-                "text": text, "legacy": False}
+                "text": text, "legacy": False,
+                "origin": str(item.get("origin") or "").strip().lower(),
+                "proposed": bool(item.get("proposed")) or str(
+                    item.get("origin") or "").strip().lower()
+                in ("proposed", "proposal", "제안")}
             if prefix == "MET":
                 entry["baseline"] = str(item["baseline"]).strip() \
                     if item.get("baseline") not in (None, "") else ""
@@ -259,7 +305,8 @@ def normalize_id_items(value, prefix, req_id="REQ-000"):
             if not text:
                 continue
             entry = {"id": _legacy_id(prefix, req_id, idx),
-                     "text": text, "legacy": True}
+                     "text": text, "legacy": True,
+                     "origin": "", "proposed": False}
             if prefix == "MET":
                 entry["baseline"] = ""
                 entry["measure"] = {"owner": "", "when": "", "source": ""}
@@ -274,6 +321,8 @@ def id_item_texts(value, prefix, req_id="REQ-000"):
         if not i.get("text"):
             continue
         text = f"{i['id']}: {i['text']}" if i.get("id") else i["text"]
+        if i.get("proposed"):
+            text += " [제안]"
         if prefix == "MET":
             bits = []
             if i.get("baseline"):
@@ -286,6 +335,80 @@ def id_item_texts(value, prefix, req_id="REQ-000"):
                 bits.append("측정 " + ", ".join(mparts))
             if bits:
                 text += " (" + "; ".join(bits) + ")"
+        out.append(text)
+    return out
+
+
+def success_goal_of(req):
+    """SRS 성공 목표 한 문장. success_goal이 기준, 구 purpose도 인정."""
+    if not isinstance(req, dict):
+        return ""
+    for field in ("success_goal", "goal", "purpose"):
+        value = req.get(field)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def normalize_success_criteria(req):
+    """SRS success_criteria 정규화.
+
+    항목: {id: SC-, text, verification: [TEST- ID 또는 측정 방법],
+    origin: user|proposed, proposed: bool, legacy: bool}.
+    구형 문자열은 legacy 항목으로 읽는다.
+    """
+    if not isinstance(req, dict):
+        return []
+    value = req.get("success_criteria")
+    if value is None:
+        value = req.get("success_criterion")
+    if value is None or value == "" or value == []:
+        return []
+    if isinstance(value, (str, int, float, dict)):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return [{"id": None, "text": str(value), "verification": [],
+                 "origin": "", "proposed": False, "legacy": False}]
+    out = []
+    for idx, item in enumerate(value, 1):
+        if isinstance(item, dict):
+            text = ""
+            for key in _TEXT_KEYS:
+                if item.get(key):
+                    text = str(item[key]).strip()
+                    break
+            origin = str(item.get("origin") or "").strip().lower()
+            verification = _str_list(
+                item.get("verification") or item.get("verify")
+                or item.get("measure") or item.get("method"))
+            out.append({
+                "id": str(item["id"]).strip() if item.get("id") else None,
+                "text": text, "verification": verification,
+                "origin": origin,
+                "proposed": bool(item.get("proposed")) or origin
+                in ("proposed", "proposal", "제안"),
+                "legacy": False})
+        else:
+            text = str(item).strip()
+            if text:
+                out.append({
+                    "id": _legacy_id("SC", req.get("id"), idx),
+                    "text": text, "verification": [], "origin": "",
+                    "proposed": False, "legacy": True})
+    return out
+
+
+def success_criteria_texts(req):
+    """표시용 'SC-ID: 기준 [제안] (검증 ...)' 문자열 목록."""
+    out = []
+    for i in normalize_success_criteria(req):
+        if not i.get("text"):
+            continue
+        text = f"{i['id']}: {i['text']}" if i.get("id") else i["text"]
+        if i.get("proposed"):
+            text += " [제안]"
+        if i.get("verification"):
+            text += " (검증 " + ", ".join(i["verification"]) + ")"
         out.append(text)
     return out
 
@@ -362,6 +485,8 @@ def ac_text(ac):
         links.append("verifies " + ", ".join(ac["verifies"]))
     if ac.get("verification"):
         links.append("verification " + ", ".join(ac["verification"]))
+    if ac.get("interfaces"):
+        links.append("interfaces " + ", ".join(ac["interfaces"]))
     return head + ": " + body + (f" [{'; '.join(links)}]" if links else "")
 
 
@@ -443,12 +568,23 @@ _PERSPECTIVE_ALIASES.update({
 })
 # 기계 검사용 신호 키워드. 인터뷰 신호 표(화면·개인정보·지표·수동 처리
 # 등)보다 좁게 잡아 거짓 P1을 줄인다 — 키워드가 없다고 신호가 없는
-# 것은 아니며, 진행자 판단이 우선한다.
+# 것은 아니며, 진행자 판단이 우선한다. 화면·페이지는 단일 단어만으로
+# 잡지 않는다 ("화면 없음"·"페이지당" 같은 부정·단위 문구의 거짓 신호
+# 방지) — 구체 화면·페이지 이름이나 전환 같은 복합 문구만 신호다.
 CONDITIONAL_SIGNALS = {
     "design": ("접근성", "오류 문구", "빈 상태", "디자인 시스템",
                "입력 폼", "화면 상태", "상태별 화면", "사용자 흐름",
                "반응형", "로딩 상태", "권한 없음 화면", "디자인 토큰",
                "관리자 화면", "어드민", "백오피스", "admin console",
+               "로그인 페이지", "회원가입 페이지", "대시보드 화면",
+               "화면 전환", "페이지 전환", "로그인 화면",
+               "회원가입 화면", "대시보드 페이지", "메인 페이지",
+               "메인 화면", "홈 화면", "상세 페이지", "상세 화면",
+               "목록 페이지", "목록 화면", "설정 페이지", "설정 화면",
+               "login page", "signup page", "sign-up page",
+               "dashboard screen", "screen transition",
+               "page transition", "home screen", "main page",
+               "settings page", "detail page", "list page",
                "ux", "accessibility"),
     "audit": ("규제", "감사", "증적", "컴플라이언스", "법무",
               "직무 분리", "개인정보 보존", "개인정보 파기",
@@ -548,6 +684,35 @@ def normalize_frontend_design_skill(seed):
     return _normalize_skill_ref(seed, "frontend_design_skill")
 
 
+CODE_MAP_TOOL_ALIASES = {
+    "unset": "unset", "미정": "unset",
+    "none": "none", "꺼짐": "none", "사용 안 함": "none",
+    "사용안함": "none",
+    "builtin": "builtin", "내장": "builtin", "내장 코드 지도": "builtin",
+    "spannercg": "spannercg", "spanner-cg": "spannercg",
+    "spannercg 조언": "spannercg",
+}
+
+
+def normalize_code_map_tool(seed):
+    """seed interview.code_map_tool(_name) 정규화 (_gate와 동일).
+
+    unset(기본 꺼짐)|none|builtin|spannercg(조언 전용, 없으면 내장
+    폴백). name은 실제로 참고했을 때만 "spannercg".
+    """
+    interview = seed.get("interview") if isinstance(seed, dict) else None
+    if not isinstance(interview, dict):
+        return {"mode": "unset", "name": ""}
+    mode = interview.get("code_map_tool")
+    mode = (CODE_MAP_TOOL_ALIASES.get(mode.strip().lower(), "unset")
+            if isinstance(mode, str) else "unset")
+    name = interview.get("code_map_tool_name")
+    name = name.strip().lower() if isinstance(name, str) else ""
+    if mode != "spannercg" or name != "spannercg":
+        name = ""
+    return {"mode": mode, "name": name}
+
+
 PRODUCT_KIND_ALIASES = {
     "game": "game", "게임": "game",
     "data-management": "data-management", "정보 관리": "data-management",
@@ -591,8 +756,9 @@ def normalize_perspective_reviews(value):
     """perspective_reviews 최소형 정규화.
 
     항목은 {perspective, status, reason, requirements}만 허용하고,
-    design 항목은 UX 깊이 depth(simple|detailed)와 참고한 UX 설계
-    스킬 skill(이름)을 함께 적을 수 있다.
+    design 항목은 UX 깊이 depth(simple|detailed), 참고한 UX 설계
+    스킬 skill(이름), UX 답변 ux_answers({flow, states, device,
+    accessibility})를 함께 적을 수 있다.
     reviewer 등 그 외 필드는 raw에 남겨 검사가 거부하게 한다 —
     AI가 관점을 연기한 기록이 실제 승인으로 읽히면 안 된다.
     """
@@ -600,16 +766,29 @@ def normalize_perspective_reviews(value):
         return []
     if not isinstance(value, (list, tuple)):
         return [{"perspective": None, "status": None, "reason": "",
-                 "requirements": [], "extra_keys": [], "raw": value}]
+                 "requirements": [], "extra_keys": [], "ux_answers": {},
+                 "ux_answers_raw": None, "raw": value}]
     out = []
     for item in value:
         if not isinstance(item, dict):
             out.append({"perspective": None, "status": None, "reason": "",
-                        "requirements": [], "extra_keys": [],
-                        "raw": item})
+                        "requirements": [], "extra_keys": [], "ux_answers": {},
+                        "ux_answers_raw": None, "raw": item})
             continue
+        perspective = normalize_perspective(item.get("perspective"))
+        answers_raw = item.get("ux_answers")
+        answers = {}
+        if isinstance(answers_raw, dict):
+            for key in ("flow", "states", "device", "accessibility"):
+                value = answers_raw.get(key)
+                if isinstance(value, str) and value.strip():
+                    answers[key] = value.strip()
+        allowed = {"perspective", "status", "reason", "requirements",
+                   "depth", "skill"}
+        if perspective == "design":
+            allowed.add("ux_answers")
         out.append({
-            "perspective": normalize_perspective(item.get("perspective")),
+            "perspective": perspective,
             "perspective_raw": item.get("perspective"),
             "status": str(item.get("status") or "").strip().lower()
             or None,
@@ -620,10 +799,9 @@ def normalize_perspective_reviews(value):
             "skill": (item.get("skill").strip()
                       if isinstance(item.get("skill"), str) else None),
             "skill_raw": item.get("skill"),
-            "extra_keys": sorted(
-                k for k in item
-                if k not in ("perspective", "status", "reason",
-                             "requirements", "depth", "skill")),
+            "ux_answers": answers,
+            "ux_answers_raw": answers_raw,
+            "extra_keys": sorted(k for k in item if k not in allowed),
         })
     return out
 
@@ -718,7 +896,7 @@ def bdd_signals(req):
     """이 REQ에 BDD 판정 기록이 필요한 신호 목록.
 
     제목·목적·여정·정책 규칙에서만 찾는다. exceptions/acceptance는
-    모든 개발 REQ에 있어 신호로 세면 전부 판정 대상이 되므로 제외한다.
+    모든 SRS에 있어 신호로 세면 전부 판정 대상이 되므로 제외한다.
     """
     parts = [str(req.get("title") or ""), str(req.get("purpose") or ""),
              str(req.get("journey") or "")]
@@ -810,6 +988,234 @@ def code_path_matches(code_path, changed_file):
     if changed == entry.rstrip("/"):
         return True
     return changed.startswith(entry.rstrip("/") + "/")
+
+
+# RFP-SRS-인터페이스 계약-BDD 구조.
+# RFP(planning, RFP-)가 왜·무엇을 만족해야 하는지의 단위,
+# SRS(development, SRS-)가 서브 태스크 단위다. 구형 REQ-도 읽는다. SRS는 covers로
+# RFP를 N:M으로 덮고(구 source_requirements와 합쳐 읽는다),
+# modules로 담당 모듈을, owner/status/estimate로 담당·공정율을 갖는다.
+# 최상위 interfaces가 서브 태스크 간 인터페이스 계약이다:
+# 제공 모듈 -> 계약(IF-) -> 사용 모듈, 연산·이벤트마다
+# 요청·응답·오류를 적는다. BDD 시나리오(AC format: scenario)는
+# interfaces: [IF-...]로 계약을 검증할 뿐, BDD 자체가
+# 인터페이스 정의는 아니다. interfaces/covers/modules가 없는
+# 기존 seed는 그대로 동작한다 (하위호환).
+INTERFACE_KINDS = ("operation", "event")
+
+
+def covers_of(req):
+    """SRS가 덮는 RFP ID 목록. covers+source_requirements 합집합."""
+    out = []
+    if not isinstance(req, dict):
+        return out
+    for field in ("source_requirements", "covers"):
+        for ref in _str_list(req.get(field)):
+            if ref not in out:
+                out.append(ref)
+    return out
+
+
+def modules_of(req):
+    """SRS 담당 모듈 목록 (modules 목록 또는 module 단수)."""
+    if not isinstance(req, dict):
+        return []
+    out = []
+    for field in ("modules", "module"):
+        for name in _str_list(req.get(field)):
+            if name not in out:
+                out.append(name)
+    return out
+
+
+def _operation_list(value):
+    if value is None:
+        return []
+    if isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return [{"name": "", "kind": None, "request": "",
+                 "response": "", "errors": [], "raw": value}]
+    out = []
+    for item in value:
+        if not isinstance(item, dict):
+            out.append({"name": str(item).strip(), "kind": None,
+                        "request": "", "response": "", "errors": [],
+                        "raw": item})
+            continue
+        kind = str(item.get("kind") or item.get("type")
+                   or "operation").strip().lower()
+        kind = {"연산": "operation", "이벤트": "event"}.get(kind, kind)
+        out.append({
+            "name": str(item.get("name") or "").strip(),
+            "kind": kind,
+            "request": str(item.get("request") or "").strip(),
+            "response": str(item.get("response") or "").strip(),
+            "errors": _str_list(item.get("errors")
+                                or item.get("error")),
+        })
+    return out
+
+
+def normalize_interfaces(seed):
+    """최상위 interfaces(인터페이스 계약) 정규화. 없으면 빈 목록."""
+    value = seed.get("interfaces") if isinstance(seed, dict) else None
+    if value is None:
+        return []
+    if isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return [{"id": None, "title": "", "provider_module": "",
+                 "consumer_modules": [], "provider_srs": [],
+                 "consumer_srs": [], "operations": [],
+                 "code_paths": [], "raw": value}]
+    out = []
+    for item in value:
+        if not isinstance(item, dict):
+            out.append({"id": None, "title": str(item).strip(),
+                        "provider_module": "", "consumer_modules": [],
+                        "provider_srs": [], "consumer_srs": [],
+                        "operations": [], "code_paths": [],
+                        "raw": item})
+            continue
+        out.append({
+            "id": str(item["id"]).strip() if item.get("id") else None,
+            "title": str(item.get("title") or item.get("name")
+                         or "").strip(),
+            "provider_module": str(
+                item.get("provider_module") or item.get("provider")
+                or "").strip(),
+            "consumer_modules": _str_list(
+                item.get("consumer_modules")
+                or item.get("consumer_module")
+                or item.get("consumers")),
+            "provider_srs": _str_list(item.get("provider_srs")),
+            "consumer_srs": _str_list(item.get("consumer_srs")),
+            "operations": _operation_list(item.get("operations")
+                                          or item.get("operation")),
+            "code_paths": normalize_code_paths(item.get("code_paths")),
+            "code_paths_raw": item.get("code_paths"),
+        })
+    return out
+
+
+def _requirements_of(seed):
+    reqs = seed.get("requirements") if isinstance(seed, dict) else None
+    if not isinstance(reqs, list):
+        reqs = seed.get("tasks") if isinstance(seed, dict) else None
+    if not isinstance(reqs, list):
+        return []
+    return [r for r in reqs if isinstance(r, dict) and r.get("id")]
+
+
+def _estimate_weight(req):
+    value = req.get("estimate")
+    if isinstance(value, (int, float)) and not isinstance(value, bool) \
+            and value > 0:
+        return float(value)
+    return 1.0
+
+
+def rfp_progress(seed):
+    """RFP별 공정율: 덮는 SRS 서브 태스크 estimate 가중.
+
+    estimate가 숫자면 그 값, 아니면 1로 센다. SRS가 없으면
+    total 0·rate 0.0이며, 없는 공정율을 추정하지 않는다.
+    """
+    reqs = _requirements_of(seed)
+    subtasks = {}
+    for req in reqs:
+        if requirement_kind_of(req) != "development":
+            continue
+        for rfp_id in covers_of(req):
+            subtasks.setdefault(rfp_id, []).append(req)
+    out = []
+    for req in reqs:
+        if requirement_kind_of(req) != "planning":
+            continue
+        rid = str(req["id"])
+        subs = subtasks.get(rid, [])
+        total_weight = sum(_estimate_weight(r) for r in subs)
+        done_weight = sum(_estimate_weight(r) for r in subs
+                          if str(r.get("status") or "").strip().lower()
+                          == "done")
+        out.append({
+            "id": rid, "title": str(req.get("title") or ""),
+            "subtasks": [str(r["id"]) for r in subs],
+            "done": sum(1 for r in subs
+                        if str(r.get("status") or "").strip().lower()
+                        == "done"),
+            "total": len(subs),
+            "rate": round(done_weight / total_weight, 4)
+            if total_weight else 0.0,
+        })
+    return out
+
+
+def bdd_scenarios_of(seed, interface_ids=None):
+    """BDD 시나리오(AC scenario) 목록. interface_ids면 그 계약 연결만."""
+    wanted = set(interface_ids) if interface_ids else None
+    out = []
+    for req in _requirements_of(seed):
+        for ac in normalize_acceptance(req.get("acceptance"),
+                                       req.get("id")):
+            if ac.get("format") != "scenario":
+                continue
+            if wanted is not None and not (
+                    wanted & set(ac.get("interfaces") or [])):
+                continue
+            out.append({"id": ac.get("id"), "req_id": str(req["id"]),
+                        "scenario_type": ac.get("scenario_type"),
+                        "given": ac.get("given", ""),
+                        "when": ac.get("when", ""),
+                        "then": ac.get("then", ""),
+                        "interfaces": list(ac.get("interfaces") or []),
+                        "verification": list(
+                            ac.get("verification") or [])})
+    return out
+
+
+def contract_impact(seed, interface_ids):
+    """계약 변경 영향: 영향 SRS·RFP·연결 BDD 시나리오 추적.
+
+    영향 SRS는 provider_srs/consumer_srs, 제공·사용 모듈을 담당하는
+    SRS(modules 일치), 그 계약을 검증하는 BDD 시나리오를 가진 SRS다.
+    """
+    wanted = [str(v).strip() for v in (interface_ids or [])
+              if str(v).strip()]
+    interfaces = {i["id"]: i for i in normalize_interfaces(seed)
+                  if i.get("id")}
+    reqs = _requirements_of(seed)
+    by_id = {str(r["id"]): r for r in reqs}
+    scenarios = bdd_scenarios_of(seed, wanted)
+    srs_ids = []
+    for if_id in wanted:
+        item = interfaces.get(if_id)
+        if not item:
+            continue
+        candidates = list(item["provider_srs"]) + list(
+            item["consumer_srs"])
+        modules = {item["provider_module"]} | set(
+            item["consumer_modules"])
+        modules.discard("")
+        for req in reqs:
+            if requirement_kind_of(req) == "development" and \
+                    modules & set(modules_of(req)):
+                candidates.append(str(req["id"]))
+        candidates += [s["req_id"] for s in scenarios
+                       if if_id in s["interfaces"]]
+        for rid in candidates:
+            if rid in by_id and rid not in srs_ids and \
+                    requirement_kind_of(by_id[rid]) == "development":
+                srs_ids.append(rid)
+    srs_ids.sort()
+    rfp_ids = []
+    for rid in srs_ids:
+        for ref in covers_of(by_id[rid]):
+            if ref in by_id and ref not in rfp_ids:
+                rfp_ids.append(ref)
+    return {"interfaces": wanted, "srs": srs_ids,
+            "rfp": sorted(rfp_ids), "bdd_scenarios": scenarios}
 
 
 def main(argv=None):

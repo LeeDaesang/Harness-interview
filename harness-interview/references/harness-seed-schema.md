@@ -90,13 +90,23 @@ memory:
   enabled: true
   max_lines: 150
 
-pr:                      # PR 자동화 (선택). 섹션 자체가 없으면 automation: none과 동일 (기존 동작)
+platform:                # 연계 플랫폼 (선택, 인터뷰에서 고름). 없으면 github(구버전 호환)
+  provider: github       # github(gh PR·Actions) | gitlab(glab MR·.gitlab-ci.yml) | none(연계 없음: PR/MR·PM full·CI 게이트와 함께 쓰면 거부). 계정은 사용자 CLI 로그인, 토큰 미저장
+
+pr:                      # PR/MR 자동화 (선택). 섹션 자체가 없으면 automation: none과 동일 (기존 동작)
   automation: draft      # none(0, 기본) | draft(1) | ready(2) | auto-merge(3). 단계 표는 아래 규칙 참고
   base_branch: main      # PR 대상 브랜치 (기본 main). 이 브랜치에서는 create_pr.py 실행 거부
   branch_prefix: feature/  # 작업 브랜치 접두사 (기본 feature/)
   labels: []             # 2·3단계에서 PR에 붙일 라벨
   reviewers: []          # 2·3단계 리뷰어. 비우면 CODEOWNERS에 맡김
   merge_method: squash   # squash | merge | rebase (기본 squash). 3단계 자동 머지에서 사용
+
+deployment:
+  target: none  # none|staging|staging+production (CD 기록. 운영은 위험 수용·승인자·승인 증거 필수)
+  tool: manual  # manual|github-actions-environment|gitlab-environments|external (배포 도구는 만들지 않고 기록·연결만)
+  tool_name: ""  # external일 때 도구 이름(예: ArgoCD)
+  rollback: ""  # 롤백 방법 한 줄 (target이 none이 아니면 필수)
+  measure: ""  # 배포 후 성공 지표 측정 담당·시점 (target이 none이 아니면 필수)
 
 pm:                      # 요구사항 PM (선택). 섹션 자체가 없으면 mode: none과 동일 (기존 동작)
   mode: basic            # none(기본) | basic(선권고) | full. 모드 표는 아래 규칙 참고
@@ -227,7 +237,7 @@ interview:
 
   기본값은 `base_branch: main`, `branch_prefix: feature/`, `labels: []`,
   `reviewers: []`, `merge_method: squash`다. `automation`과 `merge_method`는
-  위 허용값만 받는다. PR 자동화는 GitHub + `gh` CLI 전제이며 GitLab은 지원하지 않는다.
+  위 허용값만 받는다. PR/MR 자동화는 `platform.provider`(github=`gh` PR, gitlab=`glab` MR, none=연계 없음) 전제이며 계정 연결은 사용자 CLI 로그인, 토큰 미저장이다.
 - `pr.automation: auto-merge`는 `interview.risk_acceptance`에 `target: auto-merge` 구조화 항목과
   `interview.approver`, 승인 외부 증거 `interview.approval_evidence`가 모두 있어야 한다.
   하나라도 없으면 validate_seed.py와 render_harness.py가 거부하며,
@@ -267,7 +277,7 @@ interview:
   아무것도 출력하지 않는다. PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed
   `pm.mode` > `none`. 파일 기반 보고이며 대시보드는 생성 시점 기준·
   실시간이 아니다. GitHub Issues 연동은
-  GitHub + `gh` CLI 전제이며 GitLab/Jira는 지원하지 않는다.
+  `platform.provider`의 GitHub(`gh`)/GitLab(`glab`) 전제이며 Jira는 지원하지 않고 토큰은 저장하지 않는다.
 - spec-seed 요구사항 PM 필드: `owner`, `due`(YYYY-MM-DD), `milestone`,
   `estimate`(선택), `status`(`todo|in-progress|in-review|done|blocked`),
   대시보드 표시 필드(1.6.0, 선택): `links: {doc, pr}`(또는 `doc_url`/`pr_url`),
@@ -344,8 +354,8 @@ seed 결정이 어떤 파일로 반영되는지 한눈에 보는 표다. 표에 
   `development`(개발 요구사항). 없으면 기존 파일 호환을 위해
   `development`로 취급한다. 한국어 `기획`/`개발`도 읽을 수 있지만
   새 파일에는 영문 값을 쓴다.
-- `source_requirements`: 개발 REQ의 근거 기획 REQ ID 목록.
-  예: `source_requirements: ["REQ-001"]`. `derived_from`에도 같은 ID를
+- `source_requirements`: SRS의 근거 RFP 요구사항 ID 목록.
+  예: `covers: ["RFP-001"]`. `derived_from`에도 같은 ID를
   기록해 그래프와 문서에서 추적한다.
 - `interview.mode`: `easy`(쉬운 모드, 기본 권고) | `expert`(전문가 모드).
   인터뷰 시작 때 선택해 기록하고 다음 세션에도 유지한다. 중간에
@@ -382,7 +392,11 @@ seed 결정이 어떤 파일로 반영되는지 한눈에 보는 표다. 표에 
   상세 UX는 접근성·디자인 시스템 재사용·형태별 질문까지 묻는다.
   policy.json에 `ux_depth`로, interview-state에 `ux_depth`로
   기록되고, design 기록의 `depth`와 맞지 않거나 기록이 없으면
-  req_check가 P1로 잡는다.
+  req_check가 P1로 잡는다. 화면 있는 형태에서는 `ux_depth`가
+  미기록이거나 `not_applicable`이어도 design `not_applicable`
+  기록이면 P1이다(화면 없는 형태의 `not_applicable`+사유는 허용).
+  로그인 페이지·대시보드 화면·화면 전환 같은 화면·페이지 복합
+  키워드도 디자인 신호다.
 - `interview.ux_design_skill`: `unset` | `auto`(선권고) | `none`.
   인터뷰 단계에서 설치된 외부 UX 설계 스킬(예: ui-ux-pro-max)을
   참고할지 고른다. auto면 스타일·팔레트·폰트·UX 규칙을 근거로
@@ -400,6 +414,25 @@ seed 결정이 어떤 파일로 반영되는지 한눈에 보는 표다. 표에 
   참고한 이름은 `interview.frontend_design_skill_name`에 남긴다.
   스킬은 동봉·복사하지 않는다. policy·state에 같은 이름으로
   기록된다.
+- `interview.code_map_tool`: `unset`(아직 안 고름, 기본 꺼짐) |
+  `none`(꺼짐 확정, 선권고) | `builtin`(내장 코드 지도 수동 생성) |
+  `spannercg`(외부 SpannerCG 조언 전용 참고). 용도는 심볼·호출
+  경로·영향 범위 조회와 다중 저장소 조회이며, 큰 브라운필드
+  저장소에서 영향 범위를 물을 때 적합하고 작은 저장소에서는 이득이
+  없을 수 있다. 전문가 모드·팀 프로젝트에서만 묻고, 쉬운 모드·
+  초보자 프리셋에서는 묻지 않고 `none`으로 기록한다(프리셋에서
+  벗어난 값은 거부). SpannerCG는 동봉·자동 설치하지 않는다.
+  선택하면 다운로드(npm `@google-cloud/spannercg`, 버전 핀, Node.js
+  22.16+)·설치 안내를 제시해 사용자가 직접 설치하고, 설치 확인
+  후에만 참고한다. 팀 공용은 Spanner Enterprise 인스턴스(과금·
+  gcloud 인증·CI 동기화), 로컬 단독은 Docker Spanner Omni(자원
+  부담·Windows 공식 지원 없음)가 필요하다. 없으면 내장 코드
+  지도로 폴백한다. 실제로 참고한 이름은
+  `interview.code_map_tool_name`에 `spannercg`로 남기고, 폴백·
+  미참고면 비운다. 조언 전용이라 게이트·완료 판정 근거로 쓰지
+  않으며, 낡은 그래프는 수정 전 원본 확인으로 보완하고,
+  `--store-source` 기본 끔과 비밀 파일 제외 확인 전 민감 저장소
+  연결 금지를 지킨다. policy·state에 같은 이름으로 기록된다.
 - `interview.product_kind`: `unset` | `game`(게임) |
   `data-management`(정보 관리) | `commerce`(쇼핑/결제) |
   `content`(콘텐츠/미디어) | `work-tool`(업무 도구) |

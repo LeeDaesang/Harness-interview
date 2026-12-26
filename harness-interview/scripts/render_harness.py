@@ -91,17 +91,18 @@ from _gate import (HARNESS_DIM_MIN, HARNESS_WEIGHTS, NAME_RE,
                    apply_mcp_registry, check_write_path, evaluate, load_seed,
                    implementation_confirmed, mcp_registry_of,
                    normalize_implementation, normalize_interview_mode,
+                   normalize_code_map_tool,
                    normalize_frontend_design_skill,
                    normalize_product_kind, PRODUCT_KIND_LABELS,
                    normalize_interview_preset, normalize_stage, normalize_ux_depth,
                    normalize_ux_design_skill,
                    normalize_model_policy,
-                   normalize_pm, normalize_pr, normalize_targets,
+                   normalize_pm, normalize_platform, normalize_pr, normalize_targets,
                    normalize_tdd, render_pm_script, tdd_confirmed,
                    validate_seed_structure)
 
 # 버전 단일 원본: manifest.yaml과 policy.json에 이 값을 기록한다.
-SKILL_VERSION = "0.11.0"
+SKILL_VERSION = "0.11.1"
 
 PRESET_PATHS = {
     "private-aks": ["k8s/**", "helm/**", "charts/**", "**/Chart.yaml"],
@@ -153,8 +154,9 @@ PRESETS = {
 }
 
 # 알려진 MCP 서버. context7은 버전을 핀한다 (@upstash/context7-mcp@1.0.0 존재 확인).
-# 무핀 npx 패키지는 실행 시점에 최신 코드가 내려받아지므로, 핀 없는 항목은
-# 경고 + policy.json 기록 대상으로 취급한다 (merge_mcp 참고).
+# 무핀 패키지(npx/uvx)·이미지(docker)·원격 URL은 실행 시점에 최신 코드가
+# 내려받아지거나 배포가 바뀌므로, 핀 없는 항목은 경고 + policy.json 기록
+# 대상으로 취급한다 (merge_mcp 참고).
 KNOWN_MCP = {
     "context7": {"command": "npx", "args": ["-y", "@upstash/context7-mcp@1.0.0"]},
 }
@@ -167,6 +169,16 @@ GITIGNORE_ENTRIES = [
     ".harness/handoff.md",
     ".harness/last-verify.json",
     ".harness/code-map.json",
+    # 비밀 파일은 git add -A로도 커밋되지 않게 제외한다 (훅은
+    # git add .env만 막고 add -A·commit -am은 통과한다).
+    # 예시 파일만 예외로 되살린다 — 순서가 중요하다.
+    ".env*",
+    "!.env.example",
+    "!.env.sample",
+    "!.env.template",
+    # 대시보드 서버 상태·로그(pid 포함)도 커밋 대상이 아니다.
+    ".harness/dashboard-server.json",
+    ".harness/dashboard-server.log",
 ]
 
 # dashboard_on_start.py는 v0.9.7에서 제거된 자동실행의 잔존 배선을
@@ -546,9 +558,11 @@ def build_guardrails(seed):
                           "(approval_evidence)와 감리 관점 검토 기록이 필수이고, "
                           "interviewer와 approver를 분리한다 (직무 분리).")
     pr = normalize_pr(seed)
+    provider = normalize_platform(seed)["provider"]
     if pr["automation"] != "none":
+        kind = "MR" if provider == "gitlab" else "PR"
         guardrails.append(
-            f"PR 자동화 단계는 {pr['automation']}다. scripts/create_pr.py로만 PR을 열고, "
+            f"{kind} 자동화 단계는 {pr['automation']}다. scripts/create_pr.py로만 {kind}을 열고, "
             "단계보다 높은 동작(예: draft 단계에서 리뷰 요청/머지)을 임의로 하지 않는다.")
     pm = normalize_pm(seed)
     if pm["mode"] != "none":
@@ -558,7 +572,7 @@ def build_guardrails(seed):
         if pm["mode"] == "full":
             guardrails.append(
                 "PM full 모드: spec-seed 승인(approval) 기록 없이 요구사항을 확정하지 않고, "
-                "GitHub 이슈는 scripts/sync_issues.py --execute로만 만든다 (기본 dry-run).")
+                f"{'GitLab' if provider == 'gitlab' else 'GitHub'} 이슈는 scripts/sync_issues.py --execute로만 만든다 (기본 dry-run).")
     guardrails.append("테스트/단언을 약화시켜 통과시키는 행위는 금지, 필요하면 보고 후 승인.")
     return guardrails
 
@@ -702,6 +716,7 @@ def build_policy(seed, seed_sha256, mcp_info=None):
             for a in seed.get("agents") or [] if isinstance(a, dict)
         ],
         "skills": [s.get("name") for s in seed.get("skills") or [] if isinstance(s, dict)],
+        "platform": normalize_platform(seed),
         "pr": normalize_pr(seed),
         "pm": normalize_pm(seed),
         "interview_mode": normalize_interview_mode(seed),
@@ -713,6 +728,8 @@ def build_policy(seed, seed_sha256, mcp_info=None):
             normalize_frontend_design_skill(seed)["mode"],
         "frontend_design_skill_name":
             normalize_frontend_design_skill(seed)["name"],
+        "code_map_tool": normalize_code_map_tool(seed)["mode"],
+        "code_map_tool_name": normalize_code_map_tool(seed)["name"],
         "product_kind": normalize_product_kind(seed)["kind"],
         "product_kind_detail": normalize_product_kind(seed)["detail"],
         "approval_evidence": (seed.get("interview") or {}).get(
@@ -760,7 +777,10 @@ def render_instruction_body(seed, skill_specs):
         lines.append("- 검증: verify.sh 없음 (seed verification.verify_script=false). "
                      "위 테스트/린트 명령을 직접 실행해 확인한다. Stop 훅 자동 검증도 없다.")
     if ci_gate_enabled(seed):
-        lines.append("- CI 게이트: `.github/workflows/harness-verify.yml` (push/PR에서 검증 실행)")
+        if normalize_platform(seed)["provider"] == "gitlab":
+            lines.append("- CI 게이트: `.gitlab-ci.yml` (push/MR 파이프라인에서 검증 실행)")
+        else:
+            lines.append("- CI 게이트: `.github/workflows/harness-verify.yml` (push/PR에서 검증 실행)")
     network_desc = network_rule_desc(seed)
     lines += ["", "## 운영 규칙",
               f"- 자율성 수준: {seed['autonomy']['level']} (위험 작업: 삭제/배포/계약 변경은 승인 필요)",
@@ -824,6 +844,56 @@ def render_instruction_body(seed, skill_specs):
         elif fe_skill["mode"] == "none":
             lines.append(
                 "- 화면 구성 스킬: 참고 안 함(내장 규칙만 사용).")
+    code_map_tool = normalize_code_map_tool(seed)
+    if code_map_tool["mode"] in ("builtin", "spannercg"):
+        lines += ["", "## 코드 지도 (조언 전용)"]
+        if code_map_tool["mode"] == "builtin":
+            lines.append(
+                "- 내장 코드 지도: 사람이 `scripts/code_map.py "
+                "generate`를 수동 실행한 프로젝트에서만 import 관계 "
+                "조언으로 참고한다. 기본 꺼짐·자동 생성 없음이며, "
+                "낡은 지도(HEAD·작업 트리 지문 불일치)는 추론에 쓰지 "
+                "않는다. 게이트·완료 판정 근거로 쓰지 않는다.")
+        else:
+            lines += [
+                "- SpannerCG(조언 전용): 용도는 심볼·호출 경로·영향 "
+                "범위(blast radius) 조회와, 팀 공용 인스턴스가 있으면 "
+                "클론하지 않은 저장소까지 보는 다중 저장소 조회다. 큰 "
+                "브라운필드 저장소에서 \"이 함수 바꾸면 어디가 깨지나\"를 "
+                "물을 때 쓰면 좋고, 검색 몇 번으로 끝나는 작은 "
+                "저장소에서는 이득이 없을 수 있다.",
+                "- 동봉·자동 설치하지 않는다. 먼저 설치 여부를 확인한다"
+                "(`spannercg` 명령 또는 MCP 도구 `spannercg_explore` "
+                "사용 가능 여부). 없으면 아래 다운로드·설치 안내를 "
+                "사용자에게 제시하고 직접 설치할지 확인한다. 임의로 "
+                "설치·인덱싱·클라우드 자원 생성을 실행하지 않는다.",
+                "- 다운로드: npm 패키지 `@google-cloud/spannercg`"
+                "(예: `npm i -g @google-cloud/spannercg@<버전 핀>`, "
+                "Node.js 22.16+ 필요), 소스·문서 "
+                "https://github.com/cloudspannerecosystem/spannercg . "
+                "버전은 확인한 값으로 고정하고 무핀 `npx -y` 설치는 "
+                "피한다. 전역 설치기 `spannercg install`은 전역 설정을 "
+                "건드리므로 프로젝트 MCP 설정 방식을 권한다.",
+                "- 설치 형태: 팀 공용이면 플랫폼 팀의 Spanner "
+                "Enterprise 인스턴스(과금·IAM·CI 동기화 운영)에 "
+                "`spannercg connect`와 gcloud 인증으로 붙고, 로컬 "
+                "단독이면 Docker Spanner Omni 컨테이너(자원 부담 큼, "
+                "Windows 공식 지원 없음)가 필요하다. 어느 쪽이든 "
+                "설치·인증·비용은 사용자가 결정한다.",
+                "- 설치 확인 후에만 참고하고, 실제로 참고했으면 seed "
+                "`interview.code_map_tool_name`에 `spannercg`를 "
+                "기록한다. 설치돼 있지 않거나 사용자가 설치하지 않으면 "
+                "내장 코드 지도(`scripts/code_map.py`, 수동 생성)로 "
+                "폴백하고 이름은 빈 값으로 둔다. 폴백해도 구현은 "
+                "막히지 않는다.",
+                "- 조언 전용이다: 게이트·완료 판정·영향 목록 추론의 "
+                "근거로 쓰지 않는다. 그래프는 마지막 동기화 기준이라 "
+                "낡을 수 있으므로 수정 전 원본 파일을 직접 확인한다. "
+                "`--store-source`는 기본 끔을 유지하고, 비밀 파일"
+                "(.env류·키 파일) 제외 패턴을 `spannercg.json`에 "
+                "명시해 제외를 확인하기 전에는 민감 저장소에 붙이지 "
+                "않는다(MCP 조회 결과는 보호 훅을 거치지 않는다).",
+            ]
     for name in preset_names(seed):
         _fname, title, bullets = PRESETS[name]["rules"]
         lines += ["", f"## 프리셋 규칙 — {title} ({name})"]
@@ -927,23 +997,29 @@ def render_instruction_body(seed, skill_specs):
         for skill in skill_specs:
             lines.append(f"- {skill['name']}: {skill.get('purpose', '')}")
     pr = normalize_pr(seed)
+    provider = normalize_platform(seed)["provider"]
     if pr["automation"] != "none":
+        kind = "MR" if provider == "gitlab" else "PR"
+        cli = "glab" if provider == "gitlab" else "gh"
+        platform_name = "GitLab" if provider == "gitlab" else "GitHub"
         stage_desc = {
-            "draft": "1단계(draft): push + Draft PR까지 자동, Ready 전환·리뷰 요청·머지는 사람",
-            "ready": "2단계(ready): PR + 리뷰어/라벨 + CI 체크 대기까지 자동, 머지는 사람",
-            "auto-merge": "3단계(auto-merge): CI 체크 통과 시 자동 머지 (위험 수용 기록 참조)",
+            "draft": f"1단계(draft): push + Draft {kind}까지 자동, Ready 전환·리뷰 요청·머지는 사람",
+            "ready": f"2단계(ready): {kind} + 리뷰어/라벨 + CI 체크 대기까지 자동, 머지는 사람",
+            "auto-merge": f"3단계(auto-merge): CI 체크 통과 시 자동 머지 (위험 수용 기록 참조)",
         }[pr["automation"]]
-        lines += ["", "## PR 자동화",
+        lines += ["", f"## {kind} 자동화 ({platform_name})",
                   f"- 단계: {stage_desc}",
                   f"- 실행: `python3 scripts/create_pr.py` (미리보기: `--dry-run`), "
                   f"베이스 `{pr['base_branch']}`, 브랜치 접두사 `{pr['branch_prefix']}`, "
                   f"머지 방식 {pr['merge_method']}",
-                  "- 전제: GitHub + gh CLI 인증 + push 권한. GitLab 미지원."]
+                  f"- 전제: {platform_name} + {cli} CLI 로그인(사용자 계정 연결, 토큰은 저장하지 않음) + push 권한."]
     pm = normalize_pm(seed)
     if pm["mode"] != "none":
         mode_desc = {
             "basic": "basic: 담당·기한·마일스톤·진행현황 보고",
-            "full": "full: basic + 승인 게이트 + GitHub Issues 연동",
+            "full": "full: basic + 승인 게이트 + "
+                    + ("GitLab" if provider == "gitlab" else "GitHub")
+                    + " Issues 연동",
         }[pm["mode"]]
         lines += ["", "## 요구사항 PM",
                   f"- 모드: {mode_desc}",
@@ -988,8 +1064,8 @@ def render_instruction_body(seed, skill_specs):
         if pm["mode"] == "full":
             lines += ["- 승인 게이트: spec-seed approval(approver/approved_at) 기록 없이는 "
                       "render_specs가 거부한다.",
-                      "- GitHub Issues: `python3 scripts/sync_issues.py`는 dry-run이 기본이며 "
-                      "`--execute`일 때만 실제로 만든다. GitLab/Jira 미지원."]
+                      f"- {'GitLab' if provider == 'gitlab' else 'GitHub'} Issues: `python3 scripts/sync_issues.py`는 dry-run이 기본이며 "
+                      "`--execute`일 때만 실제로 만든다. 계정 연결은 사용자 CLI 로그인을 쓰고 토큰은 저장하지 않는다."]
     lines += ["", "## 하네스 소스 오브 트루스",
               "- 결정 기록: `harness-seed.yaml` (변경 시 재인터뷰 후 갱신)",
               "- 기계 판독 정책: `.harness/policy.json` (doctor 대조용, 직접 수정 금지)",
@@ -1093,11 +1169,33 @@ def render_claude_md(seed, skill_specs):
 def render_agents_md(seed, skill_specs):
     return render_instruction_md(seed, skill_specs, "codex")
 
+def _env_deny_patterns(deny_paths):
+    """Claude settings/sandbox용 .env 계열 패턴 확장.
+
+    리터럴 .env만으로는 .env.local·하위 폴더 .env가 매칭되지
+    않는다. 보호 훅은 deny_paths와 무관하게 .env*를 항상 막으므로
+    settings도 같은 범위를 패턴으로 deny한다 (훅 미신뢰·미로드 시
+    최종 방어선). Claude deny는 allow보다 우선해 .env.example류
+    예외를 settings에서 되살릴 수 없다 — 예시 파일도 settings
+    단계에서는 막히고, 훅 허용과 다름을 문서에 명시한다.
+    seed가 명시로 deny한 예시는 그대로 둔다.
+    """
+    patterns = []
+    for stem in (".env", ".envrc"):
+        patterns += [f"**/{stem}", f"**/{stem}.*"]
+    return patterns
+
+
 def render_settings(seed):
     perm = seed["permission"]
     deny = []
-    for path in perm.get("deny_paths") or []:
+    deny_paths = [str(p) for p in perm.get("deny_paths") or []]
+    for path in deny_paths:
         deny += [f"Read({path})", f"Edit({path})", f"Write({path})"]
+    for pattern in _env_deny_patterns(deny_paths):
+        deny += [f"Read({pattern})", f"Edit({pattern})",
+                 f"Write({pattern})"]
+    deny = list(dict.fromkeys(deny))
     deny += [f"Bash({c}:*)" for c in perm.get("deny_commands") or []]
     permissions = {"deny": deny}
     network = network_policy(seed)
@@ -1154,6 +1252,9 @@ def render_settings(seed):
     # 않는다. 실제 강제는 플랫폼/세션이 결정하므로 doctor가 설정
     # 반영까지 검증하고, 실제 active 여부는 세션에서 확인한다.
     deny_read = [str(p) for p in perm.get("deny_paths") or []]
+    # .env.local·하위 .env까지 패턴으로 넓힌다 (settings deny와 동일 범위)
+    deny_read = list(dict.fromkeys(
+        deny_read + _env_deny_patterns(deny_read)))
     if deny_read:
         sandbox["filesystem"] = {"denyRead": deny_read}
     return {
@@ -1557,6 +1658,13 @@ def render_managed_readme(seed):
 """
 
 
+# 생성 CI의 checkout 액션은 이동 가능한 태그(@v4)가 아니라 커밋 SHA로
+# 핀한다. SHA는 v4.4.0 태그가 가리키는 커밋으로 웹에서 교차 확인한 값
+# (2026-12-26). 올릴 때는 새 태그의 커밋 SHA를 확인해 주석과 함께 바꾼다.
+CHECKOUT_ACTION = ("actions/checkout@"
+                   "11d5960a326750d5838078e36cf38b85af677262 # v4.4.0")
+
+
 def render_ci_workflow(seed, warnings=None):
     if verify_enabled(seed):
         run_lines = ["        run: ./verify.sh"]
@@ -1581,13 +1689,59 @@ def render_ci_workflow(seed, warnings=None):
         "# 직접 수정하면 재렌더 때 .new 제안으로 돌아옵니다. 변경은 seed에서 하세요.",
         "name: harness-verify",
         "on: [push, pull_request]",
+        # 최소 권한: 검증만 하므로 읽기 전용. checkout 자격증명도
+        # 워크스페이스에 남기지 않는다 (후속 스텝·스크립트 유출 방지).
+        "permissions:",
+        "  contents: read",
         "jobs:",
         "  verify:",
         "    runs-on: ubuntu-latest",
+        "    timeout-minutes: 30",
         "    steps:",
-        "      - uses: actions/checkout@v4",
+        f"      - uses: {CHECKOUT_ACTION}",
+        "        with:",
+        "          persist-credentials: false",
         "      - name: verify",
         *run_lines,
+        "",
+    ])
+
+
+def render_gitlab_ci(seed, warnings=None):
+    """GitLab CI 게이트(.gitlab-ci.yml): MR·브랜치 파이프라인 verify."""
+    if verify_enabled(seed):
+        script_lines = ["    - ./verify.sh"]
+    else:
+        stack = seed.get("stack", {}) if isinstance(
+            seed.get("stack"), dict) else {}
+        cmds = [c for c in (stack.get("lint_cmd"), stack.get("test_cmd")) if c]
+        vacuous = [c for c in cmds if _vacuous_cmd(c)]
+        if vacuous:
+            if warnings is not None:
+                warnings.append(
+                    "CI 폴백 명령이 공허합니다 (" + ", ".join(vacuous)
+                    + ") — verify.sh와 같은 공허 검사를 적용해 CI가 "
+                    "실패하도록 생성합니다. 실제 검사 명령으로 바꾸세요.")
+            script_lines = ["    - echo '[ci] 공허한 검증 명령 거부' && exit 1"]
+        elif cmds:
+            script_lines = [f"    - {c}" for c in cmds]
+        else:
+            script_lines = ["    - echo '[ci] 실행할 검증 명령이 seed에 없습니다 — stack.lint_cmd/test_cmd를 채우세요' && exit 1"]
+    return "\n".join([
+        "# harness-interview 생성 — seed verification.ci_gate=true",
+        "# 직접 수정하면 재렌더 때 .new 제안으로 돌아옵니다. 변경은 seed에서 하세요.",
+        "workflow:",
+        "  rules:",
+        '    - if: $CI_PIPELINE_SOURCE == "merge_request_event"',
+        "    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS",
+        "      when: never",
+        "    - if: $CI_COMMIT_BRANCH",
+        "stages: [verify]",
+        "harness-verify:",
+        "  stage: verify",
+        "  timeout: 30m",
+        "  script:",
+        *script_lines,
         "",
     ])
 
@@ -3462,7 +3616,9 @@ def _analyze_command(words, seg, env, prefix_env, ctx, depth, pipe_prev,
     skip_words = set()
     if head == "git" and git_sub in ("grep", "log", "show", "diff",
                                      "stash", "archive",
-                                     "format-patch"):
+                                     "format-patch", "diff-tree",
+                                     "diff-index", "diff-files",
+                                     "cat-file"):
         if git_ambiguous or PLACEHOLDER_RE.search(git_base or ""):
             # -C/--work-tree 값이 변수·치환이면 기준 경로를 확정할
             # 수 없다 (합친 뒤 경로에 placeholder가 남는 형태 포함).
@@ -4241,7 +4397,8 @@ def _find_exec_blocked(effective, sub, ctx=None):
     if sub_head == "git":
         git_sub, _at, _base, _amb = _git_subcommand(sub)
         if git_sub not in ("grep", "log", "show", "diff", "stash",
-                           "archive", "format-patch"):
+                           "archive", "format-patch", "diff-tree",
+                           "diff-index", "diff-files", "cat-file"):
             return None
     elif sub_head not in _READER_HEADS:
         return None
@@ -4287,7 +4444,8 @@ def _find_exec_blocked(effective, sub, ctx=None):
         roots = ["."]
     use_includes = includes if includes and not has_or else None
     if git_sub in ("log", "show", "diff", "stash", "archive",
-                   "format-patch"):
+                   "format-patch", "diff-tree", "diff-index",
+                   "diff-files", "cat-file"):
         # 패치 명령은 파일시스템 범위가 아니라 추적·이력 기준으로
         # 판정하므로, find 범위를 공급 범위로 넘기고 여기서 막지
         # 않는다 (미추적 .env만 있으면 허용, 이력에 있으면 차단).
@@ -4336,6 +4494,130 @@ def _git_run(base, argv, git_env=None):
     return proc.returncode, lines, proc.stderr or ""
 
 
+def _git_cat_file_blocked(args, base=".", segment_env=None,
+                          supplied=False):
+    """git cat-file이 보호 파일 내용을 출력하면 차단 사유.
+
+    -p/--batch만 내용을 출력한다 (-t/-s/-e/--batch-check는 정보만).
+    blob 해시는 rev-list --objects --all과 인덱스(ls-files --stage)
+    로 경로에 매핑해 판정하고, 매핑이 안 되는데 보호 파일이
+    추적·이력에 있으면 fail-closed다. --batch는 stdin 해시 목록을
+    알 수 없어 같은 기준으로 막는다. commit/tree/tag 출력은
+    이름·해시뿐이라 허용한다.
+    """
+    content = False
+    batch = False
+    operands = []
+    end_opts = False
+    for token in args:
+        if end_opts or not token.startswith("-") or token == "-":
+            operands.append(token)
+            continue
+        if token == "--":
+            end_opts = True
+            continue
+        name = token.partition("=")[0]
+        if name == "--help":
+            return None
+        if name in ("--batch", "--batch-command"):
+            content = True
+            batch = True
+        elif name in ("--batch-check", "--batch-all-objects",
+                      "--unordered", "--buffer", "--follow-symlinks",
+                      "--filters", "--textconv"):
+            if name == "--batch-all-objects":
+                batch = True  # --batch와 함께면 전체 객체 출력
+        elif name.startswith("--path"):
+            pass
+        elif token.startswith("--"):
+            pass  # 모르는 긴 옵션은 git이 오류로 끝낸다
+        else:
+            for ch in token[1:]:
+                if ch == "p":
+                    content = True
+    if not content:
+        return None
+    message = ("보호 경로 차단: git cat-file로 보호 파일 내용을 "
+               "출력할 수 있습니다. 경로를 직접 지정해 안전한 "
+               "파일만 읽으세요 (예: git cat-file -p HEAD:src/app.py).")
+    git_env = {}
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+                "GIT_OBJECT_DIRECTORY",
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"):
+        value = (segment_env or {}).get(key)
+        if value is None:
+            continue
+        if PLACEHOLDER_RE.search(str(value)):
+            return message
+        git_env[key] = str(value)
+    base_expanded = os.path.expanduser(base or ".")
+    if not os.path.isdir(base_expanded) and not git_env:
+        return None
+    rc, _lines, err = _git_run(base, ["rev-parse", "--git-dir"],
+                               git_env)
+    if rc != 0:
+        if "not a git repository" in err:
+            return None
+        return message
+
+    def protected_exists():
+        rc2, lines, _e = _git_run(
+            base, ["log", "--pretty=format:", "--name-only",
+                   "--all"], git_env)
+        names = [line.strip() for line in lines if line.strip()]
+        rc3, lines3, _e3 = _git_run(
+            base, ["ls-files", "--cached"], git_env)
+        names += [line.strip() for line in lines3 if line.strip()]
+        return any(_path_blocked_text(name) for name in names)
+
+    if batch or (supplied and not operands):
+        # stdin 해시 목록·전체 객체·xargs 공급 목록은 범위를
+        # 확정할 수 없다
+        return message if protected_exists() else None
+    # 해시 → 경로 매핑 (이력 전체 + 인덱스)
+    hash_paths = {}
+    rc2, lines, _e = _git_run(
+        base, ["rev-list", "--objects", "--all"], git_env)
+    for line in lines:
+        parts = line.split(None, 1)
+        if len(parts) == 2:
+            hash_paths.setdefault(parts[0], []).append(parts[1])
+    rc3, lines3, _e3 = _git_run(
+        base, ["ls-files", "--stage"], git_env)
+    for line in lines3:
+        meta, _tab, path = line.partition("\t")
+        fields = meta.split()
+        if len(fields) >= 2 and path:
+            hash_paths.setdefault(fields[1], []).append(path)
+    for operand in operands:
+        if PLACEHOLDER_RE.search(operand):
+            return message
+        if ":" in operand and not re.match(r"^[A-Za-z]:[\\/]",
+                                           operand):
+            # rev:경로 / :단계:경로 — 경로 부분으로 판정
+            path = operand.rsplit(":", 1)[-1]
+            if path and _path_blocked_text(path):
+                return message
+            continue
+        rc4, type_lines, _e4 = _git_run(
+            base, ["cat-file", "-t", operand], git_env)
+        if rc4 != 0 or not type_lines:
+            continue  # 없는 객체는 명령 자체가 오류로 끝난다
+        if type_lines[0].strip() != "blob":
+            continue  # commit/tree/tag는 이름·해시만 출력
+        rc5, hash_lines, _e5 = _git_run(
+            base, ["rev-parse", "--verify", "--quiet",
+                   operand + "^{blob}"], git_env)
+        full = hash_lines[0].strip() if rc5 == 0 and hash_lines \
+            else operand
+        paths = hash_paths.get(full) or hash_paths.get(operand) or []
+        if any(_path_blocked_text(path) for path in paths):
+            return message
+        if not paths and protected_exists():
+            return message  # 매핑 불가 blob은 fail-closed
+    return None
+
+
 def _git_history_blocked(sub, args, base=".", supplied=False,
                          supply_scope=None, segment_env=None):
     """git log/show/diff/stash/archive/format-patch가 보호 파일을
@@ -4362,7 +4644,12 @@ def _git_history_blocked(sub, args, base=".", supplied=False,
     --quiet는 diff/stash에서만 패치를 억제한다.
     git 저장소가 아니면 명령 자체가 오류로 끝나므로 허용하고,
     저장소인데 판정에 실패하면 fail-closed로 차단한다.
+    plumbing(diff-tree/diff-index/diff-files)도 같은 기준으로
+    판정하고, cat-file은 _git_cat_file_blocked가 맡는다.
     """
+    if sub == "cat-file":
+        return _git_cat_file_blocked(args, base, segment_env,
+                                     supplied=supplied)
     patch = sub in ("show", "diff", "archive", "format-patch")
     explicit_patch = False
     weak_patch = False  # --cc/-c/--remerge-diff: log 단독 유발
@@ -4378,6 +4665,7 @@ def _git_history_blocked(sub, args, base=".", supplied=False,
     include_untracked = False
     list_only = False
     remote = False
+    stdin_input = False  # diff-tree --stdin: 커밋 목록을 알 수 없음
     operands = []
     excludes = []
     end_opts = False
@@ -4447,6 +4735,8 @@ def _git_history_blocked(sub, args, base=".", supplied=False,
                 stash_trigger = True
             elif name == "--list":
                 list_only = True
+            elif name == "--stdin":
+                stdin_input = True
             elif name in ("--include-untracked", "--only-untracked"):
                 include_untracked = True
             elif name in ("--cached", "--staged"):
@@ -4540,7 +4830,8 @@ def _git_history_blocked(sub, args, base=".", supplied=False,
             patch = True
         else:
             return None
-    elif sub in ("log", "show", "diff") and not pickaxe:
+    elif sub in ("log", "show", "diff", "diff-tree", "diff-index",
+                 "diff-files") and not pickaxe:
         if patch_suppressed or (quiet and sub == "diff"):
             patch = False
         elif parallel_metadata and not explicit_patch:
@@ -4767,6 +5058,21 @@ def _git_history_blocked(sub, args, base=".", supplied=False,
                 names = add_tree(rev, tolerate=(rev == "HEAD"))
                 if names or rev != "HEAD":
                     add_tree(rev + "^", tolerate=True)
+    elif sub == "diff-tree":
+        if stdin_input or not revs:
+            # 커밋 목록을 stdin으로 받거나 rev가 없으면 이력 전체
+            add_history(["--all"])
+        elif any(".." in rev for rev in revs):
+            add_history(revs)
+        else:
+            for rev in revs:
+                add_tree(rev)
+                add_tree(rev + "^", tolerate=True)
+    elif sub in ("diff-index", "diff-files"):
+        add_names(["ls-files", "--cached"])
+        if sub == "diff-index":
+            add_tree(revs[0] if revs else "HEAD",
+                     tolerate=not revs)
     else:  # diff
         range_revs = [rev for rev in revs if ".." in rev]
         plain_revs = [rev for rev in revs if ".." not in rev]
@@ -6347,6 +6653,106 @@ def _shell_comment_text(text):
     return " ".join(str(text or "").split())
 
 
+# 테스트 0건 통과 판정 패턴. 명령이 종료 코드 0이어도 실제로는 테스트가
+# 하나도 실행되지 않은 출력(gradle test NO-SOURCE, go [no test files] 등)은
+# 검사가 아니다. 반대로 실제 실행 증거가 하나라도 있으면(멀티모듈 일부만
+# 0건 등) 0건으로 보지 않는다. 패턴은 verify.sh의 grep -E와 파이썬 re가
+# 같은 문자열을 공유하므로 양쪽에서 통하는 표기만 쓴다 ([[:space:]] 등).
+_GRADLE_TEST_TASK = (r"> Task :([A-Za-z0-9_.-]+:)*"
+                     r"([A-Za-z]*[Tt]ests?|[A-Za-z]*[Tt]est[A-Za-z]*UnitTest)")
+_ZERO_TEST_PATTERNS = [
+    _GRADLE_TEST_TASK + r" (NO-SOURCE|SKIPPED)([[:space:]]|$)",
+    r"\[no test files\]",
+    r"no tests to run",
+    r"Ran 0 tests",
+    r"collected 0 items",
+    r"no tests ran",
+    r"Tests run: 0([,[:space:]]|$)",
+    r"No tests (were )?executed",
+    r"running 0 tests",
+    r"Tests:[[:space:]]+0 total",
+    r"Tests: 0([,[:space:]]|$)",
+    r"No tests found",
+    r"(^|[^0-9])0 examples",
+    r"No test is available",
+    r"Total tests: 0([^0-9]|$)",
+    r"(^|[^0-9])0 passed([[:space:],]|$)",
+    r"(^|[^0-9])0 passing([[:space:],.]|$)",
+    r"(^|[^0-9])0 tests? (completed|executed|found|run|ran|successful)"
+    r"([[:space:].,]|$)",
+    r"Executed 0 tests",
+    r"^1\.\.0[[:space:]]*$",
+]
+_POSITIVE_TEST_PATTERNS = [
+    _GRADLE_TEST_TASK
+    + r"([[:space:]]+(UP-TO-DATE|FROM-CACHE))?[[:space:]]*$",
+    # go ok 줄. [no tests to run]이 붙은 줄은 줄 끝 고정으로 제외된다
+    r"^ok[[:space:]]+[^[:space:]]+[[:space:]]+"
+    r"([0-9][0-9.]*s|\(cached\))([[:space:]]+coverage:.*)?[[:space:]]*$",
+    r"--- PASS:",
+    r"Ran [1-9][0-9]* tests",
+    r"(^|[^0-9])[1-9][0-9]* passed",
+    r"Tests run: [1-9]",
+    r"running [1-9][0-9]* tests",
+    r"Tests:.*[1-9][0-9]* (passed|total)",
+    r"[1-9][0-9]* examples",
+    r"OK \([1-9]",
+    r"Total tests: [1-9]",
+    r"Passed:[[:space:]]*[1-9]",
+    r"[1-9][0-9]* tests? (completed|executed|passed|run|ran|successful)",
+    r"Executed [1-9][0-9]* tests",
+    r"[1-9][0-9]* passing",
+    r"^ok [1-9][0-9]* -",
+]
+# 파이썬 re는 POSIX 클래스([[:space:]])를 모르므로 컴파일 때만 번역한다
+_ZERO_TEST_RES = [re.compile(p.replace("[:space:]", r"\s"),
+                             re.IGNORECASE | re.MULTILINE)
+                  for p in _ZERO_TEST_PATTERNS]
+_POSITIVE_TEST_RES = [re.compile(p.replace("[:space:]", r"\s"),
+                                 re.IGNORECASE | re.MULTILINE)
+                      for p in _POSITIVE_TEST_PATTERNS]
+
+
+def _zero_test_output(output):
+    """테스트 단계 출력이 '0건 통과'인지. 실제 실행 증거가 있으면 아니다."""
+    text = str(output or "")
+    if any(p.search(text) for p in _POSITIVE_TEST_RES):
+        return False
+    return any(p.search(text) for p in _ZERO_TEST_RES)
+
+
+_TEST_STEP_RES = [re.compile(p) for p in (
+    r"(^|[;&|]\s*)(?:\./)?(pytest|py\.test|jest|vitest|mocha|rspec|"
+    r"phpunit|ctest)\b",
+    r"\bpython[0-9.]*\s+-m\s+(pytest|unittest)\b",
+    r"(^|[;&|]\s*)go\s+test\b",
+    r"\bcargo\s+(test|nextest)\b",
+    r"\bdotnet\s+test\b",
+    r"\b(?:mvn|mvnw)\b[^;&|]*\b(test|verify|install)\b",
+    r"\b(?:npm|yarn|pnpm|bun)\s+(?:run\s+)?test\b",
+    r"\b(?:make|just)\s+test\b",
+)]
+
+
+def _is_test_step(name, cmd):
+    """출력 0건 검사를 적용할 단계인지 (test 단계이거나 테스트 러너 명령).
+
+    gradle check/build처럼 테스트를 포함하는 상위 태스크도 대상이다
+    (상위 태스크가 하위 test 단계를 흡수해 lint 단계만 남을 수 있다).
+    테스트를 명시 제외한 명령(-x test)은 정적 판정에서 이미 거부된다.
+    """
+    if name == "test":
+        return True
+    text = str(cmd or "")
+    if any(p.search(text) for p in _TEST_STEP_RES):
+        return True
+    return bool(re.search(r"\bgradle(?:w)?\b", text)
+                and re.search(r"(?:^|[\s:])(?:\w*[Tt]ests?|check|build)"
+                              r"(?:\s|$)", text)
+                and not re.search(r"(?:-x|--exclude-task)[=\s]\S*[Tt]est\b",
+                                  text))
+
+
 def render_verify(seed, warnings):
     s = seed.get("stack", {})
     steps = []
@@ -6434,13 +6840,58 @@ def render_verify(seed, warnings):
                          f"({_shell_comment_text(cmd)})"),
                      "exit 1", ""]
     vacuous_names = {name for name, _ in vacuous}
+    if any(name not in vacuous_names and _is_test_step(name, cmd)
+           for name, cmd in steps):
+        # 테스트 단계는 출력을 받아 0건 통과를 가려낸다. 패턴은
+        # render_harness의 _ZERO/_POSITIVE_TEST_PATTERNS와 같은 문자열이다.
+        body += [
+            "# 테스트 0건 통과 검사: 실제 실행 증거가 있으면 0건으로 보지 않는다",
+            "_zero_test_check() {",
+            "  if grep -aiEq '" + "|".join(_POSITIVE_TEST_PATTERNS)
+            + "' \"$1\" 2>/dev/null; then return 1; fi",
+            "  grep -aiEq '" + "|".join(_ZERO_TEST_PATTERNS)
+            + "' \"$1\" 2>/dev/null",
+            "}",
+            "",
+        ]
     for name, cmd in steps:
         if name in vacuous_names:
             # 거부된 명령은 실행 줄로도 넣지 않는다 (개행·명령 치환
             # 주입 경로 차단). 위에서 이미 exit 1로 실패한다.
             continue
-        body += [f'echo "[verify] {name}"',
-                 f"{cmd} || {{ echo \"[verify] FAIL: {name}\"; exit 1; }}", ""]
+        body += [f'echo "[verify] {name}"']
+        if _is_test_step(name, cmd):
+            # 출력을 tee로 흘리며 파일에도 남겨 종료 코드와 0건 여부를
+            # 함께 판정한다. 임시 파일을 못 만들면 0건 검사만 생략하고
+            # 기존 방식(종료 코드 판정)으로 폴백한다.
+            body += [
+                '_verify_out=$(mktemp "${TMPDIR:-/tmp}/harness-verify.XXXXXX"'
+                ' 2>/dev/null) || _verify_out=""',
+                'if [ -n "$_verify_out" ]; then',
+                "(",
+                cmd,
+                ') 2>&1 | tee "$_verify_out"',
+                "_verify_code=${PIPESTATUS[0]}",
+                "else",
+                f"{cmd} || {{ echo \"[verify] FAIL: {name}\"; exit 1; }}",
+                "_verify_code=0",
+                "fi",
+                'if [ "$_verify_code" != "0" ]; then '
+                f'echo "[verify] FAIL: {name}"; '
+                'rm -f "$_verify_out"; exit 1; fi',
+                'if [ -n "$_verify_out" ] && _zero_test_check "$_verify_out";'
+                " then",
+                f'  echo "[verify] FAIL: {name} 테스트 0건 통과 — 실제 '
+                '테스트가 실행되지 않았습니다. 테스트 경로·필터·태스크 '
+                '설정을 확인하세요"',
+                '  rm -f "$_verify_out"; exit 1',
+                "fi",
+                'rm -f "$_verify_out"',
+                "",
+            ]
+        else:
+            body += [f"{cmd} || {{ echo \"[verify] FAIL: {name}\"; exit 1; }}",
+                     ""]
     body += ['echo "[verify] OK"', ""]
     return "\n".join(body)
 
@@ -6449,10 +6900,10 @@ def render_traceability(seed):
     return (
         "# 요구사항 추적 원장 — frontmatter가 원본, 이 파일은 생성/검증 대상\n"
         "# REQ ID → 설계 문서 → 코드 경로 → 테스트 경로\n"
-        "# 행은 자동 등록되지 않는다. 새 REQ마다 아래 예시 형식으로 직접 추가한다\n"
+        "# 행은 자동 등록되지 않는다. 새 항목마다 아래 예시 형식으로 직접 추가한다\n"
         "# (빠뜨리면 doctor/req_check가 불일치를 경고한다).\n"
         "requirements: []\n"
-        "# 예시:\n# - id: REQ-001\n#   title: \"\"\n"
+        "# 예시:\n# - id: SRS-001\n#   title: \"\"\n"
         "#   design: docs/adr/0001-example.md\n#   code: [src/example/]\n#   tests: [tests/example/]\n"
     )
 
@@ -6566,7 +7017,7 @@ model: {model}
 - 구현 세션의 주장·기록을 믿지 않는다. 수용 기준 원문과 변경 diff를 직접 대조하는 독립 검증으로 판정한다.
 - `python3 "$SKILL_DIR/scripts/reward_hack_check.py" --project-dir . --base <작업 시작 SHA 또는 PR base>`를 실행해 테스트 삭제·skip·assert 약화와 통과 기준 파일(verify.sh·seed·policy·훅) 변경(P1), 수용 기준 예시 값 하드코딩·예외 삼키기·TODO/stub 경고(P2)를 확인한다. 작업 시작 SHA는 구현 착수 전에 기록해 둔 값을 쓰고, base를 모르면 기본 실행 결과만으로 통과로 판정하지 말고 미확인으로 분리한다(기본 실행은 분기점을 못 찾으면 최근 커밋 개별 검사로 폴백하며 경고를 낸다). P1이 있으면 FAIL로 판정한다. 사람이 승인한 테스트 변경만 `--allow-test-change`로 낮출 수 있으며 승인 기록이 있어야 한다.
 - 기계 검사가 못 잡는 부분(교묘한 테스트 무력화, 수용 기준 오해, 하드코딩이 아닌 척하는 분기)은 diff를 직접 읽어 확인한다. 확인 못 한 항목은 미확인으로 분리한다.
-- `python3 "$SKILL_DIR/scripts/impact_check.py" --project-dir .`를 실행해 변경 파일이 REQ code_paths 기준으로 어떤 REQ·의존 REQ·기획 REQ·연결 테스트에 닿는지 영향 목록을 확인한다. 목록에 오른 REQ의 수용 기준과 연결 테스트가 깨지지 않았는지 직접 검증한다. 영향 목록은 자동 수정을 하지 않으며, code_paths가 비었거나 공유 라이브러리 등 간접 의존이면 잡히지 않으므로 목록이 비었다고 영향이 없다고 판정하지 않는다.
+- `python3 "$SKILL_DIR/scripts/impact_check.py" --project-dir .`를 실행해 변경 파일이 REQ code_paths 기준으로 어떤 REQ·의존 REQ·RFP 요구사항·연결 테스트에 닿는지 영향 목록을 확인한다. 목록에 오른 REQ의 수용 기준과 연결 테스트가 깨지지 않았는지 직접 검증한다. 영향 목록은 자동 수정을 하지 않으며, code_paths가 비었거나 공유 라이브러리 등 간접 의존이면 잡히지 않으므로 목록이 비었다고 영향이 없다고 판정하지 않는다.
 
 {cross_section}## 완료 기준
 - 검증 명령 실행 결과가 첨부돼 있다.
@@ -6604,6 +7055,8 @@ def render_create_pr(seed):
     with open(template_path, encoding="utf-8", newline="\n") as f:
         template = f.read()
     return (template
+            .replace("__PLATFORM_PROVIDER__",
+                     normalize_platform(seed)["provider"])
             .replace("__PR_AUTOMATION__", pr["automation"])
             .replace("__PR_CONFIG_JSON__",
                      json.dumps(pr, ensure_ascii=False, sort_keys=True)))
@@ -6670,7 +7123,10 @@ def plan(seed, warnings, mcp_entries=None):
         files["verify.sh"] = render_verify(seed, warnings)
         files["reports/.gitkeep"] = ""
     if ci_gate_enabled(seed):
-        files[".github/workflows/harness-verify.yml"] = render_ci_workflow(seed, warnings)
+        if normalize_platform(seed)["provider"] == "gitlab":
+            files[".gitlab-ci.yml"] = render_gitlab_ci(seed, warnings)
+        elif normalize_platform(seed)["provider"] == "github":
+            files[".github/workflows/harness-verify.yml"] = render_ci_workflow(seed, warnings)
     if managed_enabled(seed):
         if claude:
             files[".harness/managed-settings.json"] = settings_json(seed)
@@ -6748,10 +7204,14 @@ def plan(seed, warnings, mcp_entries=None):
              f"{normalize_frontend_design_skill(seed)['mode']}",
              "frontend_design_skill_name: "
              f"{normalize_frontend_design_skill(seed)['name']}",
+             f"code_map_tool: {normalize_code_map_tool(seed)['mode']}",
+             "code_map_tool_name: "
+             f"{normalize_code_map_tool(seed)['name']}",
              f"product_kind: {normalize_product_kind(seed)['kind']}",
              "product_kind_detail: "
              f"{normalize_product_kind(seed)['detail']}",
              f"targets: [{', '.join(targets_of(seed))}]",
+             f"platform_provider: {normalize_platform(seed)['provider']}",
              f"ambiguity: {(seed.get('interview') or {}).get('ambiguity', 'null')}",
              "clarity:"]
     if isinstance(clarity, dict):
@@ -6771,6 +7231,7 @@ def plan(seed, warnings, mcp_entries=None):
     if normalize_pr(seed)["automation"] != "none":
         files["scripts/create_pr.py"] = render_create_pr(seed)
     pm = normalize_pm(seed)
+    pm["provider"] = normalize_platform(seed)["provider"]
     if pm["mode"] != "none":
         files["scripts/pm_report.py"] = render_pm_script(
             "pm_report_template.py", pm)
@@ -7112,16 +7573,222 @@ def merge_gitignore(project_dir, dry_run):
         f.write(addition)
 
 
-def _mcp_pinned(config):
-    """npx 패키지 인자에 버전 핀이 있는지. npx가 아니면 True(핀 개념 없음)."""
-    if not isinstance(config, dict) or config.get("command") not in ("npx", "bunx", "pnpx"):
+# 정확한 버전만 핀으로 센다. 범위(^1·~1.2·>=1·1.x)·이동 태그
+# (latest·next·beta)·부분 버전(1·1.2)은 실행 시점에 다른 코드가
+# 내려받아질 수 있어 핀이 아니다.
+_EXACT_NPM_VERSION = re.compile(
+    r"^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
+_EXACT_PY_VERSION = re.compile(
+    r"^(?:\d+!)?\d+(?:\.\d+)*"
+    r"(?:[-.]?(?:a|b|c|rc|alpha|beta|pre|preview|post|dev)\d*)?"
+    r"(?:\+[0-9A-Za-z.]+)?$", re.IGNORECASE)
+_FULL_SHA = r"[0-9a-fA-F]{40}"
+
+
+def _npm_spec_pinned(spec):
+    """npm 패키지 스펙이 정확한 버전/커밋으로 고정됐는지."""
+    spec = str(spec or "").strip()
+    if not spec:
+        return False
+    if spec.startswith(("./", "../", "/", "file:", "link:", "workspace:")):
+        return True  # 로컬 경로는 내려받는 코드가 없다
+    if "://" in spec or spec.startswith(
+            ("git+", "github:", "gitlab:", "bitbucket:")):
+        # git/타르볼 URL은 커밋 SHA 조각이 있을 때만 고정으로 본다
+        return bool(re.search(r"[@#]" + _FULL_SHA + r"(?:#|$)", spec))
+    if "@npm:" in spec:  # 별칭 name@npm:other@1.2.3
+        spec = spec.split("@npm:", 1)[1]
+    name_part = spec[1:] if spec.startswith("@") else spec
+    if "@" not in name_part:
+        return False
+    return bool(_EXACT_NPM_VERSION.match(name_part.rsplit("@", 1)[1]))
+
+
+def _py_spec_pinned(spec):
+    """PyPI 패키지 스펙(uvx/pipx)이 정확한 버전으로 고정됐는지."""
+    spec = str(spec or "").strip()
+    if not spec:
+        return False
+    if "#sha256=" in spec:
+        return True  # 해시로 고정된 직접 URL
+    if spec.startswith(("./", "../", "/", "file:")):
         return True
-    for arg in config.get("args") or []:
-        if not isinstance(arg, str) or arg.startswith("-"):
-            continue
-        # @scope/name@version 또는 name@version
-        name_part = arg[1:] if arg.startswith("@") else arg
-        return "@" in name_part and not name_part.endswith("@latest")
+    if "://" in spec or spec.startswith(("git+", "hg+", "svn+", "bzr+")):
+        return bool(re.search(r"[@#]" + _FULL_SHA + r"(?:#|$)", spec))
+    # name[extras]==1.2.3 (===도 정확한 문자열 일치라 핀)
+    m = re.match(r"^[A-Za-z0-9_.-]+(?:\[[^\]]*\])?\s*(?:===|==)\s*"
+                 r"([^;\s]+)(?:;.*)?$", spec)
+    if m:
+        return bool(_EXACT_PY_VERSION.match(m.group(1)))
+    # uvx의 name@1.2.3 축약 (@latest·@1은 정확한 버전이 아니라 탈락)
+    m = re.match(r"^[A-Za-z0-9_.-]+(?:\[[^\]]*\])?@([^;\s]+)$", spec)
+    if m:
+        return bool(_EXACT_PY_VERSION.match(m.group(1)))
+    return False
+
+
+def _docker_image_pinned(image):
+    """docker 이미지가 다이제스트나 정확한 버전 태그로 고정됐는지."""
+    image = str(image or "").strip()
+    if "@sha256:" in image:
+        return bool(re.fullmatch(r".*@sha256:[0-9a-fA-F]{64}", image))
+    if "@" in image:
+        return False
+    last = image.rsplit("/", 1)[-1]  # 레지스트리 포트(:5000)는 태그 아님
+    if ":" not in last:
+        return False  # 태그 없음 = latest 암묵
+    tag = last.rsplit(":", 1)[1]
+    return bool(re.fullmatch(
+        r"v?\d+(?:\.\d+){2,}(?:[-_][0-9A-Za-z.-]+)?", tag))
+
+
+def _scan_mcp_args(args, value_flags):
+    """args를 (위치 인자, {플래그: [값]})로 나눈다.
+
+    --flag=value·--flag value·짧은 플래그 묶음(-it, -eTOKEN=x)을 처리한다.
+    모르는 플래그는 값 없는 것으로 본다 — 그 값이 위치 인자로 새면 대개
+    무핀 판정이라 WARN 쪽으로 기운다 (FAIL이 아니라 기록 수준이라 안전).
+    """
+    if isinstance(args, str):
+        args = [args]
+    args = [a for a in (args or []) if isinstance(a, str)]
+    positionals, flag_values = [], {}
+    i, rest = 0, False
+    while i < len(args):
+        arg = args[i]
+        if rest:
+            positionals.append(arg)
+        elif arg == "--":
+            rest = True
+        elif arg.startswith("-") and arg != "-":
+            name, eq, value = arg.partition("=")
+            if eq:
+                flag_values.setdefault(name, []).append(value)
+            elif name in value_flags and i + 1 < len(args):
+                flag_values.setdefault(name, []).append(args[i + 1])
+                i += 1
+            elif re.fullmatch(r"-[A-Za-z]+", arg) and len(arg) > 2:
+                # 짧은 플래그 묶음: 값 플래그 뒤에 붙은 나머지가 값,
+                # 맨 끝이면 다음 인자가 값이다.
+                for idx, ch in enumerate(arg[1:], start=1):
+                    if "-" + ch in value_flags:
+                        if idx < len(arg) - 1:
+                            flag_values.setdefault(
+                                "-" + ch, []).append(arg[idx + 1:])
+                        elif i + 1 < len(args):
+                            flag_values.setdefault(
+                                "-" + ch, []).append(args[i + 1])
+                            i += 1
+                        break
+                else:
+                    flag_values.setdefault(arg, [])
+            else:
+                flag_values.setdefault(name, [])
+        else:
+            positionals.append(arg)
+        i += 1
+    return positionals, flag_values
+
+
+_DOCKER_VALUE_FLAGS = {
+    "-e", "--env", "--env-file", "-v", "--volume", "--mount", "--name",
+    "--network", "--network-alias", "-p", "--publish", "--expose",
+    "--platform", "--pull", "-w", "--workdir", "-u", "--user",
+    "--entrypoint", "--add-host", "--dns", "--dns-option", "--dns-search",
+    "-l", "--label", "--label-file", "--memory", "--memory-swap",
+    "--cpus", "--cpu-shares", "--restart", "--hostname", "--ip",
+    "--ip6", "--mac-address", "--device", "--cap-add", "--cap-drop",
+    "--security-opt", "--link", "--log-driver", "--log-opt",
+    "--storage-opt", "--sysctl", "--tmpfs", "--ulimit", "--userns",
+    "--cgroupns", "--runtime", "--isolation", "--cidfile",
+    "--detach-keys", "--group-add", "--health-cmd", "--health-interval",
+    "--health-retries", "--health-start-period", "--health-timeout",
+    "--stop-signal", "--stop-timeout", "--volume-driver", "--volumes-from",
+    "--annotation", "--device-cgroup-rule", "--gpus", "--shm-size",
+    "--pids-limit", "--blkio-weight", "--cpu-period", "--cpu-quota",
+    "--cpuset-cpus", "--cpuset-mems", "--kernel-memory", "--oom-score-adj",
+}
+
+
+def _mcp_pinned(config):
+    """MCP 서버 실행이 정확한 버전으로 고정됐는지.
+
+    검사 대상: npx/bunx/pnpx·yarn/pnpm dlx·bun x(npm 스펙),
+    uvx·uv tool run·pipx run(PyPI 스펙), docker/podman run(이미지),
+    원격 URL 서버(버전 고정 불가라 항상 무핀). 로컬 실행 명령
+    (node server.js 등)은 내려받는 코드가 없어 True(핀 개념 없음).
+    무핀이어도 FAIL이 아니라 WARN+policy 기록 수준이다.
+    """
+    if not isinstance(config, dict):
+        return True
+    command = config.get("command")
+    if not command:
+        return not (config.get("url") or config.get("serverUrl"))
+    base = str(command).replace("\\", "/").rsplit("/", 1)[-1].lower()
+    for suffix in (".exe", ".cmd", ".bat", ".ps1"):
+        if base.endswith(suffix):
+            base = base[:-len(suffix)]
+            break
+    args = config.get("args") or []
+    if isinstance(args, str):
+        args = [args]
+    elif not isinstance(args, (list, tuple)):
+        args = []
+
+    def npm_specs(rest):
+        pos, flags = _scan_mcp_args(
+            rest, {"-p", "--package", "--registry", "--cache", "--prefix",
+                   "--node-options", "-c", "--call", "--shell",
+                   "--script-shell"})
+        specs = flags.get("-p", []) + flags.get("--package", [])
+        if specs:
+            return all(_npm_spec_pinned(s) for s in specs)
+        return bool(pos) and _npm_spec_pinned(pos[0])
+
+    if base in ("npx", "bunx", "pnpx"):
+        return npm_specs(args)
+    if base in ("yarn", "pnpm", "bun"):
+        if args and args[0] in ("dlx", "x"):
+            return npm_specs(args[1:])
+        return True
+    if base == "uvx" or (base == "uv" and list(args[:2]) == ["tool", "run"]):
+        rest = args if base == "uvx" else args[2:]
+        pos, flags = _scan_mcp_args(rest, {
+            "--from", "--with", "--with-requirements", "--with-editable",
+            "--python", "-p", "--python-platform", "--python-preference",
+            "--index", "--index-url", "--extra-index-url",
+            "--default-index", "--find-links", "--constraint",
+            "--overrides", "--exclude-newer", "--refresh-package",
+            "--package", "--index-strategy", "--keyring-provider",
+            "--resolution", "--prerelease", "--config-file", "--cache-dir"})
+        specs = flags.get("--from", []) + flags.get("--with", [])
+        if not flags.get("--from"):
+            if not pos:
+                return False
+            specs = specs + [pos[0]]
+        return all(_py_spec_pinned(s) for s in specs)
+    if base == "pipx":
+        if not args or args[0] != "run":
+            return True
+        pos, flags = _scan_mcp_args(
+            args[1:], {"--spec", "--python", "--index-url", "--pip-args"})
+        specs = flags.get("--spec", [])
+        if specs:
+            return all(_py_spec_pinned(s) for s in specs)
+        return bool(pos) and _py_spec_pinned(pos[0])
+    if base in ("docker", "podman"):
+        if not args or args[0] not in ("run", "create"):
+            return True
+        pos, _flags = _scan_mcp_args(args[1:], _DOCKER_VALUE_FLAGS)
+        return bool(pos) and _docker_image_pinned(pos[0])
+    if base == "deno":
+        for arg in args:
+            if isinstance(arg, str) and arg.startswith(("npm:", "jsr:")):
+                return _npm_spec_pinned(arg.split(":", 1)[1])
+            if isinstance(arg, str) and arg.startswith(
+                    ("http://", "https://")):
+                return False
+        return True
     return True
 
 
@@ -7134,8 +7801,10 @@ def mcp_info_for(final_configs, registry=None):
         info["servers"].append({"name": name, "pinned": pinned})
         if not pinned:
             info["unpinned"].append(name)
-            print(f"WARN: MCP {name}의 npx 패키지에 버전 핀이 없습니다 — 실행 시점에 최신 코드가 "
-                  "내려받아지는 공급망 위험입니다. args에 @버전을 핀하고, 사내 미러가 있으면 "
+            print(f"WARN: MCP {name}에 버전 핀이 없습니다 — 실행 시점에 최신 코드가 "
+                  "내려받아지거나 원격 배포가 바뀔 수 있는 공급망 위험입니다. "
+                  "정확한 버전(npm @x.y.z, PyPI ==x.y.z)이나 이미지 다이제스트로 "
+                  "고정하고, 원격 URL은 신뢰 경계를 확인하세요. 사내 미러가 있으면 "
                   "mcp.registry까지 고정하세요 (policy.json에 기록됨).")
     return info
 
@@ -7159,17 +7828,24 @@ def merge_mcp(project_dir, allowlist, dry_run, entries=None, registry=None):
     if not allowlist:
         # allowlist가 비어도 기존 서버는 보존 기록 대상이다
         dest = os.path.join(project_dir, ".mcp.json")
+        servers = {}
         if os.path.exists(dest):
             try:
                 existing = json.loads(Path(dest).read_text(encoding="utf-8"))  # noqa
-                servers = existing.get("mcpServers") or {}
-                if isinstance(servers, dict):
-                    info["preserved"] = sorted(servers)
-                    info["preserved_hashes"] = {
-                        n: config_hash(servers[n])
-                        for n in info["preserved"]}
+                found = existing.get("mcpServers") or {}
+                if isinstance(found, dict):
+                    servers = found
             except Exception:
                 pass
+        if servers:
+            info["preserved"] = sorted(servers)
+            info["preserved_hashes"] = {
+                n: config_hash(servers[n]) for n in info["preserved"]}
+            # 보존 서버도 핀 검사해 WARN+unpinned 기록 대상에 넣는다
+            pinned_info = mcp_info_for(
+                {n: servers[n] for n in info["preserved"]}, registry)
+            info["servers"] = pinned_info["servers"]
+            info["unpinned"] = pinned_info["unpinned"]
         return info
     if entries is None:
         entries = resolve_mcp_entries(allowlist, registry)
@@ -7212,7 +7888,11 @@ def merge_mcp(project_dir, allowlist, dry_run, entries=None, registry=None):
             servers[name] = copy.deepcopy(desired)
             added.append(name)
             finals[name] = desired
-    pinned_info = mcp_info_for(finals, registry)
+    # allowlist 서버만이 아니라 보존된 기존 서버도 핀 검사 대상이다
+    checked = dict(finals)
+    for name in info["preserved"]:
+        checked[name] = servers[name]
+    pinned_info = mcp_info_for(checked, registry)
     info["servers"] = pinned_info["servers"]
     info["unpinned"] = pinned_info["unpinned"]
     print(f"{'MERGE' if os.path.exists(dest) else 'NEW':14s} .mcp.json (추가: {added or '없음'})")
@@ -7555,10 +8235,20 @@ def main(argv=None):
             if os.path.exists(os.path.join(args.project_dir, stale)):
                 print(f"WARN: seed는 verify_script=false인데 기존 {stale}가 남아 있습니다. "
                       "자동 삭제하지 않으니 필요 없으면 직접 지우세요 (doctor가 불일치로 표시합니다).")
-    if not ci_gate_enabled(seed) and os.path.exists(
-            os.path.join(args.project_dir, ".github/workflows/harness-verify.yml")):
-        print("WARN: seed는 ci_gate=false인데 기존 .github/workflows/harness-verify.yml이 남아 있습니다. "
-              "자동 삭제하지 않으니 필요 없으면 직접 지우세요.")
+    provider = normalize_platform(seed)["provider"]
+    expected_ci = ".gitlab-ci.yml" if provider == "gitlab" else \
+        ".github/workflows/harness-verify.yml"
+    for stale_ci in (".github/workflows/harness-verify.yml",
+                     ".gitlab-ci.yml"):
+        stale_path = os.path.join(args.project_dir, stale_ci)
+        if os.path.exists(stale_path) and (
+                not ci_gate_enabled(seed) or stale_ci != expected_ci) and \
+                "harness-interview 생성" in Path(stale_path).read_text(
+                    encoding="utf-8", errors="ignore"):
+            print(f"WARN: seed platform={provider} ci_gate="
+                  f"{ci_gate_enabled(seed)}인데 기존 {stale_ci}가 남아 "
+                  "있습니다. 자동 삭제하지 않으니 필요 없으면 직접 "
+                  "지우세요 (doctor가 불일치로 표시합니다).")
 
     if normalize_pr(seed)["automation"] == "none":
         stale_pr = os.path.join(args.project_dir, "scripts", "create_pr.py")

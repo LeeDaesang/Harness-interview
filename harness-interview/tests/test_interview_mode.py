@@ -92,7 +92,7 @@ class InterviewModeTest(unittest.TestCase):
             for phrase in phrases:
                 self.assertIn(phrase, text, f"{rel}: {phrase}")
         guide = os.path.join(os.path.dirname(ROOT), "..",
-                             "harness-interview-가이드-v0.11.0.html")
+                             "harness-interview-가이드-v0.11.1.html")
         guide = os.path.normpath(guide)
         if not os.path.exists(guide):
             self.skipTest("가이드 파일이 패키지 밖에 없음")

@@ -152,7 +152,7 @@ def audit(root):
                             "(단어 나열이 아닌 실제 내용/문장 필요)")
         if re.search(r"\b(TBD|TODO)\b|미정|추후 결정|to be decided", text, re.I):
             gaps.append(f"{rel}: TBD/미정 잔존 — 인터뷰로 확정 필요")
-        reqs = set(re.findall(r"REQ-\d+", text))
+        reqs = set(re.findall(r"(?:RFP|SRS|REQ)-\d+", text))
         if rel.endswith("srs.md"):
             acceptance = re.findall(
                 r"^\s*(?:[-*+]\s*)?(?:수용 기준|acceptance criteria|acceptance)"
@@ -160,9 +160,9 @@ def audit(root):
             substantive = [a for a in acceptance
                            if len(MEANINGFUL_RE.findall(a)) >= 6]
             if not reqs and not acceptance:
-                gaps.append(f"{rel}: REQ/수용 기준 없음")
+                gaps.append(f"{rel}: RFP/SRS/수용 기준 없음")
             elif reqs and len(substantive) < len(reqs):
-                gaps.append(f"{rel}: REQ {len(reqs)}개 중 수용 기준 "
+                gaps.append(f"{rel}: 요구사항 {len(reqs)}개 중 수용 기준 "
                             f"{len(substantive)}개만 있음 (본문 있는 기준 필요)")
             elif acceptance and not substantive:
                 gaps.append(f"{rel}: 수용 기준 본문 부족")
@@ -170,7 +170,7 @@ def audit(root):
 
 
 USAGE = """usage: audit_spec.py [project-dir]
-기존 스펙 문서의 보강 항목(누락/빈 섹션, 수용 기준 없는 REQ, TBD 잔존)을 출력합니다.
+기존 스펙 문서의 보강 항목(누락/빈 섹션, 수용 기준 없는 요구사항, TBD 잔존)을 출력합니다.
 섹션 키워드는 한국어/영어를 함께 인정하고, 단어 나열만 있는 본문은 부족으로 봅니다.
 보강 항목이 있으면 exit 1, 없으면 exit 0, 잘못된 입력이면 exit 2."""
 

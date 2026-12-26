@@ -96,7 +96,7 @@ class DashboardProgressTest(unittest.TestCase):
         self.assertIn("구현", top)
         self.assertIn("요구사항 구현 진척율", top)
         self.assertIn("25.0%", top)
-        self.assertIn("완료 1/전체 4건", top)
+        self.assertIn("완료 1/구현 4건", top)
         for label in ("할 일 1건", "진행 중 1건", "검토 중 0건",
                       "완료 1건", "차단됨 1건"):
             self.assertIn(label, top, label)
@@ -148,7 +148,7 @@ class DashboardProgressTest(unittest.TestCase):
         r = self.pm()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("현재 진행 단계: 검증", r.stdout)
-        self.assertIn("요구사항 구현 진척율: 25.0% (완료 1/전체 4건)",
+        self.assertIn("요구사항 구현 진척율: 25.0% (완료 1/구현 4건,",
                       r.stdout)
         self.assertIn("구현 에이전트: 작업 중", r.stdout)
         self.assertIn("맡은 요구사항 REQ-002", r.stdout)

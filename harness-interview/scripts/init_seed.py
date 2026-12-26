@@ -142,6 +142,8 @@ pm:
   overdue_warn_days: 3
   dashboard_server: auto  # auto|off. basic/full에서 세션 시작 시 대시보드 로컬 서버(127.0.0.1) 자동 실행+주소 출력(기본 auto, 브라우저는 열지 않음, 중복 실행 없음). off면 수동 --serve만
   nag_on_start: summary  # off|summary|detail. 세션 시작 잔소리(기한 초과·장기 차단·담당 미정·기한 임박 텍스트 요약, 선권고 summary). 항목 없으면 무출력
+platform:
+  provider: github  # github|gitlab|none (인터뷰에서 고름). GitHub=gh PR·Actions, GitLab=glab MR·.gitlab-ci.yml, none=연계 없음. 계정은 사용자 CLI 로그인, 토큰 미저장
 pr:
   automation: none   # none|draft|ready|auto-merge (인터뷰에서 단계 선택, 선권고 draft)
   base_branch: main
@@ -149,6 +151,12 @@ pr:
   labels: []
   reviewers: []
   merge_method: squash
+deployment:
+  target: none  # none|staging|staging+production (CD 기록. 운영은 위험 수용·승인자·승인 증거 필수)
+  tool: manual  # manual|github-actions-environment|gitlab-environments|external (배포 도구는 만들지 않고 기록·연결만)
+  tool_name: ""  # external일 때 도구 이름(예: ArgoCD)
+  rollback: ""  # 롤백 방법 한 줄 (target이 none이 아니면 필수)
+  measure: ""  # 배포 후 성공 지표 측정 담당·시점 (target이 none이 아니면 필수)
 agents: []
 skills: []
 interview:
@@ -160,6 +168,8 @@ interview:
   ux_design_skill_name: ""   # 실제로 참고한 UX 설계 스킬 이름(예: ui-ux-pro-max). 폴백했으면 빈 값
   frontend_design_skill: unset   # unset | auto(선권고: 구현 때 설치된 화면 구성 스킬이 있으면 참고, 없으면 내장 규칙 폴백) | none(참고 안 함). 스킬은 동봉하지 않음
   frontend_design_skill_name: ""   # 실제로 참고한 화면 구성 스킬 이름(예: frontend-design). 폴백했으면 빈 값
+  code_map_tool: none   # unset|none(기본 꺼짐)|builtin(내장 코드 지도 수동 생성, 조언 전용)|spannercg(설치된 외부 SpannerCG 조언 전용 참고 — 용도: 호출 경로·영향 범위·다중 저장소 조회, 큰 브라운필드에 적합. 동봉·자동 설치 안 함, 선택하면 다운로드·설치 안내 제시 후 사용자 직접 설치, 없으면 내장 폴백, 게이트 증거 아님). 초보자 프리셋에서는 묻지 않고 none 고정
+  code_map_tool_name: ""   # 실제로 참고한 이름. spannercg를 설치 확인 후 참고했을 때만 spannercg, 폴백·미참고면 빈 값
   product_kind: unset   # unset | game(게임) | data-management(정보 관리) | commerce(쇼핑/결제) | content(콘텐츠/미디어) | work-tool(업무 도구) | community(커뮤니티/소셜) | education(교육) | custom(직접 입력). 형태 다음 단계에서 고름
   product_kind_detail: ""   # 종류별 세부(게임 장르, 관리 대상 데이터 등). custom이면 직접 입력한 종류
   ambiguity: 1.0
@@ -194,6 +204,8 @@ ux_design_skill: unset   # unset|auto(설치돼 있으면 참고, 없으면 내�
 ux_design_skill_name: ""   # 참고한 UX 설계 스킬 이름. 폴백이면 빈 값
 frontend_design_skill: unset   # unset|auto(구현 때 설치돼 있으면 참고, 없으면 폴백)|none. seed interview.frontend_design_skill와 동기화
 frontend_design_skill_name: ""   # 참고한 화면 구성 스킬 이름. 폴백이면 빈 값
+code_map_tool: none   # unset|none(기본 꺼짐)|builtin(내장 코드 지도 수동 생성, 조언 전용)|spannercg(설치된 외부 도구 조언 전용 참고). seed interview.code_map_tool과 동기화
+code_map_tool_name: ""   # 실제로 참고한 이름. spannercg를 설치 확인 후 참고했을 때만 spannercg, 폴백·미참고면 빈 값
 product_kind: unset   # unset|game|data-management|commerce|content|work-tool|community|education|custom. seed interview.product_kind와 동기화
 product_kind_detail: ""   # 종류별 세부. custom이면 직접 입력한 종류
 ambiguity: 1.0

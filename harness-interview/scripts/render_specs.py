@@ -2,7 +2,7 @@
 """spec-seed.yaml → 스펙 문서 결정적 렌더.
 
 생성: docs/requirements.md, docs/srs.md, docs/architecture.md
-옵션: --tasks 로 REQ를 랄프 루프 작업 원장(tasks.yaml)으로 변환.
+옵션: --tasks 로 SRS를 랄프 루프 작업 원장(tasks.yaml)으로 변환.
       --dry-run 은 만들 파일 목록만 출력하고 아무것도 쓰지 않는다 (게이트 검사는 수행).
       --diff 는 충돌 파일의 unified diff를 출력한다.
 기존 파일은 덮어쓰지 않고 .new로 제안하며, 원본은 .harness-backup/<시각>/에 백업한다.
@@ -16,7 +16,7 @@ estimate/status(todo|in-progress|in-review|done|blocked)를 적을 수 있다
 PM 모드 결정 순서: spec-seed pm.mode > harness-seed pm.mode
 (--harness-seed 또는 <project-dir>/harness-seed.yaml) > none.
 report_path/overdue_warn_days는 spec-seed pm 값이 있으면 우선한다.
-basic/full에서 must REQ의 owner/due/milestone 누락은 경고만 하고 렌더는
+basic/full에서 must SRS의 owner/due/milestone 누락은 경고만 하고 렌더는
 진행한다. full 모드는 spec-seed approval(approver/approved_at) 기록과 승인 외부
 증거(spec approval.evidence 또는 harness-seed interview.approval_evidence
 중 하나)가 없으면 렌더를 거부한다. YAML 입력은 _yaml_guard 상한(크기
@@ -91,12 +91,56 @@ def _requirement_kind(req):
 
 
 def _source_requirements(req):
-    raw = req.get("source_requirements")
-    if isinstance(raw, str):
-        return [raw] if raw.strip() else []
-    if isinstance(raw, (list, tuple)):
-        return [str(v) for v in raw if str(v).strip()]
-    return []
+    # covers(SRS가 덮는 RFP)와 구 source_requirements 합집합.
+    return schema.covers_of(req)
+
+
+def _interface_lines(s):
+    """인터페이스 계약 문서 줄. 계약이 없으면 빈 문자열."""
+    interfaces = schema.normalize_interfaces(s)
+    if not interfaces:
+        return ""
+    scenarios = {}
+    for sc in schema.bdd_scenarios_of(s):
+        for if_id in sc["interfaces"]:
+            scenarios.setdefault(if_id, []).append(sc)
+    sections = []
+    for item in interfaces:
+        flow = " → ".join(
+            [item["provider_module"] or "(제공 모듈 미정)",
+             item["id"] or "IF-?"]
+            + (item["consumer_modules"] or ["(사용 모듈 미정)"]))
+        lines = [f"### {item['id']} {item['title']}",
+                 f"- 흐름: {flow}"]
+        if item["provider_srs"]:
+            lines.append("- 제공 SRS: " + ", ".join(item["provider_srs"]))
+        if item["consumer_srs"]:
+            lines.append("- 사용 SRS: " + ", ".join(item["consumer_srs"]))
+        if item["code_paths"]:
+            lines.append("- 관련 코드: " + ", ".join(item["code_paths"]))
+        lines.append("- 연산·이벤트:")
+        for op in item["operations"]:
+            kind = "이벤트" if op["kind"] == "event" else "연산"
+            lines.append(f"  - {op['name']} ({kind})")
+            lines.append(f"    - 요청: {op['request']}")
+            lines.append(f"    - 응답: {op['response']}")
+            lines.append("    - 오류: " + "; ".join(op["errors"]))
+        linked = scenarios.get(item["id"]) or []
+        lines.append("- BDD 시나리오 (계약 검증):")
+        if linked:
+            for sc in linked:
+                lines.append(
+                    f"  - {sc['id']} ({sc['req_id']}): "
+                    f"Given {sc['given']} / When {sc['when']} / "
+                    f"Then {sc['then']}")
+        else:
+            lines.append("  - (연결된 BDD 시나리오 없음)")
+        sections.append("\n".join(lines))
+    return ("\n## 인터페이스 계약\n"
+            "제공 모듈→계약→사용 모듈 흐름과 연산·이벤트별 "
+            "요청·응답·오류다. BDD 시나리오는 이 계약을 검증할 뿐 "
+            "계약 정의 자체가 아니다.\n\n"
+            + "\n\n".join(sections) + "\n")
 
 
 def _pm_meta(req):
@@ -132,6 +176,13 @@ def _perspective_decision_lines(s):
                 line += (" (requirements: "
                          + ", ".join(item["requirements"]) + ")")
             lines.append(line)
+            for key, label_ko in (("flow", "화면 흐름"),
+                                  ("states", "상태 화면"),
+                                  ("device", "기기 대응"),
+                                  ("accessibility", "접근성")):
+                answer = (item.get("ux_answers") or {}).get(key)
+                if answer:
+                    lines.append(f"  - UX {label_ko}: {answer}")
         parts.append("## 관점 검토 기록 (perspective_reviews)\n"
                      + "\n".join(lines)
                      + "\n\n검토 기록은 실제 담당자 승인이 아니다. "
@@ -162,9 +213,29 @@ def render_requirements(s):
                 f"우선순위: {r.get('priority', '-')}"] + _pm_meta(r)
         sources = _source_requirements(r)
         if sources:
-            meta.append("source_requirements: " + ", ".join(sources))
+            meta.append("covers(source_requirements): " + ", ".join(sources))
+        if schema.modules_of(r):
+            meta.append("modules: " + ", ".join(schema.modules_of(r)))
         lines.append(f"- **{r['id']}** {r['title']} ({', '.join(meta)})")
     reqs = "\n".join(lines)
+    rfp_lines = ""
+    progress = schema.rfp_progress(s)
+    if progress:
+        rows = []
+        for item in progress:
+            rows.append(
+                f"- **{item['id']}** {item['title']} — 공정율 "
+                f"{item['rate'] * 100:.1f}% (SRS 완료 {item['done']}/"
+                f"{item['total']}"
+                + (f": {', '.join(item['subtasks'])}"
+                   if item["subtasks"] else ": 연결된 SRS 없음")
+                + ")")
+        rfp_lines = ("\n## RFP-SRS 구조\n"
+                     "RFP 요구사항이 RFP(왜·무엇을 만족해야 하는지), "
+                     "SRS가 SRS 서브 태스크(담당·모듈·공정율)다. "
+                     "SRS의 covers가 RFP를 N:M으로 덮고, 공정율은 "
+                     "SRS estimate 가중이다.\n"
+                     + "\n".join(rows) + "\n")
     direction = schema.normalize_product_direction(
         s.get("product_direction"))
     direction_lines = ""
@@ -198,7 +269,7 @@ def render_requirements(s):
 
 ## 요구사항 목록
 {reqs}
-
+{rfp_lines}
 ## 가정
 {bullets(s.get('assumptions', []))}
 
@@ -214,10 +285,14 @@ def render_srs(s):
         source_line = ""
         sources = _source_requirements(r)
         if sources:
-            source_line = ("\n- source_requirements: " +
-                           ", ".join(sources))
+            source_line = ("\n- covers(source_requirements): " + ", ".join(sources))
+        if schema.modules_of(r):
+            source_line += ("\n- modules: "
+                            + ", ".join(schema.modules_of(r)))
         clarity_lines = ""
         for label, field in (("목적", "purpose"),
+                             ("성공 목표", "success_goal"),
+                             ("성공 기준", "success_criteria"),
                              ("성공 지표", "success_metrics"),
                              ("제외 범위", "scope_out"),
                              ("여정", "journey"),
@@ -233,7 +308,9 @@ def render_srs(s):
             if value:
                 prefix = {"success_metrics": "MET", "policy_rules": "POL",
                           "exceptions": "EXC"}.get(field)
-                if prefix:
+                if field == "success_criteria":
+                    text = "; ".join(schema.success_criteria_texts(r))
+                elif prefix:
                     text = "; ".join(schema.id_item_texts(
                         value, prefix, r.get("id")))
                 elif isinstance(value, list):
@@ -263,7 +340,12 @@ def render_srs(s):
 {ac_lines}""")
     return f"""# SRS — {s.get('project', '')}
 
-## 기능 요구사항
+RFP 요구사항(RFP)를 구현 단위로 쪼갠 SRS 서브 태스크 목록이다.
+각 SRS는 covers로 RFP를 덮고 modules·담당·상태·추정으로
+공정율을 낸다. SRS마다 성공 목표(success_goal)·성공 기준
+(success_criteria, 제안은 [제안])을 가진다.
+{_interface_lines(s)}
+## SRS 서브 태스크
 {chr(10).join(sections)}
 
 ## 비기능 요구사항
@@ -313,14 +395,14 @@ def render_architecture(s):
 
 ## 인프라
 {infra}
-"""
+{_interface_lines(s)}"""
 
 
 def render_tasks(s):
-    lines = ["# 랄프 루프 작업 원장 — spec-seed 개발 REQ에서 생성",
-             "# 기획 REQ(requirement_kind: planning)는 구현 대상이 아니라",
-             "# 원장에 넣지 않는다. 생애주기: 기획 승인 → 개발 REQ 파생",
-             "# (source_requirements 연결) → 개발 REQ만 원장에서 실행.",
+    lines = ["# 랄프 루프 작업 원장 — spec-seed SRS에서 생성",
+             "# RFP 요구사항(requirement_kind: planning)는 구현 대상이 아니라",
+             "# 원장에 넣지 않는다. 생애주기: 기획 승인 → SRS 파생",
+             "# (source_requirements 연결) → SRS만 원장에서 실행.",
              "# status: todo | in-progress | in-review | done | blocked "
              "(구버전 pending은 읽을 때 todo로 매핑)",
              "tasks:"]
@@ -348,13 +430,18 @@ def render_tasks(s):
             lines.append("    depends_on: [" +
                          ", ".join(yaml_str(d) for d in depends) + "]")
         for field in DASHBOARD_FIELDS:
+            # depends_on은 위에서 dependencies 별칭까지 합쳐 한 번
+            # 썼으므로 여기서 다시 쓰지 않는다 (중복 키 방지).
+            # 스냅샷은 별도 기록이 없어 DASHBOARD_FIELDS로 남긴다.
+            if field == "depends_on":
+                continue
             if r.get(field) not in (None, "", [], {}):
                 # 종류는 정규화해서 쓴다 (engineering→development).
                 # 별칭 원문이 원장에 남으면 읽는 쪽마다 해석이 갈린다.
                 value = _requirement_kind(r) \
                     if field == "requirement_kind" else r[field]
                 lines += _yaml_value_lines(field, value)
-    for field in ("perspective_reviews", "decisions"):
+    for field in ("perspective_reviews", "decisions", "interfaces"):
         if s.get(field):
             lines += _yaml_value_lines(field, s[field], indent="")
     return "\n".join(lines) + "\n"
@@ -365,7 +452,9 @@ SNAPSHOT_FIELDS = ("title", "priority", "owner", "due", "milestone",
 # 대시보드 표시 필드: render 산출물(tasks/snapshot)에도 전파해야
 # 실제 흐름에서 그래프 파생 연결·PR 링크·차단 기간이 사라지지 않는다.
 DASHBOARD_FIELDS = ("requirement_kind", "source_requirements",
-                    "purpose", "success_metrics", "scope_out",
+                    "covers", "modules",
+                    "purpose", "success_goal", "success_criteria",
+                    "success_metrics", "scope_out",
                     "journey", "policy_rules", "approver", "exceptions",
                     "planning_trace", "priority_rationale", "bdd",
                     "code_paths",
@@ -458,7 +547,7 @@ def render_snapshot(s, pm):
                 value = _requirement_kind(r) \
                     if field == "requirement_kind" else r[field]
                 lines += _yaml_value_lines(field, value)
-    for field in ("perspective_reviews", "decisions"):
+    for field in ("perspective_reviews", "decisions", "interfaces"):
         if s.get(field):
             lines += _yaml_value_lines(field, s[field], indent="")
     return "\n".join(lines) + "\n"
@@ -592,6 +681,12 @@ def main(argv=None):
                 if _problems:
                     raise ValueError(
                         "spec-seed " + "; ".join(_problems))
+        if "code_map_tool" in interview or \
+                "code_map_tool_name" in interview:
+            from _gate import code_map_tool_problems
+            _problems = code_map_tool_problems(interview)
+            if _problems:
+                raise ValueError("spec-seed " + "; ".join(_problems))
         if "product_kind" in interview or \
                 "product_kind_detail" in interview:
             from _gate import product_kind_problems
@@ -693,7 +788,7 @@ def main(argv=None):
         # 스펙 확정 게이트 재검사: req_check P0/P1이 있으면 렌더하지
         # 않는다. clarity 자기채점만으로 본문 없는 스펙이 문서가 되는
         # 경로를 막는다 (P2는 기존대로 경고 수준이라 차단하지 않음).
-        # pm-field-missing은 기존 정책대로 경고만 한다 (must REQ PM
+        # pm-field-missing은 기존 정책대로 경고만 한다 (must SRS PM
         # 필드 누락은 렌더 거부 사유가 아니라는 수위 유지).
         # 프로젝트 폴더를 아는 호출 경로라 경로 실재(P2)와 고위험
         # 감리 기록 강제(P1)까지 자동으로 검사한다.

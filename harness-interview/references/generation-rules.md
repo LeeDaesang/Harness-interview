@@ -134,7 +134,10 @@ both=[claude-code, codex], 선권고 both)이 호스트별 생성물을 정한�
 - OpenCode: 플러그인이 read/edit/write/bash/grep/glob 입력을 공통
   형식으로 변환해 protect_paths.py에 위임한다. 보호 스크립트가 없으면
   fail-closed로 차단한다.
-- .env* 차단은 모든 호스트에서 동작한다 (.env.example/.env.sample/.env.template 허용).
+- .env* 차단은 모든 호스트에서 동작한다 (보호 훅은 .env.example/.env.sample/.env.template 허용).
+  단 Claude settings deny는 `**/.env`·`**/.env.*` 패턴이라 예시 파일도
+  settings 단계에서는 막힌다 — deny가 allow보다 우선해 예외를 되살릴 수
+  없으므로 훅 허용과 범위가 다르다.
 - Bash 검사는 명령 위치 기준이다 (1.5.0 보강): 따옴표/이스케이프 분할,
   서브셸·그룹·함수·케이스, 환경변수 경유(X=curl; $X, ${X}rl, curl${IFS}...),
   래퍼(sudo/env/command/exec/eval/timeout/nice/xargs/find -exec/busybox/
@@ -142,6 +145,10 @@ both=[claude-code, codex], 선권고 both)이 호스트별 생성물을 정한�
   프로세스 치환 echo 리터럴, 인코딩 파이프(base64 -d | sh)까지 검사한다.
   echo/printf 인자, git commit/tag 메시지, which/command -v 조회, mycurl
   부분 문자열, cat here-doc 본문은 오탐이라 통과한다.
+- git plumbing도 검사한다: `diff-tree`/`diff-index`/`diff-files`의 패치
+  출력과 `cat-file`의 보호 파일 내용 출력(`--batch` 포함)은 차단하고,
+  `--stat`/`--name-only`/경로 축소나 `cat-file -t`·일반 파일 조회 같은
+  안전 형태는 허용한다.
 - 훅 한계: 인터프리터 경유(python3 -c 등), 스크립트 파일 내용, 값을 알 수
   없는 변수/명령 치환 결과의 실행은 잡을 수 없다. 생성 훅 파일 상단에도
   한계를 명시한다. 결정적 차단은 settings deny와 샌드박스가 담당한다.
@@ -219,7 +226,12 @@ both=[claude-code, codex], 선권고 both)이 호스트별 생성물을 정한�
   traceability/ADR 위치, verify.sh가 단일 진입점이라는 선언.
 
 ### .claude/settings.json
-- permissions.deny에 seed의 deny_paths/deny_commands 반영.
+- permissions.deny에 seed의 deny_paths/deny_commands 반영. .env 계열은
+  `**/.env`·`**/.env.*` 패턴으로 `.env.local`·하위 폴더 `.env`까지
+  Read/Edit/Write deny하고, sandbox filesystem denyRead에도 deny_paths와
+  같은 패턴을 렌더한다. doctor가 패턴 반영을 검사한다(실제 강제는
+  플랫폼/세션이 결정). `.env.example` 같은 예시 파일도 settings
+  단계에서는 막힌다 — 보호 훅의 예시 허용과 범위가 다름을 안내한다.
 - sandbox.enabled / autoAllowBashIfSandboxed를 **명시적으로** 적는다 (기본값에 의존 금지).
   sandbox를 끄거나 deny_paths/deny_commands 중 하나라도 비우는 seed는 `interview.risk_acceptance` 기록이 있어야 렌더된다.
 - hooks: Stop 훅은 verify.sh를 timeout(기본 120초)으로 감싸고, 세션 종료를 막지 않는다
@@ -296,7 +308,9 @@ both=[claude-code, codex], 선권고 both)이 호스트별 생성물을 정한�
   채워 재렌더해야 한다. Gradle `-x test` 제외 명령은 테스트를 포함하는
   상위 태스크로 세지 않으며, 파이프 실패를 놓치지 않게 pipefail을 켠다.
 
-### PR 자동화 (`scripts/create_pr.py`, `.harness/policy.json`)
+### PR/MR 자동화 (`scripts/create_pr.py`, `.harness/policy.json`)
+
+`platform.provider`(github|gitlab|none, 없으면 github)가 연계 대상이다. GitHub는 `gh` PR + `.github/workflows/harness-verify.yml`, GitLab은 `glab` MR + `.gitlab-ci.yml`(MR 파이프라인 규칙 포함), none은 PR/MR 자동화·PM full 이슈·CI 게이트와 함께 쓰면 거부된다. 계정 연결은 사용자 CLI 로그인(`gh/glab auth login`)만 쓰고 토큰은 seed·policy·생성물에 저장하지 않는다. 기존 CI 파일이 사용자 파일이면 덮어쓰지 않고 `.new`로 제안하며, 플랫폼을 바꿔 남은 반대쪽 생성 CI는 자동 삭제하지 않고 렌더 경고·doctor FAIL로 알린다.
 
 seed `pr` 섹션(`automation`/`base_branch`/`branch_prefix`/`labels`/`reviewers`/
 `merge_method`)이 결정한다. `pr` 섹션이 없거나 `automation: none`이면 기존 동작
@@ -322,7 +336,7 @@ seed `pr` 섹션(`automation`/`base_branch`/`branch_prefix`/`labels`/`reviewers`
   `none`으로 바꾸면 기존 생성 스크립트를 자동 삭제하지 않는다: 렌더가 경고하고
   doctor가 FAIL을 낸다. 파일을 수동으로 지우고 재렌더해야 해소된다.
 
-`create_pr.py` 실행 규칙 (`gh` CLI 사용, GitHub 전제, GitLab 미지원):
+`create_pr.py` 실행 규칙 (`gh` CLI 사용, GitHub 전제, GitLab은 platform.provider로 선택):
 
 - `--dry-run`은 실행하지 않고 실행될 명령만 출력한다.
 - 실제 실행 시 `gh` 인증을 확인한다. base 브랜치(`base_branch`)에서는 거부하고,
@@ -356,7 +370,7 @@ seed `pr` 섹션(`automation`/`base_branch`/`branch_prefix`/`labels`/`reviewers`
 - 영향 목록 검사: REQ 선택 필드 `code_paths`(관련 파일 경로, 디렉터리
   접두사는 끝 슬래시)는 tasks·스냅샷·SRS·대시보드 상세에 전파된다.
   `impact_check.py`가 git diff 변경 파일을 역추적해 직접 영향 REQ,
-  depends_on 연결 REQ, 기획 REQ(source_requirements/planning_trace),
+  depends_on 연결 REQ, RFP 요구사항(source_requirements/planning_trace),
   AC verification 연결 테스트를 목록으로만 보여 준다(자동 수정·차단
   없음). 랄프 루프는 반복 전후 변경 파일로 목록을 만들어 로그와
   reviewer 프롬프트에 전달하고, 생성 reviewer.md에도 영향 목록 확인
@@ -378,7 +392,18 @@ seed `pr` 섹션(`automation`/`base_branch`/`branch_prefix`/`labels`/`reviewers`
   역방향 간선의 영향 REQ 후보를 "그래프 추론"으로 구분 표시한다.
   doctor는 지도 있을 때만 낡음·손상 WARN, 잔소리는 지도 있을 때만
   포인터 한 줄을 알린다. 게이트·완료 판정 근거 사용과 code_paths
-  자동 채움은 금지한다.
+  자동 채움은 금지한다. 선택 기록은 seed `interview.code_map_tool`
+  (unset|none 기본 꺼짐|builtin|spannercg)와
+  `code_map_tool_name`이며 state·policy에 동기화된다.
+  `spannercg`를 고른 프로젝트의 생성 규칙(CLAUDE.md/AGENTS.md 공통
+  본문 "코드 지도 (조언 전용)" 절)에는 용도(호출 경로·영향 범위·
+  다중 저장소 조회, 큰 브라운필드에 적합), 다운로드·설치 안내
+  (npm `@google-cloud/spannercg` 버전 핀·Node.js 22.16+, 팀 공용
+  Spanner Enterprise+gcloud 인증+CI 동기화 / 로컬 Docker Spanner
+  Omni), 설치 확인 후 참고·없으면 내장 폴백, 조언 전용이라 게이트
+  증거로 안 씀, 낡음 주의, `--store-source` 기본 끔·비밀 파일 제외
+  확인이 들어간다. 하네스는 SpannerCG를 동봉·자동 설치·인덱싱하지
+  않으며 MCP 설정도 자동 생성하지 않는다.
 
 ### 요구사항 PM (`scripts/pm_report.py`, `scripts/nag_on_start.py`, `scripts/sync_issues.py`, `.harness/policy.json`)
 
@@ -484,9 +509,9 @@ PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed `pm.mode`
   400개 상한 초과 시 잘라내고 경고, JS 꺼짐 시 그래프는 표시되고
   상호작용만 비활성). 에이전트 탭은 에이전트별 상태 표(맡은
   요구사항·마지막 이벤트)와 `reports/execution-events.jsonl` 원장의
-  오피스(책상·캐릭터 인라인 SVG/CSS)/에이전트 카드/타임라인으로
+  오피스(상태별 내장 캐릭터 GIF — 눈 차등: 작업 중 크게 뜬 눈+땀·대기 처진 눈꺼풀로 졸음·완료 웃는 눈+반짝임·차단 굵은 X자 눈+떨림, 클릭 시 담당 요구사항·상태·마지막 이벤트·최근 활동 상세 팝업)/에이전트 카드/타임라인으로
   보여주고 선택 시 작업·상태·마지막 이벤트·시도 횟수·경과를 표시한다.
-  모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/개발 REQ·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여준다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫으며, 상세 본문은 서버 렌더링 시 이스케이프한다.
+  모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/SRS·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여준다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫으며, 상세 본문은 서버 렌더링 시 이스케이프한다.
   REQ 선택 필드 `links{doc,pr}`/`blocked_since`/`blocked_reason`/
   `tests`/`verify`/`tdd_evidence`는 없으면 표시하지 않으며 기존 파일과
   호환된다. 사용자 문자열은 전부 HTML 이스케이프하고, 링크는 http(s)와
@@ -499,6 +524,8 @@ PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed `pm.mode`
   대시보드가 아니라 같은 대시보드를 로컬 서버
   프로세스 하나로 `127.0.0.1`에만 바인딩한다. 주소만 출력하고
   브라우저를 자동으로 열지 않으며 수동 실행 종료는 Ctrl+C다.
+  요청 Host가 `127.0.0.1`·`localhost`·`::1` 중 하나가 아니면 403으로
+  거부해 DNS 리바인딩을 막는다.
   `pm.dashboard_server: auto`(기본)면 SessionStart 훅이
   `--ensure-server`로 서버를 자동 실행해 주소를 출력한다. 신원
   (`/api/health`의 프로젝트 식별자·pid·포트와
@@ -552,14 +579,13 @@ PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed `pm.mode`
   `approval.evidence` 또는 harness-seed `interview.approval_evidence` 중
   하나)도 없으면 거부한다. doctor도 full 승인 기록과 외부 증거를 검사한다
   (구조 불일치는 FAIL, 기한 초과는 WARN).
-- `sync_issues.py`는 REQ별 `gh issue create` 명령을 만들되 기본은
+- `sync_issues.py`는 REQ별 `gh issue create`(GitHub) 또는 `glab issue create`(GitLab) 명령을 만들되 기본은
   dry-run(명령만 출력)이고 `--execute` 명시 시에만 실행한다.
-  라벨(REQ ID, `milestone:<이름>`), 마일스톤, 담당자(owner가 GitHub
-  사용자명 형식일 때 `--assignee`)를 포함한다.
+  라벨(REQ ID, `milestone:<이름>`), 마일스톤, 담당자(owner가 사용자명 형식일 때 `--assignee`)를 포함한다.
 - 생성된 이슈는 `.harness/issue-map.yaml`에 REQ→이슈 번호로 기록해
   중복 생성을 막는다. 실행 중 실패하면 거기까지 기록하고 중단한다.
 - 전제: GitHub + `gh` CLI 인증, 라벨/마일스톤 사전 생성.
-  GitLab/Jira 미지원. 실제 gh 이슈 생성 실환경은 미검증이며
+  Jira 미지원. 실제 gh 이슈 생성 실환경은 미검증이며
   dry-run·목(mock) 검증만 했다는 점을 사용자에게 숨기지 않는다.
 
 ### traceability.yaml
@@ -629,7 +655,11 @@ PM 모드 결정 순서: spec-seed `pm.mode` > harness-seed `pm.mode`
 ### .gitignore
 - 하네스 산출물 중 제외가 필요한 항목을 기존 `.gitignore`에 줄 단위로 병합한다.
   기존 줄은 보존하고, 이미 있는 항목은 중복 추가하지 않는다.
-  파일이 없으면 새로 만든다.
+  파일이 없으면 새로 만든다. 제외 항목에는 비밀 파일 `.env*`(예시
+  `!.env.example`·`!.env.sample`·`!.env.template`만 예외로 되살림,
+  순서 중요)와 대시보드 서버 상태·로그
+  (`.harness/dashboard-server.json`·`.harness/dashboard-server.log`)가
+  들어간다.
 
 ### managed settings (조직 배포)
 - `team.managed_settings: true`면 `.harness/managed-settings.json`과
@@ -674,8 +704,18 @@ python3 scripts/render_harness.py harness-seed.yaml --project-dir . --reject <�
 
 - REQ `requirement_kind`는 `planning`(기획) 또는 `development`(개발)다.
   필드가 없는 기존 REQ는 개발 요구사항으로 취급한다.
-- 기획에서 도출한 개발 REQ는 `source_requirements`에 근거 기획 REQ ID
+- 기획에서 도출한 SRS는 `source_requirements`에 근거 RFP 요구사항 ID
   목록을 기록하고 `derived_from`에도 같은 ID를 남긴다. 렌더 산출물
   (요구사항/SRS/tasks/스냅샷)과 대시보드 그래프에 종류와 연결이 전파된다.
-- `req_check.py`는 대응 개발 REQ가 없는 기획 REQ, 근거 없는 개발 REQ,
+- `req_check.py`는 대응 SRS가 없는 RFP 요구사항, 근거 없는 SRS,
   잘못된 종류/연결 ID를 결정적으로 검사한다.
+- 철학: SDD 스펙 정의 → RFP → SRS 서브 태스크 → 인터페이스 계약(개발 전, 주고받는 지점만) → BDD 검증 → TDD 개발. 작은 프로젝트는 계약 생략, 쉬운 모드는 용어 없이 묻고 기록만 매핑.
+- RFP-SRS-인터페이스 계약-BDD: RFP 요구사항이 RFP, SRS가 SRS
+  서브 태스크(covers N:M, modules, 담당·공정율)다. 최상위
+  interfaces가 제공 모듈→계약→사용 모듈과 연산·이벤트별
+  요청·응답·오류를 정의하고, BDD 시나리오(AC interfaces 연결)가
+  계약을 검증한다. BDD 자체가 인터페이스 정의는 아니다.
+  계약 변경 시 impact_check.py --contract IF-...로 영향 SRS와
+  연결 BDD 시나리오를 확인한다. 성공 목표·기준은 SRS마다
+  `success_goal`+`success_criteria`(SC-, verification 포함)로 적고
+  제안은 `origin: proposed`·`[제안]`으로 표시한다.

@@ -246,6 +246,73 @@ def normalize_targets(seed):
             out.append(item)
     return out or list(DEFAULT_TARGETS)
 
+PLATFORM_PROVIDERS = ("github", "gitlab", "none")
+
+
+def normalize_platform(seed):
+    """연계 플랫폼 정규화. 없으면 구형 seed 호환으로 github.
+
+    인터뷰에서 platform.provider를 github|gitlab|none 중 고른다.
+    github=PR·이슈·Actions(gh), gitlab=MR·이슈·.gitlab-ci.yml(glab),
+    none=연계 없음(PR/MR·이슈 자동화와 CI 게이트 사용 불가).
+    문자열 축약형 platform: gitlab도 읽는다.
+    """
+    raw = seed.get("platform") if isinstance(seed, dict) else None
+    if isinstance(raw, str):
+        provider = raw
+    elif isinstance(raw, dict):
+        provider = raw.get("provider")
+    else:
+        provider = None
+    provider = str(provider or "github").strip().lower()
+    if provider not in PLATFORM_PROVIDERS:
+        provider = "github"
+    return {"provider": provider}
+
+
+def platform_problems(seed):
+    """platform 값·연계 충돌 문제 목록."""
+    if not isinstance(seed, dict):
+        return []
+    raw = seed.get("platform")
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        provider = raw.strip().lower()
+    elif isinstance(raw, dict):
+        provider = str(raw.get("provider") or "").strip().lower()
+        if not provider:
+            return ["값 오류: platform.provider가 비어 있습니다 "
+                    "(가능: github/gitlab/none — 인터뷰에서 고르세요)"]
+    else:
+        return [f"타입 오류: platform은 맵이어야 합니다 (현재: {raw!r}, "
+                "예: platform: {provider: gitlab})"]
+    if provider not in PLATFORM_PROVIDERS:
+        return [f"값 오류: platform.provider={provider!r} "
+                "(가능: github/gitlab/none)"]
+    if provider != "none":
+        return []
+    problems = []
+    pr = seed.get("pr") if isinstance(seed.get("pr"), dict) else {}
+    if (pr.get("automation") or "none") != "none":
+        problems.append(
+            "platform.provider=none인데 pr.automation이 켜져 있습니다 "
+            "— PR/MR 자동화는 github/gitlab 연계가 필요합니다")
+    pm = seed.get("pm") if isinstance(seed.get("pm"), dict) else {}
+    if (pm.get("mode") or "none") == "full":
+        problems.append(
+            "platform.provider=none인데 pm.mode=full입니다 "
+            "— 이슈 동기화는 github/gitlab 연계가 필요합니다")
+    ver = seed.get("verification") \
+        if isinstance(seed.get("verification"), dict) else {}
+    if ver.get("ci_gate"):
+        problems.append(
+            "platform.provider=none인데 verification.ci_gate가 "
+            "켜져 있습니다 — CI 게이트는 github/gitlab 연계가 "
+            "필요합니다")
+    return problems
+
+
 PR_AUTOMATION_LEVELS = ("none", "draft", "ready", "auto-merge")
 PR_MERGE_METHODS = ("squash", "merge", "rebase")
 _BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
@@ -266,6 +333,55 @@ def normalize_pr(seed):
         "merge_method": pr.get("merge_method") or "squash",
     }
 
+
+DEPLOYMENT_TARGETS = ("none", "staging", "staging+production")
+DEPLOYMENT_TOOLS = ("manual", "github-actions-environment",
+                    "gitlab-environments", "external")
+
+def normalize_deployment(seed):
+    """seed deployment(CD 기록) 정규화. 없으면 target none."""
+    dep = seed.get("deployment") if isinstance(seed, dict) else None
+    dep = dep if isinstance(dep, dict) else {}
+    return {"target": dep.get("target") or "none",
+            "tool": dep.get("tool") or "manual",
+            "tool_name": dep.get("tool_name") or "",
+            "rollback": dep.get("rollback") or "",
+            "measure": dep.get("measure") or ""}
+
+def deployment_problems(seed):
+    """CD 기록·운영 승인 게이트 문제 목록. 배포 도구는 만들지 않는다."""
+    dep = normalize_deployment(seed)
+    problems = []
+    if dep["target"] not in DEPLOYMENT_TARGETS:
+        problems.append(f"deployment.target={dep['target']!r} "
+                        f"(가능: {list(DEPLOYMENT_TARGETS)})")
+        return problems
+    if dep["target"] == "none":
+        return problems
+    if dep["tool"] not in DEPLOYMENT_TOOLS:
+        problems.append(f"deployment.tool={dep['tool']!r} "
+                        f"(가능: {list(DEPLOYMENT_TOOLS)})")
+    if dep["tool"] == "external" and not str(dep["tool_name"]).strip():
+        problems.append("deployment.tool_name이 없습니다 (외부 배포 도구 이름 기록)")
+    if not str(dep["rollback"]).strip():
+        problems.append("deployment.rollback이 없습니다 (롤백 방법 한 줄 필수)")
+    if not str(dep["measure"]).strip():
+        problems.append("deployment.measure가 없습니다 "
+                        "(배포 후 성공 지표 측정 담당·시점 기록)")
+    if dep["target"] == "staging+production":
+        interview = seed.get("interview") if isinstance(
+            seed.get("interview"), dict) else {}
+        if not risk_accepted(interview, "production-deploy"):
+            problems.append(
+                "운영(production) 배포 게이트: interview.risk_acceptance에 "
+                "target=production-deploy, accepted=true인 구조화 위험 수용이 없습니다")
+        approver = interview.get("approver", seed.get("approver"))
+        if not (isinstance(approver, str) and approver.strip()):
+            problems.append("운영(production) 배포 게이트: 승인자(approver)가 없습니다")
+        if not interview.get("approval_evidence"):
+            problems.append(
+                "운영(production) 배포 게이트: approval_evidence(승인 증거)가 없습니다")
+    return problems
 
 PM_MODES = ("none", "basic", "full")
 # v0.9.7에서 제거된 대시보드 자동 열기의 구버전 필드. seed/policy에 남아
@@ -352,13 +468,16 @@ def normalize_pm(seed_or_pm):
         dashboard_server = "off"
     if dashboard_server not in PM_DASHBOARD_SERVER:
         dashboard_server = PM_DEFAULT_DASHBOARD_SERVER
-    return {
+    out = {
         "mode": pm.get("mode") or "none",
         "report_path": report_path,
         "overdue_warn_days": warn_days,
         "nag_on_start": nag,
         "dashboard_server": dashboard_server,
     }
+    if pm.get("provider") in PLATFORM_PROVIDERS:
+        out["provider"] = pm["provider"]
+    return out
 
 
 # 서브에이전트 모델 정책: 기본은 사용자가 현재 쓰는 모델 상속이다.
@@ -644,6 +763,74 @@ def _skill_ref_problems(interview, key, label):
     return problems
 
 
+CODE_MAP_TOOL_ALIASES = {
+    "unset": "unset", "미정": "unset",
+    "none": "none", "꺼짐": "none", "사용 안 함": "none",
+    "사용안함": "none",
+    "builtin": "builtin", "내장": "builtin", "내장 코드 지도": "builtin",
+    "spannercg": "spannercg", "spanner-cg": "spannercg",
+    "spannercg 조언": "spannercg",
+}
+
+
+def normalize_code_map_tool(seed):
+    """코드 지도 도구 선택 정규화. {"mode", "name"} 반환.
+
+    mode: unset(아직 안 고름 — 기본 꺼짐)|none(꺼짐 확정)|
+    builtin(내장 code_map.py 수동 생성)|spannercg(설치된 외부
+    SpannerCG를 조언 전용으로 참고, 없으면 내장 코드 지도 폴백).
+    SpannerCG는 동봉·자동 설치하지 않는다. 선택하면 다운로드·설치
+    안내를 제시해 사용자가 직접 설치하고, 설치 확인 후에만 참고한다.
+    name은 실제로 참고한 이름이며 spannercg일 때만 "spannercg"를
+    기록한다. 비어 있으면 미설치·미참고라 폴백 상태다.
+    """
+    interview = seed.get("interview") if isinstance(seed, dict) else None
+    if not isinstance(interview, dict):
+        return {"mode": "unset", "name": ""}
+    mode = interview.get("code_map_tool")
+    mode = (CODE_MAP_TOOL_ALIASES.get(mode.strip().lower(), "unset")
+            if isinstance(mode, str) else "unset")
+    name = interview.get("code_map_tool_name")
+    name = name.strip().lower() if isinstance(name, str) else ""
+    if mode != "spannercg" or name != "spannercg":
+        name = ""
+    return {"mode": mode, "name": name}
+
+
+def code_map_tool_problems(interview):
+    """코드 지도 도구 선택(interview.code_map_tool(_name)) 형식 문제."""
+    problems = []
+    if not isinstance(interview, dict):
+        return problems
+    mode = interview.get("code_map_tool")
+    if mode is not None and not (
+            isinstance(mode, str)
+            and mode.strip().lower() in CODE_MAP_TOOL_ALIASES):
+        problems.append(
+            f"값 오류: interview.code_map_tool={mode!r} "
+            "(가능: none(기본 꺼짐)/builtin(내장 코드 지도 수동 "
+            "생성)/spannercg(설치된 외부 SpannerCG 조언 전용 참고, "
+            "없으면 내장 폴백))")
+    name = interview.get("code_map_tool_name")
+    if name is not None and not isinstance(name, str):
+        problems.append(
+            f"타입 오류: interview.code_map_tool_name={name!r} "
+            "(실제로 참고한 도구 이름 문자열)")
+    elif isinstance(name, str) and name.strip():
+        if normalize_code_map_tool(
+                {"interview": interview})["mode"] != "spannercg":
+            problems.append(
+                "값 오류: interview.code_map_tool_name은 "
+                "code_map_tool: spannercg일 때만 기록합니다 "
+                "(참고 안 하면 이름을 비우세요)")
+        elif name.strip().lower() != "spannercg":
+            problems.append(
+                f"값 오류: interview.code_map_tool_name={name!r} "
+                "(실제로 참고한 이름 spannercg만 허용 — 경로·URL·"
+                "다른 도구 이름 금지)")
+    return problems
+
+
 def ux_design_skill_problems(interview):
     """두 디자인 스킬 참고 선택(UX 설계·화면 구성) 형식 문제 목록."""
     return (_skill_ref_problems(interview, "ux_design_skill",
@@ -822,6 +1009,10 @@ def beginner_preset_problems(seed):
     check(normalize_frontend_design_skill(seed)["mode"] == "auto",
           "interview.frontend_design_skill은 auto(설치돼 있으면 참고, "
           "없으면 폴백)로 고정합니다")
+    check(normalize_code_map_tool(seed)["mode"] in ("unset", "none"),
+          "interview.code_map_tool은 프리셋에서 묻지 않으므로 꺼짐"
+          "(none)으로 고정합니다 (SpannerCG·내장 코드 지도는 프리셋을 "
+          "풀고 고르세요)")
     kind = normalize_product_kind(seed)
     check(kind["kind"] == "custom" or not kind["detail"],
           "interview.product_kind_detail은 프리셋에서 묻지 않으므로 "
@@ -1667,8 +1858,10 @@ def validate_seed_structure(seed):
             "(가능: simple(간단 UX, 선권고)/detailed(상세 UX)/"
             "not_applicable(화면 없는 형태))")
     errors += ux_design_skill_problems(interview)
+    errors += code_map_tool_problems(interview)
     errors += product_kind_problems(interview)
     errors += beginner_preset_problems(seed)
+    errors += platform_problems(seed)
 
     # 승인 기록이 불완전하면 렌더를 막지 않고 상향만 무효화해
     # 현재 모델 상속으로 되돌린다 (경고로 명시).
@@ -1860,8 +2053,8 @@ def validate_seed_structure(seed):
                           f"(현재: {value!r})")
     for reviewer in pr.get("reviewers") or []:
         if isinstance(reviewer, str) and not _REVIEWER_RE.match(reviewer.strip()):
-            errors.append(f"형식 오류: pr.reviewers 항목 {reviewer!r} — GitHub 사용자명 "
-                          "또는 org/team 형식이어야 합니다")
+            errors.append(f"형식 오류: pr.reviewers 항목 {reviewer!r} — 플랫폼 사용자명 "
+                          "또는 org/team 형식이어야 합니다 (GitLab은 사용자명)")
     if pr_automation in ("ready", "auto-merge") and not verification.get("ci_gate"):
         warnings.append("pr.automation이 ready/auto-merge인데 verification.ci_gate가 "
                         "꺼져 있습니다. CI 체크가 없으면 체크 대기가 바로 끝나거나 "
@@ -1879,6 +2072,8 @@ def validate_seed_structure(seed):
                 "PR 자동 머지 게이트: pr.automation=auto-merge인데 "
                 "interview.approver(승인자)가 없습니다. 자동 머지는 승인자 기록 없이는 "
                 "렌더할 수 없습니다.")
+
+    errors += deployment_problems(seed)
 
     # --- 요구사항 PM (pm) ---
     pm_errors, pm_warnings = validate_pm_section(

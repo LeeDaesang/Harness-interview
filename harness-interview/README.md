@@ -49,7 +49,7 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
 - **최소 경로**: 설치 → "하네스를 인터뷰로 구성해줘" → 인터뷰 답변 → 승인 → 생성 → doctor 확인.
   스펙 인터뷰와 랄프 루프는 건너뛰어도 됩니다.
 - **확장 경로**: 스펙이 없을 때의 스펙 인터뷰(요구사항/SRS/아키텍처 생성),
-  기존 스펙 보강 점검, REQ 작업 원장 기반 랄프 루프 자율 개발, 프리셋 규칙,
+  기존 스펙 보강 점검, SRS 작업 원장 기반 랄프 루프 자율 개발, 프리셋 규칙,
   트리거 평가 세트.
 
 ## 기능 요약
@@ -65,7 +65,7 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
   (아래 "한계와 미검증 항목" 참고).
 - **스펙 단계**: 소스·스펙 없으면 스펙 인터뷰 여부 먼저 확인, 있으면 보강 항목
   점검 후 인터뷰로 확정. 요구사항/SRS/아키텍처(인프라 포함) 문서 생성
-- **요구사항 증분 작업 (1.1.0, 관점 확장은 1.3.0, 설계자 관점 추가는 1.4.0)**: 기존 스펙에 신규
+- **요구사항 증분 작업 (구 1.1.0, 관점 확장은 구 1.3.0, 설계자 관점 추가는 구 1.4.0)**: 기존 스펙에 신규
   요구사항 1건을 추가하는 Interview Me 절차. 기획/개발자/설계자/인프라/품질/보안
   시작 시 기획/개발 요구사항 종류를 먼저 정하고, 기획이면 기획자 인터뷰
   후 SRS를 도출해 연결합니다. 여섯 관점을 전부 묻지 않고 관점별
@@ -74,12 +74,12 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
   (`references/perspective-expansion.md`). 중복·충돌 선확인, 문제·사용자·
   범위·수용 기준 게이트는 유지됩니다. 또,
   기존 요구사항이 지금도 적합한지 틀렸다고 가정하고 반박하는 Grill Me
-  적합성 점검(P0/P1/P2 발견 항목, REQ별 판정, 추가 항목 목록 산출, 승인한
+  적합성 점검(P0/P1/P2 발견 항목, 요구사항별 판정, 추가 항목 목록 산출, 승인한
   것만 반영)을 제공합니다. 결정적 보조 도구 `scripts/req_check.py`가 ID 중복,
   제목 유사 중복, scope_out 충돌, 측정 불가 수용 기준, PM 필드 누락,
   비기능·보안·데이터·KPI 신호와 여섯 관점 커버리지 부재를 휴리스틱으로 수집합니다
   (아래 "요구사항 생성·적합성 점검" 참고).
-- **대상 호스트 (1.0.0, OpenCode는 v0.11.0에서 추가·실험적 — 실세션 미검증)**: 인터뷰에서 Claude Code / Codex / OpenCode(실험적 — 실세션 미검증) 조합
+- **대상 호스트 (구 1.0.0, OpenCode는 v0.11.0에서 추가·실험적 — 실세션 미검증)**: 인터뷰에서 Claude Code / Codex / OpenCode(실험적 — 실세션 미검증) 조합
   (선권고 both=Claude Code+Codex)을 고르면 seed `targets`에 기록되고
   호스트별 생성물이 갈라집니다. Claude Code는
   CLAUDE.md·`.claude/settings.json`·규칙·에이전트, Codex는 AGENTS.md·
@@ -91,7 +91,7 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
   OpenCode 라벨 제거 조건: 실제 OpenCode 세션에서 `.env`·`.env.local`
   읽기 차단과 session.created 대시보드 서버 자동 실행이 확인되면
   그때 실험적 표기를 제거합니다.
-- **TDD 모드**: 하네스 구성 인터뷰에서 묻지 않습니다 (v0.9.8). 기본값
+- **TDD 모드**: 하네스 구성 인터뷰에서 묻지 않습니다 (v0.9.8부터). 기본값
   recommended + `verification.tdd_confirmed: false`로 두고, 요구사항·스펙
   문서가 확정된 뒤 첫 구현 착수 전에 off / recommended(선권고) / required를
   물어 확정합니다 (생성 문서에 구현 착수 전 확인 안내가 들어갑니다).
@@ -99,7 +99,7 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
   required는 필수 규칙 + 테스트 선행 증거가 없으면 reviewer FAIL 판정 +
   랄프 루프 프롬프트 단계 강제를 넣습니다. 기존 seed에 `verification.tdd`가
   이미 있으면 확정된 값으로 보고 다시 묻지 않습니다.
-- **구현 방식**: TDD와 같은 스펙 확정 게이트에서 함께 묻습니다 (v0.9.8).
+- **구현 방식**: TDD와 같은 스펙 확정 게이트에서 함께 묻습니다 (v0.9.8부터).
   구성 인터뷰에서는 묻지 않고 기본값 interactive +
   `implementation.mode_confirmed: false`로 두며, 게이트에서 일반 구현
   (선권고) / 랄프 루프 자율 개발 중 선택합니다. 랄프는 반복마다
@@ -161,15 +161,24 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
   manifest 부재/항목 누락 FAIL·핵심 생성물 본문 의미 대조·seed 해시 대조·
   드리프트·미적용 제안·메타데이터 예산 포함),
   검증 리뷰어(reviewer) 기본 포함, 트리거 평가 세트
-- **자동 개발**: REQ 작업 원장 → 랄프 루프 → verify 게이트(선택 시 리뷰 판정까지)
+- **자동 개발**: SRS 작업 원장 → 랄프 루프 → verify 게이트(선택 시 리뷰 판정까지)
   통과분만 완료·커밋,
-  진행 보고 주기는 스펙 확정 게이트에서 정해 seed에 기록
+  진행 보고 주기는 스펙 확정 게이트에서 정해 seed에 기록.
+  베이스 브랜치(seed `pr.base_branch`, 기본 main)에서는 `--commit`/`--pr`을
+  거부하고(dry-run은 경고만) feature 브랜치에서만 실행합니다
 - **PR 자동화 (선택, 0.7.0)**: 인터뷰의 autonomy/team 라운드에서 단계를 정하면
   (none/draft/ready/auto-merge, 선권고 draft) `scripts/create_pr.py`가 생성돼
   push부터 PR 생성, 단계에 따라 리뷰 요청·CI 체크 대기·자동 머지까지 수행합니다.
   기본값 `none`이면 기존 동작 그대로입니다. GitHub + `gh` CLI 전제이며
   GitLab은 `platform.provider: gitlab`으로 지원합니다 (아래 "PR 자동화" 참고)
-- **보안 보완 (1.5.0)**: YAML 입력 상한(크기 1MiB·중첩 깊이 64·항목
+- **CI/CD**: 원격 CI 1스텝 루프는 랄프 `--pr --watch-ci`로 CI를 기다리고,
+  실패 요약(2,000자 이내·비밀 가림)을 보고 기본 1회(최대 2회) 고쳐 같은
+  feature 브랜치에 다시 올립니다(force push 금지). 인프라 실패와 같은 실패
+  반복은 자동 수정 없이 보고만 합니다. CD는 seed `deployment`
+  (target/tool/rollback/measure)에 배포 대상·도구·롤백·측정을 기록하고,
+  운영 배포는 위험 수용·승인자·승인 증거 게이트를 거칩니다. 배포 도구는
+  새로 만들지 않고 기존 도구 연결만 합니다
+- **보안 보완 (구 1.5.0)**: YAML 입력 상한(크기 1MiB·중첩 깊이 64·항목
   100,000개·문자열 100,000자, 앵커/별칭 폭주 포함)을 모든 YAML 로딩 경로에
   적용하고, 승인 외부 증거(`interview.approval_evidence`), MCP 사내 미러
   (`mcp.registry`, https만 허용해 npx 설정에 `--registry` 반영)를 게이트로
@@ -192,11 +201,11 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
   `pm.dashboard_on_start`·`dashboard_on_start_consent`는 읽되 무시하고
   경고 후 정리하게 하며, 기존 `scripts/dashboard_on_start.py`와
   SessionStart 배선 잔존은 재렌더/doctor가 감지해 안내합니다 (스크립트
-  자동 삭제 없음). 모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/SRS·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
+  자동 삭제 없음). 모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 RFP/SRS 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/SRS·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
   에이전트 탭은 `reports/execution-events.jsonl` 원장을 에이전트별 상태 표·오피스/카드/타임라인으로 보여주고, 같은 대시보드를 로컬 서버(127.0.0.1 전용, 주소만 출력·브라우저 자동 열기 없음. dashboard_server=auto면 세션 시작 자동 실행, off면 수동 `--serve`)에 띄우면 실시간 갱신됩니다 (아래 "요구사항 PM" 참고).
   세션 시작 잔소리(`pm.nag_on_start`: off/summary/detail,
   선권고 summary, 구버전 seed 기본 summary)는 SessionStart 훅에서 기한 초과·장기 차단(3일 이상)·담당 미정·기한
-  임박을 텍스트로 상기시키며, 항목이 없으면 아무것도 출력하지 않습니다. full 모드는 승인 게이트와 GitHub Issues
+  임박을 텍스트로 상기시키며, 항목이 없으면 아무것도 출력하지 않습니다. full 모드는 승인 게이트와 GitHub/GitLab Issues
   연동(`scripts/sync_issues.py`, 기본 dry-run)을 더합니다. 생성 시점
   기준 스냅샷이며, 실시간은 `--serve` 서버 접속으로 봅니다 (아래 "요구사항 PM" 참고)
 
@@ -293,7 +302,7 @@ harness-interview/
 │   ├── spec-interview.md             # 스펙 인터뷰 차원 (인프라 포함 8개)
 │   ├── requirement-create.md         # 신규 요구사항 생성 (Interview Me)
 │   ├── requirement-grill.md          # 기존 요구사항 적합성 점검 (Grill Me)
-│   ├── perspective-expansion.md      # 여섯 관점 대표 질문·확장 제안 (1.3.0)
+│   ├── perspective-expansion.md      # 여섯 관점 대표 질문·확장 제안 (구 1.3.0)
 │   └── orchestration.md              # 오케스트레이션 가이드·외부 연동 계약 (0.10.0)
 ├── scripts/
 │   ├── audit_spec.py                 # 기존 스펙 구조 누락 점검 (섹션·TBD)
@@ -541,7 +550,8 @@ sync_issues issue-map 등)는 실경로(realpath) 기준 프로젝트 안이어�
   `verification.verify_script: false`면 verify.sh를 만들지 않고 Stop 훅도 배선하지 않습니다.
   lint/test 명령이 비어 있으면 경고가 출력되고 파일에도 WARNING이 남습니다.
   이 상태로는 항상 통과하므로 게이트로 쓸 수 없습니다.
-- `.github/workflows/harness-verify.yml` — `verification.ci_gate: true`일 때만 생성되는 CI 게이트.
+- `.github/workflows/harness-verify.yml`(GitHub) 또는 `.gitlab-ci.yml`(GitLab) —
+  `verification.ci_gate: true`일 때만 생성되는 CI 게이트.
   verify.sh를 호출하므로, CI 게이트를 쓰려면 `verify_script: true`를 함께 유지하는 것을 권장합니다.
 - `scripts/create_pr.py` — `pr.automation`이 `none`이 아닐 때만 생성되는 PR 자동화
   스크립트 (seed의 pr 설정 내장, 단계 표기). `none`이면 만들지 않습니다.
@@ -550,7 +560,7 @@ sync_issues issue-map 등)는 실경로(realpath) 기준 프로젝트 안이어�
 - `scripts/pm_report.py` — `pm.mode`가 `none`이 아닐 때만 생성되는 PM 진행현황
   보고 스크립트 (seed의 pm 설정 내장, 모드 표기). `--html`로 단일 파일
   HTML 대시보드를 만듭니다. `pm.mode=full`이면
-  `scripts/sync_issues.py`(GitHub Issues 연동)도 생성됩니다.
+  `scripts/sync_issues.py`(GitHub/GitLab Issues 연동)도 생성됩니다.
   `pm.nag_on_start`가 `off`가 아니면 `scripts/nag_on_start.py`도
   생성되고 SessionStart 훅으로 배선됩니다. `pm.dashboard_server`가
   `auto`(기본)면 SessionStart 훅(OpenCode는 플러그인 session.created)이 `pm_report.py --ensure-server`로
@@ -567,7 +577,7 @@ sync_issues issue-map 등)는 실경로(realpath) 기준 프로젝트 안이어�
   `!.env.example`·`!.env.sample`·`!.env.template` 예시만 예외로 되살리고,
   대시보드 서버 상태·로그(`.harness/dashboard-server.json`·
   `.harness/dashboard-server.log`)도 커밋 대상에서 제외합니다.
-- `traceability.yaml` — REQ→설계→코드→테스트 원장 (추적 켜진 경우). 빈 원장만 생성되며 행은 사람이 채웁니다 (자동 등록 없음)
+- `traceability.yaml` — RFP/SRS→설계→코드→테스트 원장 (추적 켜진 경우). 빈 원장만 생성되며 행은 사람이 채웁니다 (자동 등록 없음)
 - `docs/adr/` — 결정 기록 시작점
 - `.claude/hooks/` — 공통 훅 스크립트 위치 (codex/opencode만인 프로젝트에도 여기 생깁니다).
   protect_paths(금지 경로 강제, fail-closed, Claude file_path + Codex apply_patch/Bash + OpenCode 플러그인 변환 입력 검사),
@@ -635,7 +645,7 @@ python3 $S/render_harness.py harness-seed.yaml --project-dir . --reject .claude/
 seed이므로, seed와 어긋나면 seed 기준으로 교체한 뒤 재렌더하세요.
 doctor FAIL에는 항목별 조치 안내가 함께 출력됩니다.
 
-## 보안과 신뢰 경계 (1.5.0)
+## 보안과 신뢰 경계 (구 1.5.0)
 
 이 패키지가 읽는 파일(seed/spec-seed/tasks/traceability/거부 기록 등)과
 생성물이 읽는 원장은 **신뢰할 수 없는 입력**으로 취급합니다. 레포에 커밋된
@@ -737,7 +747,7 @@ pr:
 3단계 게이트: `pr.automation: auto-merge`는 seed의 `interview.risk_acceptance`에
 `{target: auto-merge, accepted: true, reason}` 구조화 항목과 `interview.approver`(승인자),
 그리고 승인 외부 증거 `interview.approval_evidence`(git-commit/pr/codeowners 참조)가
-모두 있어야 합니다 (1.5.0).
+모두 있어야 합니다 (구 1.5.0).
 하나라도 없으면 validate/render가 거부하며, `--force`로도 우회할 수 없습니다.
 구버전 seed도 같은 정책입니다.
 
@@ -831,7 +841,7 @@ requirements:
 
 - 날짜 형식·상태 열거·타입 오류는 render_specs가 거부합니다.
   구버전 상태값 `pending`은 읽을 때 `todo`로 매핑됩니다.
-- 정책: basic/full에서 must 우선순위 REQ의 owner/due/milestone 누락은
+- 정책: basic/full에서 must 우선순위 SRS의 owner/due/milestone 누락은
   **경고만 하고 렌더는 진행**합니다. 누락은 pm_report의 미정 목록에 계속
   표시되니 거기서 채우면 됩니다.
 - `render_specs --tasks`는 위 필드를 tasks.yaml 작업 원장에 함께 기록하고,
@@ -874,22 +884,22 @@ HTML 대시보드 (`--html [경로]`, basic/full):
   해당 기록이 있을 때만 표시하며 기록이 없으면 숨깁니다(기록이 생기면 다시 표시).
   개요는 현재 진행 단계·진척율 요약·에이전트 상태 요약과 오늘 할 일
   (기한 초과·차단·임박), 요구사항 탭은 전체 목록·담당자 필터·
-  REQ 문서/PR 링크와 상세, 진척율 탭은 상태별 건수·완료율·담당자별
+  RFP/SRS 문서/PR 링크와 상세, 진척율 탭은 상태별 건수·완료율·담당자별
   진척율·마일스톤 남은 가중치·잔여 일수·차단 기간(며칠째), 검증 탭은
   마지막 verify 실행 시점·결과·커밋(기록 없으면 "기록 없음", 7일 넘으면
   오래됨 경고)과 verify·게이트·리워드 해킹 검사 기록(없으면 기록 없음),
-  REQ별 수용 기준·테스트·verify 연결·완료 증거(done인데 links.pr·verify
+  SRS별 수용 기준·테스트·verify 연결·완료 증거(done인데 links.pr·verify
   기록이 모두 없으면 "증거 없음")·TDD 증거 유무, 변경이력 탭은 스냅샷
   대비 원장·스펙 최근 변경 요약을, 에이전트 탭은 에이전트별 상태
   (맡은 요구사항·마지막 이벤트)와 실행 이벤트 원장의 오피스/카드/
   타임라인을, 그래프 탭은
-  REQ·마일스톤·담당자 노드와 소속·담당·파생(derived_from) 연결을
+  RFP/SRS·마일스톤·담당자 노드와 소속·담당·파생(derived_from) 연결을
   인라인 SVG로 보여줍니다 (결정적 열 배치, 노드 드래그·확대/축소·
-  검색·타입 필터·호버 연결 강조·선택 상세, 연결 없는 REQ는
+  검색·타입 필터·호버 연결 강조·선택 상세, 연결 없는 RFP/SRS는
   추적 끊김으로 구분, 노드 400개 상한 경고). derived_from은 실제
-  REQ ID와 일치할 때만 REQ 간 연결로 그립니다.
-- 모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 REQ 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/SRS·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
-- 선택 필드(없으면 표시하지 않음, 기존 파일 호환): REQ의
+  RFP/SRS ID와 일치할 때만 요구사항 간 연결로 그립니다.
+- 모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 RFP/SRS 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/SRS·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
+- 선택 필드(없으면 표시하지 않음, 기존 파일 호환): RFP/SRS의
   `links: {doc, pr}`(또는 `doc_url`/`pr_url`), `blocked_since`(차단
   시작일), `blocked_reason`(차단 사유), `tests`/`verify`(연결 기록),
   `tdd_evidence`(TDD 증거 기록).
@@ -931,7 +941,7 @@ SessionStart 배선이 남아 있으면 재렌더/doctor가 잔존으로 감지�
 - 실행 이벤트 원장 `reports/execution-events.jsonl`: 랄프 루프가
   작업 시작·시도 종료·verify·reviewer·교차 리뷰·blocked·게이트
   실패·PR 단계를 짧은 상태 이벤트로 기록합니다 (시각·run_id·
-  에이전트 역할/라벨·task_id·연결 REQ·이벤트·상태·짧은 메시지).
+  에이전트 역할/라벨·task_id·연결 SRS·이벤트·상태·짧은 메시지).
   프롬프트 본문·비밀·파일 내용은 기록하지 않습니다. `reports/`
   관례대로 gitignore·커밋 제외 대상이며, 2MiB를 넘으면 최근
   2,000줄만 남기고, 대시보드는 최근 500건까지 표시합니다.
@@ -986,25 +996,25 @@ SessionStart 배선이 남아 있으면 재렌더/doctor가 잔존으로 감지�
   차단(blocked), 담당/기한 미정 목록을 보여줍니다.
 - 변경 이력: render_specs가 `.harness/spec-snapshot.yaml`에 요구사항
   스냅샷을 저장합니다(이전 스냅샷은 `spec-snapshot.prev.yaml` 보관).
-  `--changes`는 추가/삭제/변경된 REQ(제목·우선순위·담당·기한·마일스톤·상태와
+  `--changes`는 추가/삭제/변경된 RFP/SRS(제목·우선순위·담당·기한·마일스톤·상태와
   수용 기준·정책 규칙·예외 변경)를 보여주며, 스냅샷이 없으면 그 사실을
   알립니다. 수용 기준(acceptance)·정책(policy_rules)·예외(exceptions)는
   본문 전체가 아니라 건수+해시 요약으로 비교해 합격 기준이 조용히 바뀐
   것을 드러내고, 구 스냅샷에 없던 필드는 거짓 변경으로 표시하지 않습니다. 재렌더 전이면 아직 반영되지
   않은 변경을, 재렌더 후이면 마지막 렌더에서 반영된 변경을 보여줍니다.
 
-승인 게이트와 GitHub Issues 연동 (full 모드):
+승인 게이트와 GitHub/GitLab Issues 연동 (full 모드):
 
 - spec-seed에 `approval: {approver, approved_at, scope}` 기록이 없으면
   render_specs가 **거부**합니다 (경고가 아닙니다). 승인 후 기록하거나
   모드를 basic으로 낮추세요. 승인 외부 증거도 필요합니다: spec
   `approval.evidence` 또는 harness-seed `interview.approval_evidence` 중
-  한 곳에 `{type, ref}`가 없으면 거부합니다 (1.5.0).
-- `scripts/sync_issues.py`는 REQ별 `gh issue create` 명령을 만들되
+  한 곳에 `{type, ref}`가 없으면 거부합니다 (구 1.5.0).
+- `scripts/sync_issues.py`는 SRS별 `gh issue create`/`glab issue create` 명령을 만들되
   **기본은 dry-run**(명령만 출력)이고 `--execute`를 명시할 때만 실제로
-  만듭니다. 라벨(REQ ID, `milestone:<이름>`), 마일스톤, 담당자(owner가
-  GitHub 사용자명 형식일 때 `--assignee`)를 포함합니다.
-- 생성된 이슈는 `.harness/issue-map.yaml`에 REQ→이슈 번호로 기록돼
+  만듭니다. 라벨(SRS ID, `milestone:<이름>`), 마일스톤, 담당자(owner가
+  GitHub/GitLab 사용자명 형식일 때 `--assignee`)를 포함합니다.
+- 생성된 이슈는 `.harness/issue-map.yaml`에 SRS→이슈 번호로 기록돼
   다시 실행해도 중복 생성하지 않습니다.
 - doctor는 PM 모드와 생성물 존재·모드 일치, full 승인 기록을 검사합니다
   (구조 불일치는 FAIL). 기한 초과는 WARN으로만 알립니다.
@@ -1023,14 +1033,14 @@ SessionStart 배선이 남아 있으면 재렌더/doctor가 잔존으로 감지�
   자동 삭제되지 않고 경고와 함께 doctor FAIL이 나므로, 파일을 수동으로
   지운 뒤 재렌더하세요.
 
-## 요구사항 생성·적합성 점검 (1.1.0, 관점 확장 1.3.0, 설계자 관점 1.4.0)
+## 요구사항 생성·적합성 점검 (구 1.1.0, 관점 확장 구 1.3.0, 설계자 관점 구 1.4.0)
 
 전체 스펙을 새로 만드는 스펙 인터뷰와 별개로, 기존 스펙의 요구사항을
 증분으로 다루는 두 절차를 제공합니다. 기획/개발자/설계자/인프라/품질/보안 여섯
 관점을 거치되, 전부 하나씩 묻지 않습니다. 관점마다 대표 질문 1~2개만
 frontier 라운드로 묻고(질문 총량 기본 6~12개 + 제안 승인 1라운드),
 답변을 근거로 파생 요구사항 후보를 만들어 먼저 제안합니다. 사용자는
-묶음/개별 단위로 승인/수정/거절하고, 승인된 것만 REQ로 등록되며
+묶음/개별 단위로 승인/수정/거절하고, 승인된 것만 RFP/SRS로 등록되며
 출처는 `derived_from`, 거절 후보는 `rejected_suggestions`에 기록돼
 다시 제안되지 않습니다. 미승인 후보는 확정 요구사항이 아닙니다.
 대표 질문과 확장 규칙 표는 `references/perspective-expansion.md`를 보세요.
@@ -1060,12 +1070,12 @@ ui-ux-pro-max)의 스타일·팔레트·폰트·UX 규칙을 근거로 상세 UX
 각 단계마다 선권고·예시를 붙이고 모르겠으면 추천으로 진행해
 가정으로 기록합니다. 종류에 따라 UX 인터뷰 질문과 파생 후보가
 달라집니다. 선권고로 묻고,
-UX 파생 후보를 먼저 제안해 승인받은 것만 REQ로 등록합니다
+UX 파생 후보를 먼저 제안해 승인받은 것만 요구사항으로 등록합니다
 (derived_from 연결, 거절은 사유 기록). 화면 없는 API·백엔드는
 건너뛰고 사유를 기록하며, 화면 신호가 있는데 기록이 없으면
 req_check가 P1로 잡습니다. 화면 있는 형태에서는 `ux_depth`가
 미기록이거나 `not_applicable`이어도 design `not_applicable` 기록으로
-건너뛸 수 없어 P1입니다(화면 없는 형태의 `not_applicable`+사유는 허용). 상태별 화면 REQ는 BDD 판정 신호입니다.
+건너뛸 수 없어 P1입니다(화면 없는 형태의 `not_applicable`+사유는 허용). 상태별 화면 SRS는 BDD 판정 신호입니다.
 `perspective_reviews` 최소형({perspective, status, reason, requirements},
 design은 depth: simple|detailed와 참고한 UX 설계 스킬 skill 포함)으로
 기록합니다. reviewer 필드는 두지 않습니다 — 검토 기록이 실제 승인으로
@@ -1093,7 +1103,7 @@ design은 depth: simple|detailed와 참고한 UX 설계 스킬 skill 포함)으�
 기획 요구사항이면 문제 정의, 대상 사용자, 사용자 여정·시나리오, 핵심
 가치와 성공 지표, 정책·예외 규칙, 화면·흐름, 우선순위와 범위 제외,
 이해관계자 승인을 대표 질문으로 확정합니다. 그 뒤 기획 항목마다 개발
-REQ 후보를 제안해 승인받아 등록하고, SRS의
+SRS 후보를 제안해 승인받아 등록하고, SRS의
 `source_requirements`/`derived_from`에 RFP 요구사항 ID를 연결합니다.
 기획/간이 인터뷰는 기존 스펙이 없는 경우에 합니다. 기존 스펙이 있으면
 기획 의도는 스펙에서 읽고, 부족한 부분만 대표 질문으로 보완한 뒤 개발
@@ -1108,15 +1118,15 @@ REQ 후보를 제안해 승인받아 등록하고, SRS의
 RFP 요구사항으로 기록해 SRS에 연결합니다. 아무것도 안 하고 가정으로
 넘어가는 경로는 두지 않습니다. RFP 요구사항에는 여정(`journey`)·정책
 규칙(`policy_rules`)·승인자(`approver`)를, SRS에는 예외/오류
-조건(`exceptions`)과 기획→개발 대응(`planning_trace`)을 기록합니다. 수용 기준은 구조화 AC로 적고 정책·지표·예외·테스트 ID와 연결하며, BDD 신호가 있는 SRS는 판정과 근거를 남깁니다(required면 범주별 시나리오 검사). 대시보드 REQ 상세에도 BDD 판정·근거와 AC가 표시됩니다.
+조건(`exceptions`)과 기획→개발 대응(`planning_trace`)을 기록합니다. 수용 기준은 구조화 AC로 적고 정책·지표·예외·테스트 ID와 연결하며, BDD 신호가 있는 SRS는 판정과 근거를 남깁니다(required면 범주별 시나리오 검사). 대시보드 RFP/SRS 상세에도 BDD 판정·근거와 AC가 표시됩니다.
 순서는 기획 인터뷰 → 개발 후보 번역 → 기획 외 5개 관점 대표
 질문입니다.
 질문마다 권고안·대안·이유를 먼저 제시하고 승인/수정/거절로 확정합니다.
-시작 전에 기존 REQ와 중복·충돌(scope_out 포함)을 확인하고, 문제·사용자·
-범위·수용 기준이 확정되기 전에는 REQ를 쓰지 않습니다. 확정 후 spec-seed에
-REQ(owner/due/milestone/status 포함)를 추가하고 결정·가정·미결을 기록한 뒤
+시작 전에 기존 RFP/SRS와 중복·충돌(scope_out 포함)을 확인하고, 문제·사용자·
+범위·수용 기준이 확정되기 전에는 요구사항을 쓰지 않습니다. 확정 후 spec-seed에
+SRS(owner/due/milestone/status 포함)를 추가하고 결정·가정·미결을 기록한 뒤
 재렌더해 tasks/스냅샷 변경 이력까지 연결합니다. traceability 원장은 사람이
-행을 채우는 구조라 새 REQ 행을 자동 등록하지 않으며, 빠뜨리면 doctor와
+행을 채우는 구조라 새 SRS 행을 자동 등록하지 않으며, 빠뜨리면 doctor와
 req_check가 불일치를 경고합니다.
 자세한 절차는 `references/requirement-create.md`를 보세요.
 
@@ -1124,8 +1134,8 @@ req_check가 불일치를 경고합니다.
 시작합니다. 대응 SRS가 없는 RFP 요구사항, 근거 없는 SRS, 기획
 의도 부재를 먼저 지적하고, 요구사항이 틀렸다고 가정하고 여섯 관점에서
 반박해 깨지는 지점을
-찾습니다. 발견 항목마다 심각도 P0/P1/P2, 근거 위치(REQ ID/문서 위치),
-추가·수정 권고안을 내고, REQ별 판정(적합/보완 필요/재검토)과
+찾습니다. 발견 항목마다 심각도 P0/P1/P2, 근거 위치(요구사항 ID/문서 위치),
+추가·수정 권고안을 내고, 요구사항별 판정(적합/보완 필요/재검토)과
 **추가 항목 목록**을 따로 산출합니다. 점검만으로 문서를 고치지 않으며,
 P0/P1과 추가 항목은 Interview Me 절차로 승인한 것만 반영합니다.
 자세한 절차와 질문 뱅크는 `references/requirement-grill.md`를 보세요.
@@ -1138,13 +1148,13 @@ python3 $S/req_check.py spec-seed.yaml --json   # JSON 보고
 python3 $S/req_check.py spec-seed.yaml --project-dir .  # 경로 실재까지 검사
 ```
 
-ID 중복, 제목 유사 중복, scope_out과 겹치는 REQ, 기획/개발 종류 오류와
+ID 중복, 제목 유사 중복, scope_out과 겹치는 요구사항, 기획/개발 종류 오류와
 기획-개발 연결 누락, 수용 기준 없음/측정 불가
 표현, 측정 불가 성공 지표·개발 예외 조건 누락·열린 질문 잔존·
 depends_on 참조/순환 오류(P1), 고위험 프로젝트의 감리 기록 누락(P1),
 승인자·priority 누락, done인데 links.pr·verify 기록이 모두 없는
 증거 없음, "없음" 단독
-제외 범위(P2), must REQ의 owner/due/milestone 누락(PM 모드),
+제외 범위(P2), must SRS의 owner/due/milestone 누락(PM 모드),
 문제·사용자·범위 누락,
 비기능·보안·데이터·KPI 신호와 여섯 관점(기획/개발자/설계자/인프라/품질/보안)
 커버리지 부재를 검사합니다. 관점 신호 부재는 경고(P2) 수준입니다. 키워드·토큰 기반
@@ -1177,15 +1187,15 @@ P1이면 완료 처리하지 않고, 결과를 reviewer 프롬프트에 전달�
 몫입니다.
 
 **영향 목록 검사 `scripts/impact_check.py`** — 코드가 바뀌면 어디까지
-영향이 닿는지 목록으로 보여 줍니다. REQ 선택 필드 `code_paths`(관련
+영향이 닿는지 목록으로 보여 줍니다. SRS 선택 필드 `code_paths`(관련
 파일 경로, 디렉터리 접두사는 끝 슬래시)를 기록해 두면 git diff 변경
-파일을 역추적해 직접 영향 REQ, `depends_on`으로 연결된 REQ,
+파일을 역추적해 직접 영향 SRS, `depends_on`으로 연결된 SRS,
 `source_requirements`/`planning_trace`로 연결된 RFP 요구사항, AC
 verification 연결 테스트까지 표시합니다. 자동 수정은 하지 않고
 알려주기까지만 하며, 수정은 목록과 테스트 결과를 보고 에이전트나
 사람이 합니다. 랄프 루프는 반복 전후 변경 파일로 같은 목록을 만들어
 로그와 reviewer 프롬프트에 전달합니다(완료 차단은 하지 않음).
-`code_paths`가 비어 있는 REQ와 공유 라이브러리 등 간접 의존은
+`code_paths`가 비어 있는 SRS와 공유 라이브러리 등 간접 의존은
 잡히지 않으므로 목록이 비었다고 영향이 없는 것이 아니며, 그 영역은
 연결 테스트 실행과 reviewer 독립 검증이 잡습니다. `req_check.py`는
 `code_paths` 경로 형식을 P2로 보고, `--project-dir`를 주면 AC
@@ -1209,7 +1219,7 @@ Java/Kotlin은 패키지 단위, 그 외 언어는 파일 목록만), 호출 그
 요약은 없습니다. `query <파일|모듈|패키지>`로 지도 전체를 읽지 않고
 import 관계를 묻고, `check`로 낡음을 확인합니다(생성 시점 HEAD SHA +
 작업 트리 지문 비교, 해석 커버리지 표시). 최신 지도가 있으면
-`impact_check`가 역방향 간선 깊이 2까지의 영향 REQ 후보를 "그래프
+`impact_check`가 역방향 간선 깊이 2까지의 영향 SRS 후보를 "그래프
 추론"으로 구분해 더하고, 낡았으면 추론 없이 경고만 합니다. doctor는
 지도가 있을 때만 낡음·손상을 WARN하고, 세션 시작 잔소리는 지도가 있을
 때만 포인터 한 줄을 알립니다. 지도는 게이트·완료 판정 근거가 아니며
@@ -1249,15 +1259,15 @@ radius) 조회와, 팀 공용 인스턴스가 있으면 클론하지 않은 저�
 기능·비기능·아키텍처·인프라·수용 기준 8개 차원을 같은 모호성 게이트로 확정하고,
 `spec-seed.yaml`에서 요구사항/SRS/아키텍처 문서를 생성합니다.
 게이트는 선언 ambiguity가 아니라 clarity로 재계산해 판정합니다.
-`--tasks`를 붙이면 REQ가 랄프 루프 작업 원장으로 변환됩니다.
-요구사항 PM(basic/full)이 켜져 있으면 REQ별 담당·기한·마일스톤·상태도
+`--tasks`를 붙이면 SRS가 랄프 루프 작업 원장으로 변환됩니다.
+요구사항 PM(basic/full)이 켜져 있으면 SRS별 담당·기한·마일스톤·상태도
 함께 확정해 spec-seed에 기록합니다 (위 "요구사항 PM" 참고).
 스펙 문서가 이미 있으면 보강 항목을 찾아 보고하고, 인터뷰로 확정할지 먼저 묻습니다.
 
 ## 랄프 루프 자율 개발 (확장 경로)
 
 하네스 구성 후, 작업 원장(`tasks.yaml`, 예시: `examples/tasks.example.yaml`)에
-REQ 단위 항목을 적고 루프를 돌리면 한 항목씩 구현하고 `verify.sh` 게이트를
+SRS 단위 항목을 적고 루프를 돌리면 한 항목씩 구현하고 `verify.sh` 게이트를
 통과한 것만 완료 처리합니다. 반복 시작 전 preflight로 작업 원장 형식·`verify.sh` 존재·verify 셸·에이전트 CLI 실행 가능 여부(`--pr`이면 `scripts/create_pr.py` 존재까지)를 먼저 확인해, 하나라도 없으면 반복·시도 횟수를 소모하지 않고 시작 전에 중단합니다(`--dry-run`은 경고만). seed 미확정 플래그(구현 방식/TDD/교차 리뷰/오케스트레이션)는 경고만 하고 미확정 착수 사실을 실행 이벤트 원장에 기록합니다. `spec-seed.yaml`이 있으면 req_check를 돌려 P0/P1이 있을 때 기본 차단하고(P2는 차단 아님, `--dry-run`은 비차단 안내만), 우회는 `--force-gate` 명시로만 가능하며 우회 사실이 로그와 실행 이벤트 원장에 남습니다. **사용자 승인 없이 모델이 임의로 `--force-gate`를 써서 우회해서는 안 됩니다.** 에이전트 실행이 실패하면 verify가 통과해도
 완료로 처리하지 않습니다. 같은 항목이 3회 연속 실패하면 중단하고 보고합니다.
 
@@ -1285,6 +1295,14 @@ Windows `.cmd` 래퍼(npm `codex.cmd` 포함)의 `%*`는 여러 줄 인자를 �
 프롬프트에 비밀이 섞이면 임시 파일에도 남을 수 있으니 주의하세요.
 `file` 모드는 파일로만 주고 argv에는 한 줄 안내만 붙이며, `argv` 모드는 기존
 방식(마지막 인자)으로 여러 줄 프롬프트에서 .cmd 잘림 경고를 출력합니다.
+
+브랜치 가드: 베이스 브랜치(seed `pr.base_branch`, 기본 main)에서
+`--commit`/`--pr`을 실행하면 거부합니다(dry-run은 경고만). feature
+브랜치에서 실행하세요. `--pr --watch-ci`를 붙이면 PR/MR의 원격 CI를
+기다리고, 실패하면 요약(2,000자 이내·비밀 가림)을 근거로 기본 1회
+(최대 2회, `--ci-fix-attempts`) 고쳐 로컬 verify 후 같은 feature
+브랜치에 다시 올립니다(force push 금지). 인프라 실패와 같은 실패
+반복은 자동 수정 없이 보고만 합니다.
 
 `--pr`은 기본 꺼짐이며 `--reviewer`와 함께 써야 합니다. 모든 작업이 완료되고
 verify와 reviewer 판정(PASS)을 통과한 뒤에야 커밋까지 수행하고 생성된
@@ -1340,7 +1358,7 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
   `interview.decisions`에 permission/verification 근거가 없거나,
   샌드박스를 끄거나 deny를 비웠는데 `interview.risk_acceptance`가 없는 경우입니다.
   seed에 근거와 위험 수용 사유를 채워 넣으면 됩니다. seed 형식 자체의
-  `version: 1`은 패키지 버전(0.9.8)과 별개의 seed 스키마 버전입니다.
+  `version: 1`은 패키지 버전(현재 0.11.1)과 별개의 seed 스키마 버전입니다.
 - 구버전 seed에 `targets`가 없으면 claude-code만으로 간주합니다.
   `verification.tdd` 값이 있으면 확정된 값으로 보고 다시 묻지 않으며,
   없으면 미확정으로 보고 생성 문서에 구현 착수 전 TDD 모드 선택 안내가
@@ -1363,7 +1381,7 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
   WARN으로 정리를 안내합니다. 기존 `scripts/dashboard_on_start.py`와
   SessionStart 배선 잔존은 재렌더/doctor가 감지해 안내하며, 스크립트는
   자동 삭제하지 않으니 직접 지우고 재렌더하세요.
-- v1.5.0부터 승인 외부 증거(`interview.approval_evidence`)가
+- 구 v1.5.0부터 승인 외부 증거(`interview.approval_evidence`)가
   `pr.automation: auto-merge`와 `pm.mode: full`에서는 필수입니다 (구버전
   seed도 거부). 그 외 구성에서는 없으면 WARN입니다. v0.10.0 안에서
   고위험(`project.risk: high|regulated|sensitive-data`)도 필수 대상에
@@ -1371,7 +1389,7 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
   npx MCP를 쓰는데 `mcp.registry`(사내
   미러 https URL)가 없으면 npx 자동 설치·무결성 미검증 경고가 나옵니다.
   YAML 입력 상한(크기 1MiB 등)을 넘는 파일은 한국어 오류로 거부됩니다.
-- v1.2.0부터 `interview.risk_acceptance`는 구조화 항목
+- 구 v1.2.0부터 `interview.risk_acceptance`는 구조화 항목
   (`{target, accepted: true, reason}`)만 인정합니다. 구버전 문자열 리스트는
   부정문 오통과 위험 때문에 마이그레이션 안내와 함께 거부됩니다(하위 호환
   없음). `interview.approver`가 비어 있거나 `approved_at`이 미래 날짜면

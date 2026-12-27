@@ -2,7 +2,7 @@ import json, os, subprocess, sys, tempfile, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SCRIPTS = os.path.join(ROOT, "scripts")
 sys.path.insert(0, SCRIPTS)
-import scan_repo
+import init_seed, scan_repo
 
 
 def write(base, rel, text="x\n"):
@@ -118,3 +118,13 @@ class MultiProjectDocsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RootMultiTopologyTest(unittest.TestCase):
+    def test_root_projects_make_monorepo_seed(self):
+        scan = {"topology_hint": "multi-project", "services": [],
+                "projects": [{"path": "backend"}, {"path": "frontend"}]}
+        seed = init_seed.build_seed("demo", scan)
+        self.assertIn("kind: monorepo", seed)
+        self.assertIn('path: "backend"', seed)
+        self.assertIn('path: "frontend"', seed)

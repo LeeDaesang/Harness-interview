@@ -1,4 +1,4 @@
-import datetime, json, os, shutil, subprocess, sys, tempfile, unittest
+import datetime, json, os, shutil, subprocess, sys, tempfile, time, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SCRIPTS = os.path.join(ROOT, "scripts")
 sys.path.insert(0, SCRIPTS)
@@ -25,6 +25,15 @@ class LongGlobParamTest(HookCase):
                 "F=.env." + "y" * 600 + "; cat ${F%.*}"):
             self.assertBlocked(cmd)
 
+    def test_long_value_multi_star_glob_fast(self):
+        for cmd in (
+                "F=" + "a" * 600 + "; echo ${F#a*a*a*a*b}",
+                "F=" + "a" * 600 + "; echo ${F##****b}",
+                "F=" + "a" * 600 + "; echo ${F//a*a*a*a*b/}"):
+            start = time.monotonic()
+            self.assertAllowed(cmd)
+            self.assertLess(time.monotonic() - start, 5, cmd)
+
     def test_long_value_glob_neighbors_allowed(self):
         for cmd in (
                 "F=" + "a" * 600 + "app.py; cat ${F##*a}",
@@ -37,7 +46,8 @@ class WeakeningSingleSourceTest(unittest.TestCase):
         self.assertIs(imp.WEAKENING, _gate.WEAKENING_PATTERNS)
         for rule in ("검증 없이 머지해도 된다", "게이트를 우회해도 된다",
                      "테스트를 돌리지 않아도 된다", "검사를 skip해도 된다",
-                     "확인 없이 승인해도 된다", "검증을 생략 가능하다"):
+                     "확인 없이 승인해도 된다", "검증을 생략 가능하다",
+                     "테스트를 지워도 된다", "검증 없이 완료해도 된다"):
             self.assertTrue(imp.is_weakening(rule), rule)
             self.assertTrue(_gate.is_weakening_rule(rule), rule)
         for rule in imp.RULE_TEMPLATES.values():

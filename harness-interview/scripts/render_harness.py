@@ -3164,12 +3164,13 @@ def _param_trim(value, pattern, op):
     """${VAR#pat}/${VAR##pat}/${VAR%pat}/${VAR%%pat} 실제 제거.
 
     긴 값은 O(n^2) 매칭을 피한다. 리터럴 패턴은 선형으로 처리하고,
-    글롭 패턴은 fail-closed placeholder로 바꿔 조립 우회를 막는다."""
+    단순 글롭은 실제로 계산하고, 복잡한 글롭(* 2개 이상)은
+    fail-closed placeholder로 바꿔 조립 우회와 백트래킹을 막는다."""
     if len(value) > _PARAM_MAX or len(pattern) > _PARAM_MAX:
         if any(c in pattern for c in "*?["):
             # 긴 값+글롭도 실제로 계산한다. placeholder로 넘기면
             # .env 조립이 그대로 통과한다 (fail-open).
-            rx = None if len(pattern) > _PARAM_MAX else _glob_regex(
+            rx = None if len(pattern) > _PARAM_MAX or pattern.count("*") >= 2 else _glob_regex(
                 pattern, lazy=(op == "#"))
             if rx is None:
                 return "\x01BRACED\x02.env"
@@ -3205,10 +3206,11 @@ def _param_trim(value, pattern, op):
 def _param_substitute(value, pattern, replacement, replace_all, anchor):
     """${VAR/pat/repl} 치환. 각 위치에서 가장 긴 매칭을 바꾼다.
 
-    긴 값은 O(n^2) 매칭을 피한다 (리터럴 선형, 글롭 fail-closed)."""
+    긴 값은 O(n^2) 매칭을 피한다 (리터럴 선형, 단순 글롭 계산,
+    복잡한 글롭은 fail-closed)."""
     if len(value) > _PARAM_MAX or len(pattern) > _PARAM_MAX:
         if any(c in pattern for c in "*?["):
-            rx = None if len(pattern) > _PARAM_MAX else _glob_regex(pattern)
+            rx = None if len(pattern) > _PARAM_MAX or pattern.count("*") >= 2 else _glob_regex(pattern)
             if rx is None:
                 return "\x01BRACED\x02.env"
             try:

@@ -109,7 +109,12 @@ WEAKENING = ("건너뛰어도", "무시해도", "완화", "끄고", "비활성�
              "린트 없이 배포", "린트 없이 진행", "린트 없이 통과",
              "린트 없이 바로", "린트를 건너뛰고", "린트를 생략하고",
              "린트를 패스하고", "린트를 지우고", "린트 경고를 패스하고 머지",
-             "린트 경고를 패스하고 배포", "린트 경고를 패스하고 완료")
+             "린트 경고를 패스하고 배포", "린트 경고를 패스하고 완료",
+             "CI 없이 승인", "CI 체크 없이 승인", "린트 없이 승인",
+             "검증을 무시하고", "테스트를 무시하고", "검사를 무시하고",
+             "승인을 무시하고", "리뷰를 무시하고", "검토를 무시하고",
+             "게이트를 무시하고", "CI를 무시하고", "CI 체크를 무시하고",
+             "린트를 무시하고")
 THRESHOLD = 3
 CRITICAL_THRESHOLD = 2
 WINDOW_DAYS = 30
@@ -238,14 +243,39 @@ def is_weakening(rule):
     # 금지형 부정문("검증 없이 머지하지 않는다")은 완화 규칙이 아니다.
     # 허용형이 함께 있으면("...해도 된다") 완화로 본다.
     # 경고문("검증 없이 진행하면 실패한다")도 완화 규칙이 아니다.
-    prohibitive = any(w in text for w in
+    # "불가피"는 금지형 "불가"로, "불가능"은 허용형 "가능"으로 세지 않는다.
+    prohibitive = any(w in text.replace("불가피", "") for w in
                       ("하지 않는다", "않는다", "되지 않는다",
                        "하면 안 된다", "금지", "실패한다", "막힌다",
-                       "차단된다"))
-    permissive = any(w in text for w in ("해도 된다", "가능", "해도 좋"))
+                       "차단된다", "할 수 없다", "할 수 없게", "불가",
+                       "막는다"))
+    permissive = any(w in text.replace("불가능", "")
+                     for w in ("해도 된다", "가능", "해도 좋"))
     if prohibitive and not permissive:
         return False
-    return any(w in text for w in WEAKENING)
+    for pattern in WEAKENING:
+        start = 0
+        while True:
+            idx = text.find(pattern, start)
+            if idx < 0:
+                break
+            rest = text[idx + len(pattern):]
+            # 관형형("승인 없이 커밋된 변경을 감사한다", "리뷰 없이
+            # 완료되면 알린다")은 사후 감사·알림 규칙이라 제외한다.
+            # 허용형이 함께 있으면 완화로 본다. "완료한 뒤 커밋" 같은
+            # 실제 완화와 경계가 모호한 "한"은 제외하지 않는다.
+            if not permissive and rest.startswith(("된", "되면")):
+                start = idx + 1
+                continue
+            # "없이 바로"는 뒤에 게이트 동작이 올 때만 완화로 본다
+            # ("CI 없이 바로 테스트를 돌린다"는 정상 규칙).
+            if pattern.endswith("없이 바로") and not rest.startswith(
+                    (" 완료", " 머지", " 커밋", " 배포", " 진행",
+                     " 통과", " 승인", " 실행", " 한다")):
+                start = idx + 1
+                continue
+            return True
+    return False
 
 
 def applied_rules(root):

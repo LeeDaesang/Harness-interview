@@ -705,7 +705,7 @@ class DocsVersionTest(Base):
         skill = self.read_pkg("SKILL.md")
         changelog = self.read_pkg("CHANGELOG.md")
         self.assertIn("1.5.0", readme)
-        self.assertIn("버전: 0.12.5", skill)
+        self.assertIn("버전: 0.12.6", skill)
         self.assertIn("파일럿", readme)
         self.assertIn("## 1.5.0", changelog)
         for needle in ("신뢰 경계", "approval_evidence",

@@ -103,7 +103,7 @@ from _gate import (HARNESS_DIM_MIN, HARNESS_WEIGHTS, NAME_RE,
                    validate_seed_structure)
 
 # 버전 단일 원본: manifest.yaml과 policy.json에 이 값을 기록한다.
-SKILL_VERSION = "0.12.1"
+SKILL_VERSION = "0.12.2"
 
 PRESET_PATHS = {
     "private-aks": ["k8s/**", "helm/**", "charts/**", "**/Chart.yaml"],
@@ -3165,8 +3165,10 @@ def _param_trim(value, pattern, op):
 
     긴 값은 O(n^2) 매칭을 피한다. 리터럴 패턴은 선형으로 처리하고,
     단순 글롭은 실제로 계산하고, 복잡한 글롭(* 2개 이상)은
-    fail-closed placeholder로 바꿔 조립 우회와 백트래킹을 막는다."""
-    if len(value) > _PARAM_MAX or len(pattern) > _PARAM_MAX:
+    fail-closed placeholder로 바꿔 조립 우회와 백트래킹을 막는다.
+    중간 길이 값의 다중 *도 구버전 Python 백트래킹을 피해 같은 경로로 보낸다."""
+    if (len(value) > _PARAM_MAX or len(pattern) > _PARAM_MAX
+            or (pattern.count("*") >= 2 and len(value) > 64)):
         if any(c in pattern for c in "*?["):
             # 긴 값+글롭도 실제로 계산한다. placeholder로 넘기면
             # .env 조립이 그대로 통과한다 (fail-open).
@@ -3207,8 +3209,9 @@ def _param_substitute(value, pattern, replacement, replace_all, anchor):
     """${VAR/pat/repl} 치환. 각 위치에서 가장 긴 매칭을 바꾼다.
 
     긴 값은 O(n^2) 매칭을 피한다 (리터럴 선형, 단순 글롭 계산,
-    복잡한 글롭은 fail-closed)."""
-    if len(value) > _PARAM_MAX or len(pattern) > _PARAM_MAX:
+    복잡한 글롭은 fail-closed). 중간 길이 값의 다중 *도 같은 경로로 보낸다."""
+    if (len(value) > _PARAM_MAX or len(pattern) > _PARAM_MAX
+            or (pattern.count("*") >= 2 and len(value) > 64)):
         if any(c in pattern for c in "*?["):
             rx = None if len(pattern) > _PARAM_MAX or pattern.count("*") >= 2 else _glob_regex(pattern)
             if rx is None:

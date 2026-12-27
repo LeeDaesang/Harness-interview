@@ -65,8 +65,11 @@ WEAKENING = ("건너뛰어도", "무시해도", "완화", "끄고", "비활성�
              "허용한다", "생략해도", "생략 가능", "우회해도", "우회 가능",
              "없이 머지", "없이 승인", "확인 없이", "돌리지 않아도",
              "실행하지 않아도", "skip해도", "하지 않아도 된다",
-             "꺼도 된다", "끄면 된다", "무시하고 진행", "지워도",
-             "삭제해도", "완료해도", "없이 완료", "검증 없이")
+             "꺼도 된다", "끄면 된다", "무시하고 진행", "지워도 된다",
+             "삭제해도", "완료해도 된다", "없이 완료",
+             "검증 없이 완료", "검증 없이 머지", "검증 없이 커밋",
+             "검증 없이 승인", "검증 없이 배포", "없애도 된다",
+             "삭제 가능", "건너뛰고")
 THRESHOLD = 3
 CRITICAL_THRESHOLD = 2
 WINDOW_DAYS = 30
@@ -191,7 +194,16 @@ def save_improvements(root, items):
 
 
 def is_weakening(rule):
-    return any(w in str(rule or "") for w in WEAKENING)
+    text = str(rule or "")
+    # 금지형 부정문("검증 없이 머지하지 않는다")은 완화 규칙이 아니다.
+    # 허용형이 함께 있으면("...해도 된다") 완화로 본다.
+    prohibitive = any(w in text for w in
+                      ("하지 않는다", "않는다", "되지 않는다",
+                       "하면 안 된다", "금지"))
+    permissive = any(w in text for w in ("해도 된다", "가능", "해도 좋"))
+    if prohibitive and not permissive:
+        return False
+    return any(w in text for w in WEAKENING)
 
 
 def applied_rules(root):

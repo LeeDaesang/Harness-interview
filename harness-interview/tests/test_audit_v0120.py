@@ -7,10 +7,10 @@ def ev(cat,task):
     return {"ts":NOW.isoformat(),"run_id":"r","task_id":task,"category_code":cat}
 class AuditTest(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(rh.SKILL_VERSION,"0.12.1")
+        self.assertEqual(rh.SKILL_VERSION,"0.12.2")
         with open(os.path.join(ROOT,"CHANGELOG.md"),encoding="utf-8") as f: ch=f.read()
-        self.assertIn("## 0.12.1 — 2026-12-28",ch); self.assertIn("## 0.12.0 — 2026-12-28",ch)
-        self.assertLess(ch.index("## 0.12.1"),ch.index("## 0.12.0"))
+        self.assertIn("## 0.12.2 — 2026-12-28",ch); self.assertIn("## 0.12.1 — 2026-12-28",ch); self.assertIn("## 0.12.0 — 2026-12-28",ch)
+        self.assertLess(ch.index("## 0.12.2"),ch.index("## 0.12.1"))
     def test_improvements_gate_protected(self):
         self.assertIn(".harness/improvements.yaml",rh.PROTECT_PATHS_TEMPLATE)
         self.assertIn(".harness/improvements.yaml",ralph_loop.GATE_FILES)

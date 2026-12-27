@@ -54,15 +54,26 @@ def build_seed(name, scan):
     frameworks = scan.get("frameworks") or []
     services = scan.get("services") or []
     projects = scan.get("projects") or []
-    multi = scan.get("topology_hint") in ("multi-service", "multi-project") and (len(services) >= 2 or len(projects) >= 2)
+    paths = list(services)
+    for p in projects:
+        pp = p.get("path", "")
+        if pp and pp not in paths:
+            paths.append(pp)
+    multi = scan.get("topology_hint") in ("multi-service", "multi-project") and len(paths) >= 2
     # 한 레포 안에 서비스가 여럿이면 monorepo 후보 (multi-repo-msa는 인터뷰 확인)
     kind = "monorepo" if multi else "single"
     project_type = "existing" if scan.get("evidence") else "new"
     contract_dir = "contracts" if "contracts/" in (scan.get("evidence") or []) else None
     if multi:
-        paths = services or [p.get("path", "") for p in projects if p.get("path")]
+        bases = [os.path.basename(s) for s in paths]
+        def svc_name(s):
+            base = os.path.basename(s)
+            if bases.count(base) > 1:
+                parent = os.path.basename(os.path.dirname(s))
+                return f"{parent}-{base}" if parent else base
+            return base
         service_lines = "\n".join(
-            f"    - {{name: {yaml_str(os.path.basename(s))}, path: {yaml_str(s)}}}"
+            f"    - {{name: {yaml_str(svc_name(s))}, path: {yaml_str(s)}}}"
             for s in paths)
         services_block = "  services:  # scan 후보 — owner는 인터뷰에서 확정\n" + service_lines
     else:

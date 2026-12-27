@@ -111,7 +111,7 @@ class MultiProjectDocsTest(unittest.TestCase):
             self.assertIn("멀티 프로젝트", text, rel)
             self.assertIn("프로젝트별", text, rel)
             self.assertIn("의도 파악부터 스펙 정의", text, rel)
-        guide = read("harness-interview-가이드-v0.12.1.html")
+        guide = read("harness-interview-가이드-v0.12.2.html")
         self.assertIn("멀티 프로젝트", guide)
         self.assertIn("의도 파악부터 스펙 정의", guide)
 
@@ -128,3 +128,22 @@ class RootMultiTopologyTest(unittest.TestCase):
         self.assertIn("kind: monorepo", seed)
         self.assertIn('path: "backend"', seed)
         self.assertIn('path: "frontend"', seed)
+
+
+class MixedLayoutSeedTest(unittest.TestCase):
+    def test_services_and_root_projects_union(self):
+        scan = {"topology_hint": "multi-project",
+                "services": ["services/order"],
+                "projects": [{"path": "services/order"},
+                             {"path": "frontend"}, {"path": "admin"}]}
+        seed = init_seed.build_seed("demo", scan)
+        for path in ("services/order", "frontend", "admin"):
+            self.assertIn(f'path: "{path}"', seed)
+        self.assertEqual(seed.count('path: "services/order"'), 1)
+
+    def test_basename_collision_disambiguated(self):
+        scan = {"topology_hint": "multi-project", "services": [],
+                "projects": [{"path": "apps/foo"}, {"path": "packages/foo"}]}
+        seed = init_seed.build_seed("demo", scan)
+        self.assertIn('name: "apps-foo"', seed)
+        self.assertIn('name: "packages-foo"', seed)

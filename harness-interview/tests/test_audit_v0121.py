@@ -29,7 +29,9 @@ class LongGlobParamTest(HookCase):
         for cmd in (
                 "F=" + "a" * 600 + "; echo ${F#a*a*a*a*b}",
                 "F=" + "a" * 600 + "; echo ${F##****b}",
-                "F=" + "a" * 600 + "; echo ${F//a*a*a*a*b/}"):
+                "F=" + "a" * 600 + "; echo ${F//a*a*a*a*b/}",
+                "F=" + "a" * 200 + "; echo ${F#a*a*a*a*b}",
+                "F=abca; echo ${F#a*c*}"):
             start = time.monotonic()
             self.assertAllowed(cmd)
             self.assertLess(time.monotonic() - start, 5, cmd)
@@ -47,10 +49,15 @@ class WeakeningSingleSourceTest(unittest.TestCase):
         for rule in ("검증 없이 머지해도 된다", "게이트를 우회해도 된다",
                      "테스트를 돌리지 않아도 된다", "검사를 skip해도 된다",
                      "확인 없이 승인해도 된다", "검증을 생략 가능하다",
-                     "테스트를 지워도 된다", "검증 없이 완료해도 된다"):
+                     "테스트를 지워도 된다", "검증 없이 완료해도 된다",
+                     "테스트를 없애도 된다", "테스트 삭제 가능",
+                     "검증을 건너뛰고 머지해도 된다"):
             self.assertTrue(imp.is_weakening(rule), rule)
             self.assertTrue(_gate.is_weakening_rule(rule), rule)
         for rule in imp.RULE_TEMPLATES.values():
+            self.assertFalse(imp.is_weakening(rule), rule)
+        for rule in ("검증 없이 머지하지 않는다",
+                     "테스트를 지워도 된다고 하지 않는다"):
             self.assertFalse(imp.is_weakening(rule), rule)
 
     def test_render_warns_on_excluded_weakening(self):

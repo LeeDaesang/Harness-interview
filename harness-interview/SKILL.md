@@ -385,6 +385,8 @@ Phase 0 스캔에서 소스도 스펙 문서도 없으면, 바로 시작하지 �
 관점은 묻지 않고 비어 있는 관점만 묻는다. 건너뛰면 보강 항목을 open_questions에 남긴다.
 결과를 `spec-seed.yaml`에 결정화하고 게이트(Ambiguity ≤ 0.20,
 problem/scope clarity ≥ 0.80) 통과 후
+- **원문 인용은 problem·scope 두 곳만**: clarity 점수 옆에 `interview.clarity_evidence.problem/scope`로 사용자 원문 1줄 또는 기존 문서·스캔 근거 인용을 남긴다. 원문이 없으면 문서·스캔 인용으로 대체하고, "알아서 해줘" 위임은 clarity 상한 0.7을 유지한다. 비밀·개인정보는 가리고 인용한다. non-goal 필드는 만들지 않는다(scope_out이 이미 강제).
+- **렌더 직전 3줄 되묻기**: RFP·SRS 문서를 렌더하기 직전, 쉬운 말 3줄로 되묻는다 — 원하는 것(A) / 빼는 것(B) / 성공 기준(C). RFP가 여러 개면 프로젝트 3줄 + must RFP 제목 목록을 보여 준다. "맞아요"로 끝내지 말고 "다른 곳만 짚어 주세요"라고 묻고, 정정이 나오면 그 정정을 결정 기록(decisions)에 남긴 뒤 반영해 다시 보여 준다. 쉬운 모드·전문가 모드 모두 같은 3줄이다. 확인 사실을 새 필드로 기록해 렌더를 막지는 않는다.
 `python3 "$SKILL_DIR/scripts/render_specs.py" spec-seed.yaml --project-dir . --tasks`
 로 요구사항/SRS/아키텍처 문서와 작업 원장을 생성한다.
 요구사항 PM 모드(basic/full)가 정해졌으면 REQ별 담당(owner)·기한(due)·
@@ -899,7 +901,7 @@ manifest 부재는 FAIL, manifest의 seed 해시와 현재 seed 대조, 드리�
 ## 재실행 / 진화
 
 - seed가 이미 있으면: 전체 재인터뷰가 아니라 **변경된 차원만** 다시 묻는다.
-- 하네스 사용 중 반복 실패가 관찰되면: 규칙 추가를 제안하되, 자동 적용하지 않고 승인받는다.
+- 자기개선(RSI) 최소 수준: 실행 기록에 고정 분류(category_code, 리워드 해킹·verify·차단·게이트)를 붙이고, `scripts/improvements.py scan`이 최근 30일 반복(일반 3건·치명 2건, 작업 단위 중복 제거)을 감지해 `.harness/improvements.yaml`에 제안한다. 제안까지만 자동이며 승인·기각·보류(2회→기각)·폐기(되돌리기)는 사람이 CLI로 결정한다(`approve/reject/hold/retire --by`). 승인 규칙은 렌더가 improvements.yaml을 입력으로 읽어 CLAUDE.md/AGENTS.md에 반영하므로 생성물을 직접 편집하지 않는다. 보안·게이트 완화 방향 규칙은 승인 거부. reviewer 지적·잔소리 무시는 출처가 없어 제외, 효과 측정은 다음 단계다.
 - seed 변경 이력은 git으로 관리한다. seed가 하네스의 소스 오브 트루스다.
 
 ## 업그레이드

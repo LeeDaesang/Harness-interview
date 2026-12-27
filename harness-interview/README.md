@@ -70,6 +70,10 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
   매기는 자기채점이라, 게이트는 점수의 일관성과 근거 기록을 강제할 뿐
   점수가 실제 이해도를 정확히 반영하는지까지 보증하지는 않습니다
   (아래 "한계와 미검증 항목" 참고).
+- **의도 정확도**: RFP·SRS 렌더 직전 쉬운 말 3줄 되묻기(A 원하는 것 / B 빼는 것 /
+  C 성공 기준)로 확인하고 정정은 결정 기록(`decisions`)에 남긴 뒤 반영합니다.
+  clarity 근거는 problem·scope 두 곳만 사용자 원문 1줄이나 문서·스캔 인용을
+  `interview.clarity_evidence`에 남기며, 없으면 req_check P2입니다.
 - **스펙 단계**: 소스·스펙 없으면 스펙 인터뷰 여부 먼저 확인, 있으면 보강 항목
   점검 후 인터뷰로 확정. 요구사항/SRS/아키텍처(인프라 포함) 문서 생성
 - **요구사항 증분 작업 (구 1.1.0, 관점 확장은 구 1.3.0, 설계자 관점 추가는 구 1.4.0)**: 기존 스펙에 신규
@@ -173,6 +177,11 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
   진행 보고 주기는 스펙 확정 게이트에서 정해 seed에 기록.
   베이스 브랜치(seed `pr.base_branch`, 기본 main)에서는 `--commit`/`--pr`을
   거부하고(dry-run은 경고만) feature 브랜치에서만 실행합니다
+- **자기개선(RSI) 최소 수준**: 실행 기록 고정 분류(`category_code`)의 최근 30일
+  반복(일반 3건·치명 2건)을 `scripts/improvements.py scan`이 감지해
+  `.harness/improvements.yaml`에 제안합니다. 제안까지만 자동이고 승인·기각·보류·
+  폐기는 사람이 CLI로 결정하며, 승인 규칙은 렌더 입력으로 반영됩니다.
+  보안·게이트 완화 방향 규칙은 승인할 수 없습니다.
 - **PR 자동화 (선택, 0.7.0)**: 인터뷰의 autonomy/team 라운드에서 단계를 정하면
   (none/draft/ready/auto-merge, 선권고 draft) `scripts/create_pr.py`가 생성돼
   push부터 PR 생성, 단계에 따라 리뷰 요청·CI 체크 대기·자동 머지까지 수행합니다.
@@ -194,6 +203,7 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
   (`mcp.registry`, https만 허용해 npx 설정에 `--registry` 반영)를 게이트로
   검사합니다. 보호 훅은 서브셸·eval/exec·timeout·변수 경유·인코딩 파이프·
   here-doc 같은 우회 패턴까지 따라가며 검사합니다 (아래 "보안과 신뢰 경계" 참고).
+  짧은 글롭·브레이스 확장·파라미터 확장 조립으로 비밀 파일에 닿는 형태도 차단하고, `.env.example` 같은 허용 이웃은 오탐하지 않습니다.
 - **요구사항 PM (선택, 0.8.0)**: 인터뷰의 autonomy/team 라운드에서 모드를 정하면
   (none/basic/full, 선권고 basic) 요구사항에 담당·기한·마일스톤·상태를 기록하고
   `scripts/pm_report.py`로 진행현황(완료율·기한 초과·차단·미정)을 보고하고
@@ -319,6 +329,7 @@ harness-interview/
 │   ├── req_check.py                  # 요구사항 적합성 점검 (AC ID 연결·BDD 판정/범주 검사 포함)
 │   ├── impact_check.py               # 코드 변경 영향 목록 표시 (code_paths 역추적, 자동 수정 없음)
 │   ├── code_map.py                   # 코드 지도 최소 구현 (기본 꺼짐·수동 생성·조언 전용)
+│   ├── improvements.py               # 자기개선(RSI) 반복 감지·제안·승인·기각·보류·폐기 CLI
 │   ├── reward_hack_check.py          # 리워드 해킹 검사 (테스트 약화·게이트 변경 차단)
 │   ├── render_specs.py               # spec-seed → 요구사항/SRS/아키텍처 렌더 (게이트 재계산)
 │   ├── scan_repo.py                  # Phase 0 자동 스캔 (탐지별 confidence 포함)
@@ -343,7 +354,7 @@ harness-interview/
 │   ├── harness-seed.example.yaml      # MSA 예시 seed
 │   ├── spec-seed.example.yaml         # 스펙 인터뷰 예시 seed
 │   └── tasks.example.yaml             # 랄프 루프 작업 원장 예시
-└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 1030개)
+└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 1054개)
     ├── test_harness.py
     ├── test_audit_remediation.py
     ├── test_perspective_questions.py

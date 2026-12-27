@@ -271,3 +271,6 @@ interview:
     architecture: 0.8
     infrastructure: 0.8
     acceptance: 0.85
+  clarity_evidence:
+    problem: "사용자: 주문 누락을 줄이고 싶다"
+    scope: "문서: 이번 범위는 주문·결제·재고 조회까지"

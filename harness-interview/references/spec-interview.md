@@ -21,6 +21,8 @@
 
 게이트: Ambiguity ≤ 0.20 이고 problem/scope clarity ≥ 0.80.
 게이트 통과 전에는 스펙 문서를 만들지 않는다.
+- **원문 인용은 problem·scope 두 곳만**: clarity 점수 옆에 `interview.clarity_evidence.problem/scope`로 사용자 원문 1줄 또는 기존 문서·스캔 근거 인용을 남긴다. 원문이 없으면 문서·스캔 인용으로 대체하고, "알아서 해줘" 위임은 clarity 상한 0.7을 유지한다. 비밀·개인정보는 가리고 인용한다. non-goal 필드는 만들지 않는다(scope_out이 이미 강제).
+- **렌더 직전 3줄 되묻기**: RFP·SRS 문서를 렌더하기 직전, 쉬운 말 3줄로 되묻는다 — 원하는 것(A) / 빼는 것(B) / 성공 기준(C). RFP가 여러 개면 프로젝트 3줄 + must RFP 제목 목록을 보여 준다. "맞아요"로 끝내지 말고 "다른 곳만 짚어 주세요"라고 묻고, 정정이 나오면 그 정정을 결정 기록(decisions)에 남긴 뒤 반영해 다시 보여 준다. 쉬운 모드·전문가 모드 모두 같은 3줄이다. 확인 사실을 새 필드로 기록해 렌더를 막지는 않는다.
 render_specs.py가 선언 ambiguity를 믿지 않고 clarity×가중치로 재계산해 판정한다.
 problem/scope 최소 점수는 open_questions로도 우회할 수 없다.
 단, clarity는 진행자의 자기채점이라 게이트는 재계산과 기록을 강제할 뿐

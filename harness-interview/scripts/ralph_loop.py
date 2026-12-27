@@ -152,7 +152,7 @@ EXECUTION_EVENTS_MAX_BYTES = 2 * 1024 * 1024
 EXECUTION_EVENTS_KEEP_LINES = 2000
 _EVENT_FIELDS = ("ts", "run_id", "agent_key", "agent_role", "agent_label",
                  "task_id", "req_id", "event", "status", "attempt",
-                 "message")
+                 "message", "category_code")
 
 
 def _event_text(value, limit=160):
@@ -161,7 +161,8 @@ def _event_text(value, limit=160):
 
 
 def execution_event(run_id, agent_role, agent_label, event, status,
-                    task=None, message="", attempt=None, agent_key=None):
+                    task=None, message="", attempt=None, agent_key=None,
+                    category_code=None):
     """짧은 상태 이벤트 dict. 프롬프트 본문·파일 내용은 넣지 않는다."""
     task_id = req_id = None
     if isinstance(task, dict):
@@ -188,6 +189,12 @@ def execution_event(run_id, agent_role, agent_label, event, status,
         record["req_id"] = req_id
     if isinstance(attempt, int) and not isinstance(attempt, bool):
         record["attempt"] = attempt
+    try:
+        import improvements as _imp
+        if category_code in _imp.CATEGORIES:
+            record["category_code"] = category_code
+    except Exception:
+        pass
     return record
 
 
@@ -1826,14 +1833,15 @@ def main(argv=None):
     event_write_warned = []
 
     def emit(event, status, message="", task=None, attempt=None,
-             agent_role="orchestrator", agent_label="랄프 루프"):
+             agent_role="orchestrator", agent_label="랄프 루프",
+             category_code=None):
         if args.dry_run:
             return
         try:
             append_execution_event(root, execution_event(
                 run_id, agent_role, agent_label, event, status,
                 task=task, message=message, attempt=attempt,
-                agent_key=agent_role))
+                agent_key=agent_role, category_code=category_code))
         except Exception as e:  # 기록 실패가 루프를 막지 않는다
             if not event_write_warned:
                 event_write_warned.append(True)
@@ -2026,7 +2034,8 @@ def main(argv=None):
                 f"선행 완료를 기다립니다: {waiting}. 사람에게 보고 필요")
             emit("task_blocked", "blocked",
                  "선행 작업 대기로 실행 가능한 작업 없음",
-                 task=pending[0] if pending else None)
+                 task=pending[0] if pending else None,
+                 category_code="block.task_blocked")
             return finish("blocked", 1, "선행 작업 대기 — 사람 확인 필요")
         log(f"반복 {iteration}: {task['id']} — {task.get('title', '')} "
             f"(시도 {task.get('attempts', 0) + 1}/{args.max_attempts})")
@@ -2134,6 +2143,16 @@ def main(argv=None):
                  "리워드 해킹 P1 감지 — 사람 승인 필요", task=task,
                  attempt=attempt_no, agent_role="gate",
                  agent_label="게이트 검사")
+            try:
+                import improvements as _imp
+                for _cat in sorted({_imp.category_for_reward(f["code"])
+                                    for f in reward_findings
+                                    if f["severity"] == "P1"} - {None}):
+                    emit("gate_failed", "failed", f"리워드 해킹 {_cat}",
+                         task=task, attempt=attempt_no, agent_role="gate",
+                         agent_label="게이트 검사", category_code=_cat)
+            except Exception:
+                pass
         verify = run([verify_shell, "./verify.sh"], cwd=root,
                      timeout=args.verify_timeout)
         if getattr(verify, "timed_out", False):
@@ -2143,7 +2162,9 @@ def main(argv=None):
              "verify 통과" if verify.returncode == 0
              else f"verify 실패 (exit {verify.returncode})",
              task=task, attempt=attempt_no, agent_role="verify",
-             agent_label="verify")
+             agent_label="verify",
+             category_code="verify.test_fail"
+             if verify.returncode != 0 else None)
         verify_ok = verify.returncode == 0 and not agent_failed \
             and not reward_blocked
         review_feedback = ""
@@ -2381,7 +2402,8 @@ def main(argv=None):
                          f"{args.max_attempts}회 연속 실패 — blocked",
                          task=task, attempt=attempt_no,
                          agent_role="implementer",
-                         agent_label=impl_label)
+                         agent_label=impl_label,
+                         category_code="block.task_blocked")
                     continue
                 save_tasks(tasks_path, tasks, extra)
                 log(f"{task['id']} 실패 (시도 {current['attempts']}/{args.max_attempts})")

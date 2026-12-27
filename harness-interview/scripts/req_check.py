@@ -1703,6 +1703,19 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                      f"{label}가 비어 있습니다",
                      "Interview Me로 문제·사용자·범위를 먼저 확정하세요")
 
+    interview = seed.get("interview") or {}
+    if isinstance(interview, dict) and interview.get("clarity"):
+        evidence = interview.get("clarity_evidence") or {}
+        missing = [d for d in ("problem", "scope")
+                   if not str((evidence.get(d) if isinstance(evidence, dict)
+                               else "") or "").strip()]
+        if missing:
+            _finding(findings, "P2", "clarity-evidence-missing",
+                     "clarity 근거 인용 없음: " + ", ".join(missing),
+                     "problem·scope 두 곳만 사용자 원문 1줄 또는 기존 "
+                     "문서·스캔 근거 인용을 interview.clarity_evidence에 "
+                     "남기세요 (비밀·개인정보는 가리고 인용)")
+
     reqs = seed.get("requirements") or []
     if not isinstance(reqs, list):
         _finding(findings, "P0", "requirements-format",

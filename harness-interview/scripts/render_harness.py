@@ -1066,6 +1066,16 @@ def render_instruction_body(seed, skill_specs):
                       "render_specs가 거부한다.",
                       f"- {'GitLab' if provider == 'gitlab' else 'GitHub'} Issues: `python3 scripts/sync_issues.py`는 dry-run이 기본이며 "
                       "`--execute`일 때만 실제로 만든다. 계정 연결은 사용자 CLI 로그인을 쓰고 토큰은 저장하지 않는다."]
+    applied = [i for i in (seed.get("_improvements") or [])
+               if isinstance(i, dict)
+               and i.get("status") in ("approved", "applied") and i.get("rule")]
+    if applied:
+        lines += ["", "## 자기개선 규칙 (승인됨)",
+                  "<!-- IMP:START — .harness/improvements.yaml 렌더 입력, 직접 편집 금지 -->"]
+        for i in applied:
+            lines.append(f"<!-- {i.get('id', 'IMP')} -->")
+            lines.append(f"- {i['rule']}")
+        lines.append("<!-- IMP:END -->")
     lines += ["", "## 하네스 소스 오브 트루스",
               "- 결정 기록: `harness-seed.yaml` (변경 시 재인터뷰 후 갱신)",
               "- 기계 판독 정책: `.harness/policy.json` (doctor 대조용, 직접 수정 금지)",
@@ -1803,8 +1813,13 @@ verify.sh, .harness/policy.json·manifest.yaml, .mcp.json)은 직접
   잡을 수 없다.
 - 값을 알 수 없는 변수/명령 치환 결과($UNKNOWN, $(cat file))를 명령 위치에
   쓰는 경우, 파일/네트워크에서 읽은 내용을 실행하는 경우는 잡을 수 없다.
-- 변수 조립 중 일부(간접 참조의 동적 이름, 배열 전체 확장, 글로브/틸드
+- 변수 조립 중 일부(간접 참조의 동적 이름, 배열 전체 확장, 틸드
   확장 결과, alias/함수 재정의로 바뀐 의미)는 근사 검사에 그친다.
+  짧은 글롭·브레이스 확장·파라미터 확장 조립은 패턴이 보호 파일에
+  닿을 수 있는지로 판정하므로, 따옴표로 감싼 리터럴 글롭도 차단될
+  수 있다.
+- 미리 만들어 둔 하드링크 별칭은 이름만으로 원본과 구분할 수 없어
+  잡을 수 없다 (ln으로 새로 만드는 것은 차단한다).
 결정적 차단은 settings.json deny와 샌드박스가 담당하고, 이 훅은 이중 방어다.
 """
 import fnmatch
@@ -1939,7 +1954,7 @@ STATE_SUFFIXES = (
 STATE_DIRS = (".claude/hooks/",)
 
 
-def state_path_blocked(target):
+def _state_path_blocked_one(target):
     """하네스 상태 파일 경로면 차단 사유, 아니면 None."""
     if not target:
         return None
@@ -1964,6 +1979,18 @@ def state_path_blocked(target):
         if lowered.rstrip("/") == core or \
                 ("/" + core + "/") in ("/" + lowered.rstrip("/") + "/"):
             return core
+    return None
+
+
+def state_path_blocked(target):
+    """브레이스 대안과 글롭 패턴까지 포함해 상태 파일 경로를 검사한다."""
+    if not target:
+        return None
+    for alternative in _word_alternatives(str(target)):
+        hit = _state_path_blocked_one(alternative) or \
+            _state_glob_blocked(alternative)
+        if hit:
+            return hit
     return None
 
 
@@ -2124,7 +2151,442 @@ def _copy_destination_blocked(head, args):
     return None
 
 
-def word_path_blocked(word):
+def _brace_alternatives(word, cap=128):
+    """브레이스·extglob 확장을 대안 목록으로. 너무 많으면 None.
+
+    쉼표 없는 {env}는 리터럴이고 {a..z}/{1..9} 범위 확장은 펼친다.
+    @(a|b)·?(a|b)는 대안으로 펼치고 *(..)·+(..)·!(..)는 반복·부정
+    의미를 *로 과대근사한다 (fail-closed 쪽).
+    """
+    i = 0
+    while i < len(word):
+        ch = word[i]
+        if ch == "{":
+            depth = 0
+            end = None
+            for j in range(i, len(word)):
+                if word[j] == "{":
+                    depth += 1
+                elif word[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        end = j
+                        break
+            if end is None:
+                return [word]
+            inner = word[i + 1:end]
+            parts = []
+            depth = 0
+            last = 0
+            for j, c in enumerate(inner):
+                if c == "{":
+                    depth += 1
+                elif c == "}":
+                    depth -= 1
+                elif c == "," and depth == 0:
+                    parts.append(inner[last:j])
+                    last = j + 1
+            parts.append(inner[last:])
+            if len(parts) < 2:
+                m = re.fullmatch(
+                    r"(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])"
+                    r"(?:\.\.(-?\d+))?", inner)
+                if not m:
+                    i = end + 1  # 리터럴 그룹, 뒤쪽 그룹을 계속 본다
+                    continue
+                lo, hi, step = m.groups()
+                step = abs(int(step)) if step else 1
+                if lo.lstrip("-").isdigit() and hi.lstrip("-").isdigit():
+                    start, stop = int(lo), int(hi)
+                    width = max(len(lo.lstrip("-")), len(hi.lstrip("-"))) \
+                        if lo.startswith("0") or hi.startswith("0") else 0
+                    values = list(range(
+                        start, stop + (1 if stop >= start else -1),
+                        step if stop >= start else -step))
+                    parts = [str(v).zfill(width) if width and v >= 0
+                             else str(v) for v in values]
+                elif len(lo) == 1 and len(hi) == 1 and \
+                        lo.isalpha() and hi.isalpha():
+                    start, stop = ord(lo), ord(hi)
+                    parts = [chr(v) for v in range(
+                        start, stop + (1 if stop >= start else -1),
+                        step if stop >= start else -step)]
+                else:
+                    i = end + 1
+                    continue
+            if len(parts) > cap:
+                return None
+            out = []
+            for part in parts:
+                expanded = _brace_alternatives(
+                    word[:i] + part + word[end + 1:], cap)
+                if expanded is None:
+                    return None
+                out.extend(expanded)
+                if len(out) > cap:
+                    return None
+            return out
+        if ch in "@?*+!" and i + 1 < len(word) and word[i + 1] == "(":
+            depth = 0
+            end = None
+            for j in range(i + 1, len(word)):
+                if word[j] == "(":
+                    depth += 1
+                elif word[j] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        end = j
+                        break
+            if end is None:
+                return [word]
+            inner = word[i + 2:end]
+            parts = []
+            depth = 0
+            last = 0
+            for j, c in enumerate(inner):
+                if c == "(":
+                    depth += 1
+                elif c == ")":
+                    depth -= 1
+                elif c == "|" and depth == 0:
+                    parts.append(inner[last:j])
+                    last = j + 1
+            parts.append(inner[last:])
+            if ch == "@":
+                options = parts
+            elif ch == "?":
+                options = [""] + parts
+            else:
+                options = ["*"]
+            if len(options) > cap:
+                return None
+            out = []
+            for option in options:
+                expanded = _brace_alternatives(
+                    word[:i] + option + word[end + 1:], cap)
+                if expanded is None:
+                    return None
+                out.extend(expanded)
+                if len(out) > cap:
+                    return None
+            return out
+        i += 1
+    return [word]
+
+
+def _brace_fallback(word):
+    """대안이 너무 많을 때 브레이스·extglob 그룹을 *로 과대근사한다."""
+    out = []
+    i = 0
+    while i < len(word):
+        ch = word[i]
+        if ch == "{" or (ch in "@?*+!" and i + 1 < len(word)
+                         and word[i + 1] == "("):
+            opener = "{" if ch == "{" else "("
+            closer = "}" if ch == "{" else ")"
+            start = i if ch == "{" else i + 1
+            depth = 0
+            end = None
+            for j in range(start, len(word)):
+                if word[j] == opener:
+                    depth += 1
+                elif word[j] == closer:
+                    depth -= 1
+                    if depth == 0:
+                        end = j
+                        break
+            if end is None:
+                out.append(word[i:])
+                break
+            out.append("*")
+            i = end + 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _word_alternatives(word):
+    alternatives = _brace_alternatives(word)
+    if alternatives is None:
+        return [_brace_fallback(word)]
+    return alternatives
+
+
+def _glob_meta(text):
+    return any(ch in text for ch in "*?[")
+
+
+_POSIX_CLASSES = {
+    "alpha": "a-zA-Z", "digit": "0-9", "alnum": "a-zA-Z0-9",
+    "lower": "a-z", "upper": "A-Z", "space": " \\t",
+    "xdigit": "0-9a-fA-F", "punct": "!-/:-@\\[-`{-~",
+    "cntrl": "\\x00-\\x1f\\x7f", "print": " -~", "graph": "!-~",
+    "blank": " \\t",
+}
+
+
+def _glob_tokens(pattern):
+    """글롭 패턴을 (종류, 값) 토큰 목록으로. 종류: lit/*/?/class."""
+    tokens = []
+    i = 0
+    while i < len(pattern):
+        ch = pattern[i]
+        if ch == "*":
+            if not tokens or tokens[-1][0] != "*":
+                tokens.append(("*", ""))
+            i += 1
+        elif ch == "?":
+            tokens.append(("?", ""))
+            i += 1
+        elif ch == "[":
+            j = i + 1
+            if j < len(pattern) and pattern[j] in "!^":
+                j += 1
+            if j < len(pattern) and pattern[j] == "]":
+                j += 1
+            while j < len(pattern) and pattern[j] != "]":
+                j += 1
+            if j >= len(pattern):
+                tokens.append(("lit", "["))
+                i += 1
+                continue
+            raw = pattern[i:j + 1]
+            if raw.startswith("[^"):
+                raw = "[!" + raw[2:]
+            for name, chars in _POSIX_CLASSES.items():
+                raw = raw.replace("[:%s:]" % name, chars)
+            tokens.append(("class", raw))
+            i = j + 1
+        else:
+            tokens.append(("lit", ch))
+            i += 1
+    return tokens
+
+
+def _token_matches(token, ch):
+    kind, value = token
+    if kind == "lit":
+        return value == ch
+    if kind == "?":
+        return ch != "/"
+    if kind == "class":
+        return ch != "/" and fnmatch.fnmatchcase(ch, value)
+    return False
+
+
+# .env 비밀 이름 오토마톤: .env / .envrc 뒤에 선택적 .접미사.
+# 상태 4·6·7·8이 수락 상태이고 7·8에서는 임의 문자를 받는다.
+_ENV_SECRET_NEXT = {
+    0: {".": 1}, 1: {"e": 2}, 2: {"n": 3}, 3: {"v": 4},
+    4: {"r": 5, ".": 7}, 5: {"c": 6}, 6: {".": 7}, 7: {}, 8: {},
+}
+_ENV_SECRET_ACCEPT = {4, 6, 7, 8}
+
+
+def _glob_might_be_env_secret(segment):
+    """글롭 세그먼트가 .env 비밀 이름에 닿을 수 있는지.
+
+    선행 점은 리터럴 점으로만 매칭된다는 셸 규칙을 적용해
+    *env*·?env·[.e]nv는 닿지 않는 것으로 본다. .env.example류만
+    매칭하는 패턴(.env.exampl[e])은 허용 쪽으로 판정한다.
+    """
+    pattern = segment.lower()
+    if not pattern.startswith("."):
+        return False
+    tokens = _glob_tokens(pattern)
+    examples = sorted(ENV_EXAMPLES)
+    max_len = max(len(e) for e in examples) + 1
+    # (토큰 위치, 비밀 상태, 예제 접두사 마스크, 길이 상한 적용)
+    start = (0, 0, (1 << len(examples)) - 1, 0)
+    seen = {start}
+    stack = [start]
+    while stack:
+        pos, state, mask, length = stack.pop()
+        if pos == len(tokens) and state in _ENV_SECRET_ACCEPT:
+            exact_example = any(
+                mask & (1 << k) and length == len(examples[k])
+                for k in range(len(examples)))
+            if not exact_example:
+                return True
+            continue
+        if pos >= len(tokens):
+            continue
+        token = tokens[pos]
+        if token[0] == "*":
+            nxt = (pos + 1, state, mask, length)
+            if nxt not in seen:
+                seen.add(nxt)
+                stack.append(nxt)
+        candidates = set(_ENV_SECRET_NEXT[state])
+        if token[0] == "lit":
+            candidates.add(token[1])
+        else:
+            candidates.update("ex.-_a0rcnvs tmpl")
+        for ch in candidates:
+            if not _token_matches(token, ch) and token[0] != "*":
+                continue
+            if token[0] == "*" and ch == "/":
+                continue
+            if ch in _ENV_SECRET_NEXT[state]:
+                next_state = _ENV_SECRET_NEXT[state][ch]
+            elif state in (7, 8):
+                next_state = 8
+            else:
+                continue
+            next_mask = 0
+            for k, example in enumerate(examples):
+                if mask & (1 << k) and length < len(example) \
+                        and example[length] == ch:
+                    next_mask |= 1 << k
+            next_pos = pos if token[0] == "*" else pos + 1
+            nxt = (next_pos, next_state, next_mask,
+                   min(length + 1, max_len))
+            if nxt not in seen:
+                seen.add(nxt)
+                stack.append(nxt)
+    return False
+
+
+def _segment_pattern_matches(pattern_seg, literal_seg):
+    """글롭 세그먼트가 리터럴 세그먼트에 닿는지 (선행 점 규칙 포함)."""
+    if literal_seg.startswith(".") and not pattern_seg.startswith("."):
+        return False
+    return fnmatch.fnmatchcase(literal_seg.lower(), pattern_seg.lower())
+
+
+def _glob_glob_intersects(pat_a, pat_b):
+    """두 글롭 세그먼트 패턴이 공통 문자열을 가질 수 있는지."""
+    tokens_a = _glob_tokens(pat_a.lower())
+    tokens_b = _glob_tokens(pat_b.lower())
+    pool = set("abcdefghijklmnopqrstuvwxyz0123456789.-_")
+    for token in tokens_a + tokens_b:
+        if token[0] == "lit":
+            pool.add(token[1])
+    seen = {(0, 0)}
+    stack = [(0, 0)]
+    while stack:
+        i, j = stack.pop()
+        if i == len(tokens_a) and j == len(tokens_b):
+            return True
+        if i < len(tokens_a) and tokens_a[i][0] == "*":
+            nxt = (i + 1, j)
+            if nxt not in seen:
+                seen.add(nxt)
+                stack.append(nxt)
+        if j < len(tokens_b) and tokens_b[j][0] == "*":
+            nxt = (i, j + 1)
+            if nxt not in seen:
+                seen.add(nxt)
+                stack.append(nxt)
+        if i >= len(tokens_a) or j >= len(tokens_b):
+            continue
+        for ch in pool:
+            a_ok = tokens_a[i][0] == "*" or _token_matches(tokens_a[i], ch)
+            b_ok = tokens_b[j][0] == "*" or _token_matches(tokens_b[j], ch)
+            if not (a_ok and b_ok):
+                continue
+            nxt = (i if tokens_a[i][0] == "*" else i + 1,
+                   j if tokens_b[j][0] == "*" else j + 1)
+            if nxt not in seen:
+                seen.add(nxt)
+                stack.append(nxt)
+    return False
+
+
+def _deny_core_segments(pattern):
+    core = _norm_path_text(pattern).replace("~/", "").lstrip("/")
+    core = core.replace("/**", "").replace("**/", "")
+    return [s for s in core.split("/") if s]
+
+
+def _word_glob_blocked(candidate):
+    """글롭 메타가 든 단어 대안이 보호 경로에 닿을 수 있으면 사유."""
+    tokens = re.split(r"[/=:,;\"'{}()<>|&]+", candidate)
+    for token in tokens:
+        if not token or PLACEHOLDER_RE.search(token):
+            continue
+        if _glob_meta(token):
+            if _glob_might_be_env_secret(token):
+                return ".env*"
+        elif is_env_secret(token):
+            return ".env*"
+        for pattern in DENY_PATHS:
+            core_segs = _deny_core_segments(pattern)
+            if len(core_segs) != 1:
+                continue
+            core = core_segs[0]
+            if _glob_meta(token):
+                hit = _glob_glob_intersects(token, core) \
+                    if _glob_meta(core) else \
+                    _segment_pattern_matches(token, core)
+            else:
+                hit = token.lower() == core.lower()
+            if hit:
+                return pattern
+    segs = [s for s in re.split(r"[/=:]+", candidate)
+            if s not in ("", "~", ".")]
+    for pattern in DENY_PATHS:
+        core_segs = _deny_core_segments(pattern)
+        if len(core_segs) < 2 or len(segs) < len(core_segs):
+            continue
+        for start in range(len(segs) - len(core_segs) + 1):
+            if all(_segment_pattern_matches(segs[start + k], core_segs[k])
+                   if not _glob_meta(core_segs[k])
+                   else _glob_glob_intersects(segs[start + k],
+                                              core_segs[k])
+                   for k in range(len(core_segs))):
+                return pattern
+    return None
+
+
+def _state_glob_blocked(candidate):
+    """글롭 단어가 하네스 상태 파일(또는 그 상위 디렉터리)에 닿는지."""
+    if not _glob_meta(candidate):
+        return None
+    lowered = _norm_path_text(candidate).lower().strip(",;:)'\"")
+    segs = [s for s in lowered.split("/") if s not in ("", "~", ".")]
+    if not segs:
+        return None
+    for suffix in STATE_SUFFIXES:
+        suffix_segs = suffix.split("/")
+        if suffix == "verify.sh":
+            # 루트 생성물만 보호한다 (리터럴 판정과 같은 기준).
+            if _segment_pattern_matches(segs[-1], suffix) and (
+                    len(segs) == 1 or lowered.startswith(("/", "~/"))
+                    or re.match(r"^[a-z]:/", lowered)
+                    or ".." in segs):
+                return suffix
+            continue
+        if len(suffix_segs) == 1:
+            if _segment_pattern_matches(segs[-1], suffix):
+                return suffix
+            continue
+        if len(segs) >= len(suffix_segs) and all(
+                _segment_pattern_matches(
+                    segs[len(segs) - len(suffix_segs) + k], suffix_segs[k])
+                for k in range(len(suffix_segs))):
+            return suffix
+        if len(segs) < len(suffix_segs) and all(
+                _segment_pattern_matches(segs[k], suffix_segs[k])
+                for k in range(len(segs))):
+            return suffix  # 상위 디렉터리 자체를 가리킬 수 있다
+    for directory in STATE_DIRS:
+        dir_segs = directory.rstrip("/").split("/")
+        for start in range(len(segs)):
+            remaining = segs[start:]
+            if len(remaining) >= len(dir_segs) and all(
+                    _segment_pattern_matches(remaining[k], dir_segs[k])
+                    for k in range(len(dir_segs))):
+                return directory.rstrip("/")
+            if len(remaining) < len(dir_segs) and all(
+                    _segment_pattern_matches(remaining[k], dir_segs[k])
+                    for k in range(len(remaining))):
+                return directory.rstrip("/")
+    return None
+
+
+def _word_path_blocked_one(word):
     """명령 인자 단어 하나가 보호 경로를 가리키는지 검사."""
     if not word or PLACEHOLDER_RE.fullmatch(word):
         return None
@@ -2152,6 +2614,20 @@ def word_path_blocked(word):
     if candidate and not candidate.startswith("-") \
             and os.path.lexists(candidate) and path_blocked(candidate):
         return candidate
+    return None
+
+
+def word_path_blocked(word):
+    """브레이스 대안을 펼치고 글롭 패턴까지 포함해 단어를 검사한다."""
+    if not word or PLACEHOLDER_RE.fullmatch(word):
+        return None
+    for alternative in _word_alternatives(word):
+        if _glob_meta(alternative):
+            hit = _word_glob_blocked(alternative)
+        else:
+            hit = _word_path_blocked_one(alternative)
+        if hit:
+            return hit
     return None
 
 
@@ -2415,6 +2891,7 @@ def split_segments(cmd):
     arith_depth = 0
     test_depth = 0      # [[ ]]
     array_depth = 0     # name=( ... )
+    extglob_depth = 0   # @(a|b) 등 extglob 그룹 깊이
     at_word_start = True
 
     def flush(sep):
@@ -2545,6 +3022,30 @@ def split_segments(cmd):
             at_word_start = False
             i += 1
             continue
+        if extglob_depth > 0:
+            # extglob 그룹 안의 |·괄호는 구분자가 아니다
+            if ch == "\\" and i + 1 < len(cmd):
+                cur.append(cmd[i:i + 2])
+                i += 2
+                continue
+            if ch == "'":
+                in_s = True
+            elif ch == '"':
+                in_d = True
+            elif ch == "(":
+                extglob_depth += 1
+            elif ch == ")":
+                extglob_depth -= 1
+            cur.append(ch)
+            at_word_start = False
+            i += 1
+            continue
+        if ch == "(" and cur and cur[-1] in "@?*+!" and test_depth == 0:
+            extglob_depth = 1
+            cur.append(ch)
+            at_word_start = False
+            i += 1
+            continue
         if test_depth == 0:
             two = cmd[i:i + 2]
             if two in ("&&", "||", ";;", ";&", "|&"):
@@ -2611,6 +3112,68 @@ def _expand_var(name, env, ctx):
     return "\x01%s\x02" % name
 
 
+def _param_pattern_match(text, pattern):
+    """파라미터 확장 패턴 매칭. *·?는 /도 매칭한다 (셸 의미)."""
+    pattern = re.sub(r"\\(.)", r"[\1]", pattern, flags=re.S)
+    pattern = pattern.replace("[^", "[!")
+    return fnmatch.fnmatchcase(text, pattern)
+
+
+def _param_trim(value, pattern, op):
+    """${VAR#pat}/${VAR##pat}/${VAR%pat}/${VAR%%pat} 실제 제거."""
+    if op in ("#", "##"):
+        indices = range(len(value) + 1) if op == "#" else \
+            range(len(value), -1, -1)
+        for i in indices:
+            if _param_pattern_match(value[:i], pattern):
+                return value[i:]
+        return value
+    indices = range(len(value), -1, -1) if op == "%" else \
+        range(len(value) + 1)
+    for i in indices:
+        if _param_pattern_match(value[i:], pattern):
+            return value[:i]
+    return value
+
+
+def _param_substitute(value, pattern, replacement, replace_all, anchor):
+    """${VAR/pat/repl} 치환. 각 위치에서 가장 긴 매칭을 바꾼다."""
+    if pattern == "":
+        return value + replacement if anchor == "end" \
+            else replacement + value
+    out = []
+    pos = 0
+    while pos <= len(value):
+        found = None
+        starts = [0] if anchor == "start" else range(pos, len(value) + 1)
+        for start in starts:
+            for end in range(len(value), start - 1, -1):
+                if anchor == "end" and end != len(value):
+                    continue
+                if _param_pattern_match(value[start:end], pattern):
+                    found = (start, end)
+                    break
+            if found:
+                break
+        if not found:
+            out.append(value[pos:])
+            break
+        start, end = found
+        out.append(value[pos:start])
+        out.append(replacement)
+        if not replace_all or anchor in ("start", "end"):
+            out.append(value[end:])
+            break
+        if end == start:
+            if end >= len(value):
+                break
+            out.append(value[end])
+            pos = end + 1
+        else:
+            pos = end
+    return "".join(out)
+
+
 def _expand_braced(body, env, ctx):
     """${...} 본문 확장 (기본값/대체/부분문자열 등 흔한 형태)."""
     if body.startswith("#") and re.fullmatch(r"#[A-Za-z_][A-Za-z0-9_]*", body):
@@ -2667,11 +3230,66 @@ def _expand_braced(body, env, ctx):
         if value is None:
             return _expand_var(key, env, ctx)
         return value.upper() if rest == "^^" else value.lower()
-    if rest.startswith(("#", "%")):
-        return value if value is not None else _expand_var(key, env, ctx)
+    if value is None or PLACEHOLDER_RE.search(value):
+        return _expand_var(key, env, ctx)
+    if rest.startswith(("##", "#", "%%", "%")):
+        # 접두/접미 제거 ${VAR#pat} 등 — 조립 결과가 .env가 될 수 있다
+        op = rest[:2] if rest[:2] in ("##", "%%") else rest[:1]
+        pattern = _expand_fragment(rest[len(op):], env, ctx)
+        if PLACEHOLDER_RE.search(pattern):
+            return "\x01BRACED\x02"
+        return _param_trim(value, pattern, op)
     if rest.startswith("/"):
-        return value if value is not None else _expand_var(key, env, ctx)
-    return value if value is not None else _expand_var(key, env, ctx)
+        replace_all = rest.startswith("//")
+        body = rest[2:] if replace_all else rest[1:]
+        anchor = None
+        if body.startswith("#"):
+            anchor, body = "start", body[1:]
+        elif body.startswith("%"):
+            anchor, body = "end", body[1:]
+        split = None
+        in_class = False
+        i = 0
+        while i < len(body):
+            ch = body[i]
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == "[":
+                in_class = True
+            elif ch == "]":
+                in_class = False
+            elif ch == "/" and not in_class:
+                split = i
+                break
+            i += 1
+        pattern = body if split is None else body[:split]
+        replacement = "" if split is None else body[split + 1:]
+        pattern = _expand_fragment(pattern, env, ctx)
+        replacement = _expand_fragment(replacement, env, ctx)
+        if PLACEHOLDER_RE.search(pattern) or \
+                PLACEHOLDER_RE.search(replacement):
+            return "\x01BRACED\x02"
+        return _param_substitute(value, pattern, replacement,
+                                  replace_all, anchor)
+    case_match = re.match(r"^(\^\^?|,,?)(.*)$", rest, re.S)
+    if case_match:
+        op, pattern = case_match.groups()
+        pattern = _expand_fragment(pattern, env, ctx)
+        if PLACEHOLDER_RE.search(pattern):
+            return "\x01BRACED\x02"
+        chars = list(value)
+        limit = len(chars) if len(op) == 2 else min(1, len(chars))
+        for i in range(limit):
+            if not pattern or _param_pattern_match(chars[i], pattern):
+                chars[i] = chars[i].upper() if op.startswith("^") \
+                    else chars[i].lower()
+        return "".join(chars)
+    if rest == "@L":
+        return value.lower()
+    if rest == "@U":
+        return value.upper()
+    return value
 
 
 def _expand_fragment(text, env, ctx):
@@ -5431,15 +6049,28 @@ def main():
         if not isinstance(pattern, str):
             print("보호 훅 입력 형식 오류 — fail-closed로 차단", file=sys.stderr)
             return 2
-        for segment in pattern.replace(chr(92), "/").split("/"):
-            probe = segment.replace("*", "x").replace("?", "x")
-            if segment and path_blocked(probe):
-                print("보호 경로 차단: Glob 패턴 " + pattern, file=sys.stderr)
-                return 2
-            if segment.lower().startswith(".env") and \
-                    segment.lower() not in ENV_EXAMPLES:
-                print("보호 경로 차단: Glob 패턴 " + pattern, file=sys.stderr)
-                return 2
+        for alternative in _word_alternatives(
+                pattern.replace(chr(92), "/")):
+            for segment in alternative.split("/"):
+                if not segment:
+                    continue
+                if _glob_meta(segment):
+                    # 짧은 글롭(.e*)도 .env에 닿으면 차단하고,
+                    # .env.example만 매칭하는 패턴은 허용한다.
+                    if _glob_might_be_env_secret(segment):
+                        print("보호 경로 차단: Glob 패턴 " + pattern,
+                              file=sys.stderr)
+                        return 2
+                    continue
+                if path_blocked(segment):
+                    print("보호 경로 차단: Glob 패턴 " + pattern,
+                          file=sys.stderr)
+                    return 2
+                if segment.lower().startswith(".env") and \
+                        segment.lower() not in ENV_EXAMPLES:
+                    print("보호 경로 차단: Glob 패턴 " + pattern,
+                          file=sys.stderr)
+                    return 2
     if tool == "apply_patch":
         # 실제 필드는 command가 기준이나 형식 변경에 대비해 후보 필드를
         # 모두 본다. 어느 후보에서도 패치 본문을 못 찾거나 파일 헤더가
@@ -7241,6 +7872,11 @@ def plan(seed, warnings, mcp_entries=None):
     if pm["mode"] == "full":
         files["scripts/sync_issues.py"] = render_pm_script(
             "sync_issues_template.py", pm)
+    imp_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "improvements.py")
+    if os.path.exists(imp_path):
+        files["scripts/improvements.py"] = Path(imp_path).read_text(
+            encoding="utf-8")
     if any(n in ("private-aks", "vm-onprem") for n in preset_names(seed)):
         checker = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_k8s_policy.py")
         if os.path.exists(checker):
@@ -7953,7 +8589,8 @@ def load_manifest_hashes(project_dir):
 
 # seed 결정이 내장된 생성 스크립트: 결정 변경 시 직접 갱신 + 실행 권한 부여.
 GENERATED_SCRIPTS = ("scripts/create_pr.py", "scripts/pm_report.py",
-                     "scripts/sync_issues.py", "scripts/nag_on_start.py")
+                     "scripts/sync_issues.py", "scripts/nag_on_start.py",
+                     "scripts/improvements.py")
 
 
 def apply_files(files, project_dir, dry_run, diff, rejected, backups,
@@ -8219,6 +8856,11 @@ def main(argv=None):
               "사내 미러가 있으면 seed mcp.registry에 https URL을 적어 "
               "--registry로 고정하세요. 버전 핀만으로는 공급망 무결성이 "
               "보장되지 않습니다.")
+    try:
+        import improvements as _imp
+        seed["_improvements"] = _imp.load_improvements(args.project_dir)
+    except Exception:
+        seed["_improvements"] = []
     files = plan(seed, warnings, mcp_entries)
     for w in warnings:
         print("WARN:", w)

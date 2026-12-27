@@ -850,7 +850,7 @@ def main(argv=None):
         for f in recheck:
             if f["severity"] == "P2" and f["code"] in (
                     "test-path-missing", "code-path-missing",
-                    "done-evidence-missing",
+                    "done-evidence-missing", "clarity-evidence-missing",
                     "acceptance-legacy-format"):
                 print(f"WARN: req_check P2 [{f['code']}] {f['message']}")
         blocking = [f for f in recheck

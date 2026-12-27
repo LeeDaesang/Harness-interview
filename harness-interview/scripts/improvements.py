@@ -7,6 +7,7 @@
 규칙은 render_harness가 improvements.yaml을 렌더 입력으로 읽어
 CLAUDE.md/AGENTS.md 공통 본문에 반영한다 (생성물 직접 편집 아님).
 
+기각 후 건수 2배에서 1회 재질문한 제안(reasked)을 다시 기각하면 영구 억제한다.
 범위는 리워드 해킹·verify·차단·게이트로 좁혔다. reviewer 지적과
 잔소리 무시는 구조화된 데이터 출처가 없어 제외한다.
 """
@@ -116,7 +117,10 @@ def detect(events, existing, now=None):
         if any(i.get("status") in ("proposed", "held", "approved", "applied")
                for i in items):
             continue
-        rejected = [i for i in items if i.get("status") == "rejected"]
+        # 폐기(retired)도 같은 사유로 즉시 재제안하지 않는다. 기각과 같은
+        # 기준으로 누적 건수가 당시의 2배가 될 때만 1회 다시 묻는다.
+        rejected = [i for i in items
+                    if i.get("status") in ("rejected", "retired")]
         if rejected:
             last = rejected[-1]
             base = int(last.get("rejected_count_at") or 0)
@@ -162,7 +166,8 @@ def save_improvements(root, items):
              "improvements:"]
     for item in items:
         first = True
-        for field in FIELDS:
+        # 알 수 없는 필드도 보존한다 (수동 메모·미래 필드 유실 방지).
+        for field in list(FIELDS) + [k for k in item if k not in FIELDS]:
             if field not in item or item[field] in (None, ""):
                 continue
             prefix = "  - " if first else "    "
@@ -173,9 +178,15 @@ def save_improvements(root, items):
     return path
 
 
+def is_weakening(rule):
+    return any(w in str(rule or "") for w in WEAKENING)
+
+
 def applied_rules(root):
+    # 직접 편집으로 status만 applied로 바꾼 완화 규칙도 렌더에서 거부한다.
     return [i for i in load_improvements(root)
-            if i.get("status") in ("approved", "applied") and i.get("rule")]
+            if i.get("status") in ("approved", "applied") and i.get("rule")
+            and not is_weakening(i.get("rule"))]
 
 
 def load_events(root):
@@ -196,8 +207,15 @@ def _decide(root, imp_id, status, by, reason=""):
     for item in items:
         if item.get("id") != imp_id:
             continue
-        if status == "applied" and any(w in str(item.get("rule", ""))
-                                       for w in WEAKENING):
+        allowed = {"applied": ("proposed", "held"),
+                   "rejected": ("proposed", "held"),
+                   "held": ("proposed", "held"),
+                   "retired": ("approved", "applied")}
+        if item.get("status") not in allowed.get(status, ()):
+            print(f"오류: {imp_id} 상태 {item.get('status')}에서는 "
+                  f"{status}로 전이할 수 없습니다", file=sys.stderr)
+            return 1
+        if status == "applied" and is_weakening(item.get("rule")):
             print(f"오류: {imp_id} 규칙이 보안·게이트 완화 방향이라 승인할 수 없습니다",
                   file=sys.stderr)
             return 1
@@ -212,6 +230,11 @@ def _decide(root, imp_id, status, by, reason=""):
             .isoformat(timespec="seconds")
         if status == "rejected" and reason:
             item["rejected_reason"] = reason
+        if status in ("rejected", "retired"):
+            # 재제안 억제 기준: 결정 당시 누적 건수를 기록한다.
+            counts = count_by_category(load_events(root))
+            item["rejected_count_at"] = counts.get(
+                item.get("category_code"), 0)
         save_improvements(root, items)
         print(f"{imp_id}: {status} (결정: {by})"
               + (" — 재렌더하면 생성물에 반영됩니다" if status == "applied"

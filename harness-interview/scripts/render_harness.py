@@ -102,7 +102,7 @@ from _gate import (HARNESS_DIM_MIN, HARNESS_WEIGHTS, NAME_RE,
                    validate_seed_structure)
 
 # 버전 단일 원본: manifest.yaml과 policy.json에 이 값을 기록한다.
-SKILL_VERSION = "0.11.2"
+SKILL_VERSION = "0.12.0"
 
 PRESET_PATHS = {
     "private-aks": ["k8s/**", "helm/**", "charts/**", "**/Chart.yaml"],
@@ -383,6 +383,7 @@ OPENCODE_STATE_PATHS = (
     ".claude/settings.json", ".claude/settings.local.json",
     ".codex/hooks.json", ".codex/config.toml",
     ".harness/policy.json", ".harness/manifest.yaml",
+    ".harness/improvements.yaml",
     ".mcp.json", "verify.sh",
 )
 
@@ -1066,9 +1067,13 @@ def render_instruction_body(seed, skill_specs):
                       "render_specs가 거부한다.",
                       f"- {'GitLab' if provider == 'gitlab' else 'GitHub'} Issues: `python3 scripts/sync_issues.py`는 dry-run이 기본이며 "
                       "`--execute`일 때만 실제로 만든다. 계정 연결은 사용자 CLI 로그인을 쓰고 토큰은 저장하지 않는다."]
+    # 직접 편집 우회 방어: 완화 문구는 승인 기록이 있어도 주입 거부.
+    _weakening = ("건너뛰어도", "무시해도", "완화", "끄고", "비활성화해도",
+                  "허용한다", "생략해도")
     applied = [i for i in (seed.get("_improvements") or [])
                if isinstance(i, dict)
-               and i.get("status") in ("approved", "applied") and i.get("rule")]
+               and i.get("status") in ("approved", "applied") and i.get("rule")
+               and not any(w in str(i["rule"]) for w in _weakening)]
     if applied:
         lines += ["", "## 자기개선 규칙 (승인됨)",
                   "<!-- IMP:START — .harness/improvements.yaml 렌더 입력, 직접 편집 금지 -->"]
@@ -1949,6 +1954,7 @@ STATE_SUFFIXES = (
     ".codex/hooks.json", ".codex/config.toml",
     "opencode.json", ".opencode/plugins/harness.js",
     ".harness/policy.json", ".harness/manifest.yaml",
+    ".harness/improvements.yaml",
     ".mcp.json", "verify.sh",
 )
 STATE_DIRS = (".claude/hooks/",)
@@ -3119,8 +3125,22 @@ def _param_pattern_match(text, pattern):
     return fnmatch.fnmatchcase(text, pattern)
 
 
+_PARAM_MAX = 512
+
+
 def _param_trim(value, pattern, op):
-    """${VAR#pat}/${VAR##pat}/${VAR%pat}/${VAR%%pat} 실제 제거."""
+    """${VAR#pat}/${VAR##pat}/${VAR%pat}/${VAR%%pat} 실제 제거.
+
+    긴 값은 O(n^2) 매칭을 피한다. 리터럴 패턴은 선형으로 처리하고,
+    글롭 패턴은 fail-closed placeholder로 바꿔 조립 우회를 막는다."""
+    if len(value) > _PARAM_MAX or len(pattern) > _PARAM_MAX:
+        if any(c in pattern for c in "*?["):
+            return "\x01BRACED\x02"
+        if op in ("#", "##") and value.startswith(pattern):
+            return value[len(pattern):]
+        if op in ("%", "%%") and pattern and value.endswith(pattern):
+            return value[:-len(pattern)]
+        return value
     if op in ("#", "##"):
         indices = range(len(value) + 1) if op == "#" else \
             range(len(value), -1, -1)
@@ -3137,7 +3157,22 @@ def _param_trim(value, pattern, op):
 
 
 def _param_substitute(value, pattern, replacement, replace_all, anchor):
-    """${VAR/pat/repl} 치환. 각 위치에서 가장 긴 매칭을 바꾼다."""
+    """${VAR/pat/repl} 치환. 각 위치에서 가장 긴 매칭을 바꾼다.
+
+    긴 값은 O(n^2) 매칭을 피한다 (리터럴 선형, 글롭 fail-closed)."""
+    if len(value) > _PARAM_MAX or len(pattern) > _PARAM_MAX:
+        if any(c in pattern for c in "*?["):
+            return "\x01BRACED\x02"
+        if pattern == "":
+            return value + replacement if anchor == "end" else replacement + value
+        if anchor == "start":
+            return replacement + value[len(pattern):] \
+                if value.startswith(pattern) else value
+        if anchor == "end":
+            return value[:-len(pattern)] + replacement \
+                if value.endswith(pattern) else value
+        return value.replace(pattern, replacement) if replace_all \
+            else value.replace(pattern, replacement, 1)
     if pattern == "":
         return value + replacement if anchor == "end" \
             else replacement + value

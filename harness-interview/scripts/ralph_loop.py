@@ -822,7 +822,7 @@ def commit_changes(root, message, log, baseline_dirty=None):
 # 에이전트가 바꾸면 게이트가 무력화되는 파일들. 반복 시작 시 해시를 고정하고
 # 에이전트/리뷰어/verify 실행 뒤 대조한다.
 GATE_FILES = ("verify.sh", "harness-seed.yaml", "spec-seed.yaml",
-              ".harness/policy.json",
+              ".harness/policy.json", ".harness/improvements.yaml",
               ".claude/hooks/protect_paths.py",
               ".claude/hooks/stop_verify.sh", ".claude/settings.json",
               ".codex/hooks.json", ".codex/config.toml",
@@ -990,7 +990,8 @@ def remote_ci_loop(root, args, agent_argv, agent_name, verify_shell,
         if getattr(wait, "timed_out", False):
             msg = f"원격 CI 대기 시간 상한({args.ci_timeout}초) 초과 — 중단·보고"
             emit("ci_finished", "failed", msg, task=task,
-                 attempt=attempt_no, agent_role="pr", agent_label="원격 CI")
+                 attempt=attempt_no, agent_role="pr", agent_label="원격 CI",
+                     category_code="verify.test_fail")
             return False, msg
         raw = _ci_failure_log(root, platform, branch,
                               (wait.stdout or "") + (wait.stderr or ""),
@@ -1008,7 +1009,8 @@ def remote_ci_loop(root, args, agent_argv, agent_name, verify_shell,
             emit("ci_fix_started", "running",
                  f"원격 CI 실패 수정 {fix_no + 1}회", task=task,
                  attempt=attempt_no, agent_role="implementer",
-                 agent_label="원격 CI 수정")
+                 agent_label="원격 CI 수정",
+                     category_code="verify.test_fail")
             gate_before = gate_snapshot(root)
             reward_before = reward_hack_check.snapshot_project(root) \
                 if reward_hack_check else None
@@ -1026,7 +1028,8 @@ def remote_ci_loop(root, args, agent_argv, agent_name, verify_shell,
                        + ", ".join(tampered) + " — 재Push 없이 중단·보고")
                 emit("gate_failed", "failed", msg, task=task,
                      attempt=attempt_no, agent_role="gate",
-                     agent_label="게이트 검사")
+                     agent_label="게이트 검사",
+                     category_code="gate.ci_bypass_attempt")
                 return False, msg
             reward_findings = []
             if reward_hack_check and reward_before is not None:
@@ -1047,14 +1050,16 @@ def remote_ci_loop(root, args, agent_argv, agent_name, verify_shell,
                        "변경은 사람 승인 없이 재Push하지 않습니다")
                 emit("gate_failed", "failed", msg, task=task,
                      attempt=attempt_no, agent_role="gate",
-                     agent_label="게이트 검사")
+                     agent_label="게이트 검사",
+                     category_code="gate.ci_bypass_attempt")
                 return False, msg
             verify = run([verify_shell, "./verify.sh"], cwd=root,
                          timeout=args.verify_timeout)
             if agent.returncode != 0 or verify.returncode != 0:
                 msg = "원격 CI 수정 후 로컬 verify 실패 — 재Push 없이 중단·보고"
                 emit("ci_finished", "failed", msg, task=task,
-                     attempt=attempt_no, agent_role="pr", agent_label="원격 CI")
+                     attempt=attempt_no, agent_role="pr", agent_label="원격 CI",
+                     category_code="verify.test_fail")
                 return False, msg
             if getattr(args, "reviewer", False):
                 reward_note = ""
@@ -1090,7 +1095,8 @@ def remote_ci_loop(root, args, agent_argv, agent_name, verify_shell,
                            "— 재Push 없이 중단·보고")
                     emit("ci_finished", "failed", msg, task=task,
                          attempt=attempt_no, agent_role="pr",
-                         agent_label="원격 CI")
+                         agent_label="원격 CI",
+                     category_code="verify.test_fail")
                     return False, msg
                 tampered = gate_tamper(root, gate_before)
                 if tampered:
@@ -1098,24 +1104,28 @@ def remote_ci_loop(root, args, agent_argv, agent_name, verify_shell,
                            + ", ".join(tampered) + " — 재Push 없이 중단·보고")
                     emit("gate_failed", "failed", msg, task=task,
                          attempt=attempt_no, agent_role="gate",
-                         agent_label="게이트 검사")
+                         agent_label="게이트 검사",
+                     category_code="gate.ci_bypass_attempt")
                     return False, msg
             if not commit_changes(root, f"ralph: CI 실패 수정 {fix_no + 1}",
                                   log, baseline_dirty=baseline_dirty):
                 msg = "원격 CI 수정 커밋 실패 — 중단·보고"
                 emit("ci_finished", "failed", msg, task=task,
-                     attempt=attempt_no, agent_role="pr", agent_label="원격 CI")
+                     attempt=attempt_no, agent_role="pr", agent_label="원격 CI",
+                     category_code="verify.test_fail")
                 return False, msg
             push = run(["git", "push", "origin", branch], cwd=root,
                        timeout=min(args.ci_timeout, 600))
             if push.returncode != 0:
                 msg = "원격 CI 수정 재Push 실패(force push 안 함) — 중단·보고"
                 emit("ci_finished", "failed", msg, task=task,
-                     attempt=attempt_no, agent_role="pr", agent_label="원격 CI")
+                     attempt=attempt_no, agent_role="pr", agent_label="원격 CI",
+                     category_code="verify.test_fail")
                 return False, msg
             continue
         emit("ci_finished", "failed", msg, task=task, attempt=attempt_no,
-             agent_role="pr", agent_label="원격 CI")
+             agent_role="pr", agent_label="원격 CI",
+                     category_code="verify.test_fail")
         return False, msg
     return False, "원격 CI 실패 — 중단·보고"
 
@@ -2095,7 +2105,8 @@ def main(argv=None):
             emit("gate_failed", "failed",
                  "게이트 파일 변조 감지: " + ", ".join(tampered),
                  task=task, attempt=attempt_no,
-                 agent_role="gate", agent_label="게이트 검사")
+                 agent_role="gate", agent_label="게이트 검사",
+                     category_code="gate.ci_bypass_attempt")
             print("오류: 게이트 파일 변조 감지 (" + ", ".join(tampered)
                   + ") — 사람이 확인하세요.", file=sys.stderr)
             return finish("failed", 2, "게이트 파일 변조 — 사람 확인 필요")
@@ -2142,7 +2153,8 @@ def main(argv=None):
             emit("gate_failed", "failed",
                  "리워드 해킹 P1 감지 — 사람 승인 필요", task=task,
                  attempt=attempt_no, agent_role="gate",
-                 agent_label="게이트 검사")
+                 agent_label="게이트 검사",
+                     category_code="gate.ci_bypass_attempt")
             try:
                 import improvements as _imp
                 for _cat in sorted({_imp.category_for_reward(f["code"])
@@ -2223,7 +2235,8 @@ def main(argv=None):
             emit("gate_failed", "failed",
                  "게이트 파일 변조 감지: " + ", ".join(tampered),
                  task=task, attempt=attempt_no,
-                 agent_role="gate", agent_label="게이트 검사")
+                 agent_role="gate", agent_label="게이트 검사",
+                     category_code="gate.ci_bypass_attempt")
             print("오류: 게이트 파일 변조 감지 (" + ", ".join(tampered)
                   + ") — 사람이 확인하세요.", file=sys.stderr)
             return finish("failed", 2, "게이트 파일 변조 — 사람 확인 필요")
@@ -2240,7 +2253,8 @@ def main(argv=None):
                 "— 완료로 처리하지 않고 중단합니다.")
             emit("gate_failed", "failed", "작업 원장 변조 감지",
                  task=task, attempt=attempt_no,
-                 agent_role="gate", agent_label="게이트 검사")
+                 agent_role="gate", agent_label="게이트 검사",
+                     category_code="gate.ci_bypass_attempt")
             print("오류: 작업 원장 변조 감지 — 원장은 랄프 루프만 기록합니다. "
                   "사람이 확인하세요.", file=sys.stderr)
             return finish("failed", 2, "작업 원장 변조 — 사람 확인 필요")
@@ -2311,7 +2325,8 @@ def main(argv=None):
                             log, baseline_dirty=baseline_dirty):
                         emit("gate_failed", "failed", "커밋 실패",
                              task=task, attempt=attempt_no,
-                             agent_role="gate", agent_label="게이트 검사")
+                             agent_role="gate", agent_label="게이트 검사",
+                     category_code="gate.ci_bypass_attempt")
                         return finish("failed", 1,
                                       "커밋 실패 (후단 단계 pending "
                                       "유지, 재실행 시 재시도)")

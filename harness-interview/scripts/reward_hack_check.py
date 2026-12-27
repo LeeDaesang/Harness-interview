@@ -61,7 +61,8 @@ LIMIT = ("한계: 패턴 기반 기계 검사라 교묘한 테스트 무력화�
 
 GATE_FILES = {
     "verify.sh", "harness-seed.yaml", "spec-seed.yaml",
-    ".harness/policy.json", ".claude/hooks/protect_paths.py",
+    ".harness/policy.json", ".harness/improvements.yaml",
+    ".claude/hooks/protect_paths.py",
     ".claude/hooks/stop_verify.sh", ".claude/settings.json",
     ".codex/hooks.json", ".codex/config.toml",
     "opencode.json", ".opencode/plugins/harness.js",

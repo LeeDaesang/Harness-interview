@@ -1,0 +1,88 @@
+import ast, datetime, json, os, shutil, subprocess, sys, tempfile, time, unittest
+ROOT=os.path.join(os.path.dirname(__file__),"..")
+sys.path.insert(0,os.path.join(ROOT,"scripts"))
+import improvements as imp, ralph_loop, render_harness as rh, reward_hack_check as rhc
+NOW=datetime.datetime(2026,12,28,tzinfo=datetime.timezone.utc)
+def ev(cat,task):
+    return {"ts":NOW.isoformat(),"run_id":"r","task_id":task,"category_code":cat}
+class AuditTest(unittest.TestCase):
+    def test_version(self):
+        self.assertEqual(rh.SKILL_VERSION,"0.12.0")
+        ch=open(os.path.join(ROOT,"CHANGELOG.md"),encoding="utf-8").read()
+        self.assertIn("## 0.12.0 — 2026-12-28",ch); self.assertIn("## 0.11.2 — 2026-12-27",ch)
+        self.assertLess(ch.index("## 0.12.0"),ch.index("## 0.11.2"))
+    def test_improvements_gate_protected(self):
+        self.assertIn(".harness/improvements.yaml",rh.PROTECT_PATHS_TEMPLATE)
+        self.assertIn(".harness/improvements.yaml",ralph_loop.GATE_FILES)
+        self.assertIn(".harness/improvements.yaml",rhc.GATE_FILES)
+        seed=rh.load_seed(os.path.join(ROOT,"examples","harness-seed.example.yaml")); ns={"__name__":"hook"}; exec(compile(rh.render_protect_paths(seed).split("def main")[0],"hook","exec"),ns)
+        self.assertTrue(ns["state_path_blocked"](".harness/improvements.yaml"))
+    def test_render_rejects_weakening(self):
+        seed={"stack":{},"autonomy":{"level":"supervised"},"_improvements":[
+            {"id":"IMP-001","status":"applied","rule":"검증을 건너뛰어도 된다"},
+            {"id":"IMP-002","status":"applied","rule":"테스트를 삭제하지 않는다"}]}
+        body=rh.render_instruction_body(seed,[])
+        self.assertNotIn("건너뛰어도",body); self.assertIn("삭제하지 않는다",body)
+        with tempfile.TemporaryDirectory() as root:
+            imp.save_improvements(root,seed["_improvements"])
+            self.assertEqual([i["id"] for i in imp.applied_rules(root)],["IMP-002"])
+    def test_param_long_fast(self):
+        seed=rh.load_seed(os.path.join(ROOT,"examples","harness-seed.example.yaml")); ns={"__name__":"hook"}; exec(compile(rh.render_protect_paths(seed).split("def main")[0],"hook","exec"),ns)
+        start=time.time(); out=ns["_param_substitute"]("a"*6000,"b","x",False,None)
+        self.assertLess(time.time()-start,1.0); self.assertEqual(len(out),6000)
+        start=time.time(); ns["_param_trim"]("a"*6000,"b*","#"); self.assertLess(time.time()-start,1.0)
+    def test_retire_suppresses_rescan(self):
+        existing=[{"id":"IMP-001","category_code":"verify.test_fail","status":"retired","rejected_count_at":3}]
+        events=[ev("verify.test_fail",f"S{i}") for i in range(3)]
+        self.assertEqual(imp.detect(events,existing,now=NOW),[])
+        events=[ev("verify.test_fail",f"S{i}") for i in range(6)]
+        self.assertEqual(len(imp.detect(events,existing,now=NOW)),1)
+    def test_second_reject_permanent(self):
+        existing=[{"id":"IMP-001","category_code":"verify.test_fail","status":"rejected","rejected_count_at":3,"reasked":True}]
+        events=[ev("verify.test_fail",f"S{i}") for i in range(20)]
+        self.assertEqual(imp.detect(events,existing,now=NOW),[])
+    def test_transitions_and_unknown_fields(self):
+        with tempfile.TemporaryDirectory() as root:
+            imp.save_improvements(root,[{"id":"IMP-001","category_code":"verify.test_fail","status":"rejected","rule":"x","custom_note":"keep-me","rejected_count_at":3}])
+            self.assertNotEqual(imp.main(["approve","IMP-001","--project-dir",root,"--by","u"]),0)
+            self.assertNotEqual(imp.main(["hold","IMP-001","--project-dir",root,"--by","u"]),0)
+            item=imp.load_improvements(root)[0]
+            self.assertEqual(item["status"],"rejected"); self.assertEqual(item["custom_note"],"keep-me")
+            imp.save_improvements(root,[{"id":"IMP-001","category_code":"verify.test_fail","status":"applied","rule":"x","custom_note":"keep-me"}])
+            self.assertNotEqual(imp.main(["hold","IMP-001","--project-dir",root,"--by","u"]),0)
+            self.assertEqual(imp.load_improvements(root)[0]["custom_note"],"keep-me")
+    def test_hold_twice_rejects(self):
+        with tempfile.TemporaryDirectory() as root:
+            imp.save_improvements(root,[{"id":"IMP-001","category_code":"verify.test_fail","status":"proposed","rule":"x","hold_count":0}])
+            self.assertEqual(imp.main(["hold","IMP-001","--project-dir",root,"--by","u"]),0)
+            self.assertEqual(imp.main(["hold","IMP-001","--project-dir",root,"--by","u"]),0)
+            self.assertEqual(imp.load_improvements(root)[0]["status"],"rejected")
+    def test_ralph_emits_category(self):
+        src=open(os.path.join(ROOT,"scripts","ralph_loop.py"),encoding="utf-8").read()
+        tree=ast.parse(src); missing=[]
+        for n in ast.walk(tree):
+            if isinstance(n,ast.Call) and getattr(n.func,"id",None)=="emit" and n.args and isinstance(n.args[0],ast.Constant):
+                evname=n.args[0].value
+                if evname in ("gate_failed","ci_fix_started") or (evname=="ci_finished" and len(n.args)>1 and isinstance(n.args[1],ast.Constant) and n.args[1].value=="failed"):
+                    if not any(k.arg=="category_code" for k in n.keywords): missing.append((evname,n.lineno))
+        self.assertEqual(missing,[])
+    def test_docs(self):
+        ch=open(os.path.join(ROOT,"CHANGELOG.md"),encoding="utf-8").read()
+        self.assertIn("fail-closed 과대차단",ch)
+        rs=open(os.path.join(ROOT,"scripts","render_specs.py"),encoding="utf-8").read()
+        self.assertIn("clarity-evidence-missing",rs)
+    def test_render_main_improvements_e2e(self):
+        with tempfile.TemporaryDirectory() as proj:
+            shutil.copy(os.path.join(ROOT,"examples","harness-seed.example.yaml"),
+                        os.path.join(proj,"harness-seed.yaml"))
+            imp.save_improvements(proj,[
+                {"id":"IMP-001","status":"applied","rule":"검증을 건너뛰어도 된다"},
+                {"id":"IMP-002","status":"applied","rule":"테스트를 삭제하지 않는다"}])
+            r=subprocess.run([sys.executable,os.path.join(ROOT,"scripts","render_harness.py"),
+                os.path.join(proj,"harness-seed.yaml"),"--project-dir",proj],
+                capture_output=True,text=True,encoding="utf-8")
+            self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+            claude=open(os.path.join(proj,"CLAUDE.md"),encoding="utf-8").read()
+            self.assertIn("테스트를 삭제하지 않는다",claude)
+            self.assertNotIn("건너뛰어도",claude)
+if __name__=="__main__": unittest.main()

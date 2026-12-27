@@ -58,6 +58,10 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _yaml_guard import load_yaml_file  # noqa: E402
+# 완화 규칙 패턴 단일 원본은 improvements.WEAKENING이다 (생성물 단독
+# 동작 때문에 그쪽에 둔다). 여기서는 같은 객체를 재노출만 한다.
+from improvements import WEAKENING as WEAKENING_PATTERNS  # noqa: E402
+from improvements import is_weakening as is_weakening_rule  # noqa: E402
 
 HARNESS_WEIGHTS = {
     "goal": 0.14, "topology": 0.14, "stack": 0.08, "autonomy": 0.10,

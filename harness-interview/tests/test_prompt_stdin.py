@@ -33,7 +33,7 @@ class PromptStdinTest(unittest.TestCase):
                 "import os, sys\n"
                 "data = sys.stdin.read()\n"
                 "pf = os.environ.get('HARNESS_PROMPT_FILE', '')\n"
-                "file_data = open(pf, encoding='utf-8').read() if pf and os.path.exists(pf) else ''\n"
+                "file_data = open(pf, encoding='utf-8').read() if pf and os.path.exists(pf) else ''  # mock\n"
                 "with open('record.txt', 'w', encoding='utf-8') as fh:\n"
                 "    fh.write('ARGV=' + repr(sys.argv[1:]) + '\\n')\n"
                 "    fh.write('STDIN<<\\n' + data + '\\n>>\\n')\n"

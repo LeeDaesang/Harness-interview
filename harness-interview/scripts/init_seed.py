@@ -9,7 +9,11 @@ clarity는 그대로 0이라 게이트를 우회하지 않는다).
 대시보드 브라우저는 세션 시작 시 자동으로 열리지 않는다 (v0.9.7 자동
 열기 제거). 로컬 서버는 pm.dashboard_server=auto(기본)인 basic/full에서
 세션 시작 훅이 자동 실행해 주소만 출력한다.
-usage: init_seed.py [project-dir] [project-name]
+usage: init_seed.py [--multi] [project-dir] [project-name]
+--multi: 루트 아래 멀티 프로젝트를 프로젝트별로 개별로 초기화한다
+(각 프로젝트 폴더에 자기 seed/state, 루트 seed는 만들지 않음).
+프로젝트별로 작성된 게 있으면 그 폴더 스캔을 읽어서 구성하고,
+아무것도 없으면 의도 파악부터 스펙 정의까지 인터뷰로 진행한다.
 """
 import json
 import os
@@ -49,7 +53,7 @@ def build_seed(name, scan):
     languages = scan.get("languages") or []
     frameworks = scan.get("frameworks") or []
     services = scan.get("services") or []
-    multi = scan.get("topology_hint") == "multi-service" and len(services) >= 2
+    multi = scan.get("topology_hint") in ("multi-service", "multi-project") and len(services) >= 2
     # 한 레포 안에 서비스가 여럿이면 monorepo 후보 (multi-repo-msa는 인터뷰 확인)
     kind = "monorepo" if multi else "single"
     project_type = "existing" if scan.get("evidence") else "new"
@@ -223,7 +227,11 @@ clarity:
 open_questions: []
 """
 
-USAGE = """usage: init_seed.py [project-dir] [project-name]
+USAGE = """usage: init_seed.py [--multi] [project-dir] [project-name]
+--multi: 루트 아래 멀티 프로젝트를 프로젝트별로 개별로 초기화한다
+(각 프로젝트 폴더에 자기 seed/state, 루트 seed는 만들지 않음).
+프로젝트별로 작성된 게 있으면 그 폴더 스캔을 읽어서 구성하고,
+아무것도 없으면 의도 파악부터 스펙 정의까지 인터뷰로 진행한다.
 harness-seed.yaml과 .harness/interview-state.yaml을 초기화합니다 (기존 파일은 덮어쓰지 않음).
 scan_repo.py가 있으면 스캔 결과(presets/stack/서비스 후보)를 seed 초안에 반영합니다.
 clarity는 전부 0에서 시작하므로, 인터뷰로 게이트를 통과하기 전에는 렌더가 거부됩니다.
@@ -252,8 +260,10 @@ def main(argv=None):
     if any(a in ("-h", "--help") for a in argv):
         print(USAGE)
         return 0
-    if len(argv) > 2:
-        print("오류: 인자가 너무 많습니다. [project-dir] [project-name]까지만 지정하세요.",
+    multi_mode = "--multi" in argv
+    argv = [a for a in argv if a != "--multi"]
+    if len(argv) > 2 or (multi_mode and len(argv) > 1):
+        print("오류: 인자가 너무 많습니다. [--multi] [project-dir] [project-name]까지만 지정하세요.",
               file=sys.stderr)
         print(USAGE, file=sys.stderr)
         return 2
@@ -269,6 +279,27 @@ def main(argv=None):
     try:
         os.makedirs(project_dir, exist_ok=True)
         scan = run_scan(project_dir)
+        if multi_mode:
+            projects = (scan or {}).get("projects") or []
+            if len(projects) < 2:
+                print("오류: 멀티 프로젝트 후보가 2개 미만입니다. "
+                      "루트 바로 아래 또는 services/apps/packages/modules "
+                      "아래 프로젝트 폴더를 확인하세요.", file=sys.stderr)
+                return 2
+            for proj in projects:
+                sub_dir = os.path.join(project_dir, proj["path"])
+                sub_scan = run_scan(sub_dir)
+                write_new(os.path.join(sub_dir, "harness-seed.yaml"),
+                          build_seed(proj["name"], sub_scan), sub_dir)
+                write_new(os.path.join(sub_dir, ".harness/interview-state.yaml"),
+                          STATE, sub_dir)
+                print(f"프로젝트별 구성: {proj['path']} "
+                      f"route={proj['route']} "
+                      f"languages={proj['languages'] or []} "
+                      f"test_cmd={proj['test_cmd'] or '-'}")
+            print("루트 seed는 만들지 않았습니다. 프로젝트마다 인터뷰·렌더를 "
+                  "개별로 진행하세요.")
+            return 0
         write_new(os.path.join(project_dir, "harness-seed.yaml"),
                   build_seed(name, scan), project_dir)
         write_new(os.path.join(project_dir, ".harness/interview-state.yaml"),
@@ -277,6 +308,11 @@ def main(argv=None):
         print(f"오류: 파일을 만들 수 없습니다: {e.filename or project_dir} "
               f"({e.strerror or e})", file=sys.stderr)
         return 2
+    if scan and scan.get("multi_project"):
+        print("멀티 프로젝트 후보 %d개: %s — 프로젝트별 개별 구성이면 "
+              "init_seed.py --multi 로 다시 실행하세요 (루트 공통 구성이면 "
+              "인터뷰에서 확정)." % (len(scan["projects"]),
+              ", ".join(p["path"] for p in scan["projects"])))
     if scan and (scan.get("presets") or scan.get("languages") or scan.get("services")):
         print(f"scan 반영: presets={scan.get('presets') or []} "
               f"languages={scan.get('languages') or []} "

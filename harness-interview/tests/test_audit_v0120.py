@@ -7,10 +7,10 @@ def ev(cat,task):
     return {"ts":NOW.isoformat(),"run_id":"r","task_id":task,"category_code":cat}
 class AuditTest(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(rh.SKILL_VERSION,"0.12.0")
-        ch=open(os.path.join(ROOT,"CHANGELOG.md"),encoding="utf-8").read()
-        self.assertIn("## 0.12.0 — 2026-12-28",ch); self.assertIn("## 0.11.2 — 2026-12-27",ch)
-        self.assertLess(ch.index("## 0.12.0"),ch.index("## 0.11.2"))
+        self.assertEqual(rh.SKILL_VERSION,"0.12.1")
+        with open(os.path.join(ROOT,"CHANGELOG.md"),encoding="utf-8") as f: ch=f.read()
+        self.assertIn("## 0.12.1 — 2026-12-28",ch); self.assertIn("## 0.12.0 — 2026-12-28",ch)
+        self.assertLess(ch.index("## 0.12.1"),ch.index("## 0.12.0"))
     def test_improvements_gate_protected(self):
         self.assertIn(".harness/improvements.yaml",rh.PROTECT_PATHS_TEMPLATE)
         self.assertIn(".harness/improvements.yaml",ralph_loop.GATE_FILES)
@@ -58,7 +58,7 @@ class AuditTest(unittest.TestCase):
             self.assertEqual(imp.main(["hold","IMP-001","--project-dir",root,"--by","u"]),0)
             self.assertEqual(imp.load_improvements(root)[0]["status"],"rejected")
     def test_ralph_emits_category(self):
-        src=open(os.path.join(ROOT,"scripts","ralph_loop.py"),encoding="utf-8").read()
+        with open(os.path.join(ROOT,"scripts","ralph_loop.py"),encoding="utf-8") as f: src=f.read()
         tree=ast.parse(src); missing=[]
         for n in ast.walk(tree):
             if isinstance(n,ast.Call) and getattr(n.func,"id",None)=="emit" and n.args and isinstance(n.args[0],ast.Constant):
@@ -67,9 +67,9 @@ class AuditTest(unittest.TestCase):
                     if not any(k.arg=="category_code" for k in n.keywords): missing.append((evname,n.lineno))
         self.assertEqual(missing,[])
     def test_docs(self):
-        ch=open(os.path.join(ROOT,"CHANGELOG.md"),encoding="utf-8").read()
+        with open(os.path.join(ROOT,"CHANGELOG.md"),encoding="utf-8") as f: ch=f.read()
         self.assertIn("fail-closed 과대차단",ch)
-        rs=open(os.path.join(ROOT,"scripts","render_specs.py"),encoding="utf-8").read()
+        with open(os.path.join(ROOT,"scripts","render_specs.py"),encoding="utf-8") as f: rs=f.read()
         self.assertIn("clarity-evidence-missing",rs)
     def test_render_main_improvements_e2e(self):
         with tempfile.TemporaryDirectory() as proj:
@@ -82,7 +82,7 @@ class AuditTest(unittest.TestCase):
                 os.path.join(proj,"harness-seed.yaml"),"--project-dir",proj],
                 capture_output=True,text=True,encoding="utf-8")
             self.assertEqual(r.returncode,0,r.stdout+r.stderr)
-            claude=open(os.path.join(proj,"CLAUDE.md"),encoding="utf-8").read()
+            with open(os.path.join(proj,"CLAUDE.md"),encoding="utf-8") as f: claude=f.read()
             self.assertIn("테스트를 삭제하지 않는다",claude)
             self.assertNotIn("건너뛰어도",claude)
 if __name__=="__main__": unittest.main()

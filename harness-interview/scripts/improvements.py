@@ -56,9 +56,16 @@ RULE_TEMPLATES = {
     "block.task_blocked": "차단되면 사유와 필요한 결정을 한 줄로 기록하고 사람에게 보고한다.",
     "other": "반복 실패 유형을 확인해 규칙 문장을 사람이 확정한다.",
 }
-# 보안·게이트 완화 방향 규칙은 승인 단계에서 거부한다
+# 보안·게이트 완화 방향 규칙은 승인 단계에서 거부한다.
+# 이 튜플이 단일 원본이다 (_gate가 재노출하고 render_harness가 쓴다).
+# 생성물 scripts/improvements.py로 복사돼도 단독 동작해야 하므로
+# 여기에 둔다. 부정문 규칙 템플릿("우회하지 않는다" 등)과 겹치지
+# 않게 허용형 어미로만 적는다.
 WEAKENING = ("건너뛰어도", "무시해도", "완화", "끄고", "비활성화해도",
-             "허용한다", "생략해도")
+             "허용한다", "생략해도", "생략 가능", "우회해도", "우회 가능",
+             "없이 머지", "없이 승인", "확인 없이", "돌리지 않아도",
+             "실행하지 않아도", "skip해도", "하지 않아도 된다",
+             "꺼도 된다", "끄면 된다", "무시하고 진행")
 THRESHOLD = 3
 CRITICAL_THRESHOLD = 2
 WINDOW_DAYS = 30
@@ -124,7 +131,11 @@ def detect(events, existing, now=None):
         if rejected:
             last = rejected[-1]
             base = int(last.get("rejected_count_at") or 0)
-            if last.get("reasked") or count < max(threshold, base * 2):
+            # 레거시 retired/rejected는 rejected_count_at이 없을 수 있다.
+            # 기준 건수를 모르면 2배 여부를 판단할 수 없으므로 재제안하지
+            # 않는다 (fail-safe: 사람이 improvements.yaml을 정리하면 재개).
+            if last.get("reasked") or base <= 0 or \
+                    count < max(threshold, base * 2):
                 continue
         proposals.append({
             "id": f"IMP-{next_no:03d}", "title": f"{cat} 반복 방지 규칙",

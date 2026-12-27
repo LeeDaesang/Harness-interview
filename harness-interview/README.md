@@ -1,6 +1,6 @@
 # harness-interview — 인터뷰로 하네스를 구성하는 메타 스킬
 
-버전 **0.12.0 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
+버전 **0.12.1 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
 
 "하네스 구성해줘" 한 줄로 추측해서 만들지 않습니다.
 **심층 인터뷰**(질문 방식; 기획 범위를 고르는 간이/심층(전체 기획) 인터뷰와는 다름 — 게이트 차원은 한 질문씩, 독립 차원은 frontier 라운드; 가장 약한 차원 공략, 선권고 후 승인/수정/기각,
@@ -311,7 +311,7 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
 ```
 harness-interview/
 ├── SKILL.md                          # 메타 스킬 본체 (Phase 0~5, 본문에 버전 표기)
-├── harness-interview-가이드-v0.12.0.html  # 사용 가이드 (zip에 함께 포함)
+├── harness-interview-가이드-v0.12.1.html  # 사용 가이드 (zip에 함께 포함)
 ├── CHANGELOG.md                      # 버전별 변경 내역
 ├── LICENSE                           # MIT
 ├── references/
@@ -354,7 +354,7 @@ harness-interview/
 │   ├── harness-seed.example.yaml      # MSA 예시 seed
 │   ├── spec-seed.example.yaml         # 스펙 인터뷰 예시 seed
 │   └── tasks.example.yaml             # 랄프 루프 작업 원장 예시
-└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 1065개)
+└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 1079개)
     ├── test_harness.py
     ├── test_audit_remediation.py
     ├── test_perspective_questions.py
@@ -477,6 +477,12 @@ Claude Code 또는 Codex에서:
 
 스킬이 Phase 0(`scan_repo.py` 자동 스캔)부터 시작합니다. 코드가 답할 수 있는 것은
 묻지 않고, 게이트 차원은 한 질문씩, 독립 차원은 frontier 라운드로 묶어 묻습니다.
+
+루트 아래 프로젝트가 여럿인 멀티 프로젝트면 프로젝트별로 개별로
+구성하는 것을 선권고합니다. 스캔이 프로젝트별 언어·구조·기존 문서·
+테스트 방식을 파악하고, 작성된 게 있으면 읽어서 구성하고 아무것도
+없으면 의도 파악부터 스펙 정의까지 인터뷰로 진행합니다.
+`init_seed.py --multi .`가 프로젝트마다 seed를 만듭니다.
 Ambiguity ≤ 0.20이고 권한·검증 차원 clarity ≥ 0.80이 될 때까지 파일을 만들지 않으며,
 렌더러가 이를 재계산해 미달 시 생성을 거부합니다. 점수만이 아니라 근거도 봅니다:
 `interview.decisions`가 비어 있거나 permission/verification 결정의 근거(rationale)가
@@ -1384,7 +1390,7 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
   `interview.decisions`에 permission/verification 근거가 없거나,
   샌드박스를 끄거나 deny를 비웠는데 `interview.risk_acceptance`가 없는 경우입니다.
   seed에 근거와 위험 수용 사유를 채워 넣으면 됩니다. seed 형식 자체의
-  `version: 1`은 패키지 버전(현재 0.12.0)과 별개의 seed 스키마 버전입니다.
+  `version: 1`은 패키지 버전(현재 0.12.1)과 별개의 seed 스키마 버전입니다.
 - 구버전 seed에 `targets`가 없으면 claude-code만으로 간주합니다.
   `verification.tdd` 값이 있으면 확정된 값으로 보고 다시 묻지 않으며,
   없으면 미확정으로 보고 생성 문서에 구현 착수 전 TDD 모드 선택 안내가

@@ -1127,7 +1127,7 @@ class HarnessTest(unittest.TestCase):
             f.write("import os, sys\n"
                     "data = sys.stdin.read()\n"
                     "pf = os.environ.get('HARNESS_PROMPT_FILE', '')\n"
-                    "file_data = open(pf, encoding='utf-8').read() if pf and os.path.exists(pf) else ''\n"
+                    "file_data = open(pf, encoding='utf-8').read() if pf and os.path.exists(pf) else ''  # mock\n"
                     f"with open({calls_path!r}, 'a', encoding='utf-8') as fh:\n"
                     "    fh.write(' '.join(sys.argv[1:]) + '\\n')\n"
                     "    fh.write(data + '\\n' + file_data + '\\n')\n")
@@ -1180,7 +1180,7 @@ class HarnessTest(unittest.TestCase):
 
     def test_skill_md_host_neutral(self):
         skill = self.read_pkg("SKILL.md")
-        self.assertIn("버전: 0.12.0", skill)
+        self.assertIn("버전: 0.12.1", skill)
         # 양쪽 설치 경로 병기
         self.assertIn(".claude/skills/harness-interview", skill)
         self.assertIn(".agents/skills/harness-interview", skill)
@@ -1459,7 +1459,7 @@ class HarnessTest(unittest.TestCase):
         skill = read_pkg("SKILL.md")
         for needle in ("신규 요구사항", "requirement-create.md",
                        "requirement-grill.md", "적합성 점검", "req_check.py",
-                       "버전: 0.12.0"):
+                       "버전: 0.12.1"):
             self.assertIn(needle, skill)
         readme = read_pkg("README.md")
         for needle in ("1.1.0", "req_check.py", "Interview Me", "Grill Me",

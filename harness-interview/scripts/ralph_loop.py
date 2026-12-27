@@ -1112,7 +1112,7 @@ def remote_ci_loop(root, args, agent_argv, agent_name, verify_shell,
                 msg = "원격 CI 수정 커밋 실패 — 중단·보고"
                 emit("ci_finished", "failed", msg, task=task,
                      attempt=attempt_no, agent_role="pr", agent_label="원격 CI",
-                     category_code="verify.test_fail")
+                     category_code="other")
                 return False, msg
             push = run(["git", "push", "origin", branch], cwd=root,
                        timeout=min(args.ci_timeout, 600))
@@ -1120,7 +1120,7 @@ def remote_ci_loop(root, args, agent_argv, agent_name, verify_shell,
                 msg = "원격 CI 수정 재Push 실패(force push 안 함) — 중단·보고"
                 emit("ci_finished", "failed", msg, task=task,
                      attempt=attempt_no, agent_role="pr", agent_label="원격 CI",
-                     category_code="verify.test_fail")
+                     category_code="other")
                 return False, msg
             continue
         emit("ci_finished", "failed", msg, task=task, attempt=attempt_no,
@@ -2323,10 +2323,11 @@ def main(argv=None):
                             root,
                             f"ralph: {task['id']} {task.get('title', '')}",
                             log, baseline_dirty=baseline_dirty):
-                        emit("gate_failed", "failed", "커밋 실패",
+                        # 커밋 실패는 게이트 우회 시도가 아니다. RSI
+                        # 카테고리를 붙이지 않는다 (오분류 방지).
+                        emit("commit_failed", "failed", "커밋 실패",
                              task=task, attempt=attempt_no,
-                             agent_role="gate", agent_label="게이트 검사",
-                     category_code="gate.ci_bypass_attempt")
+                             agent_role="pr", agent_label="커밋")
                         return finish("failed", 1,
                                       "커밋 실패 (후단 단계 pending "
                                       "유지, 재실행 시 재시도)")

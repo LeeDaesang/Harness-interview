@@ -42,6 +42,15 @@ SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", ".claude", ".harness",
              ".harness-backup", "target", "build", "dist", "out", "vendor",
              "__pycache__", ".venv", "venv", ".gradle", ".idea"}
 SERVICE_BASES = ("services", "apps", "packages", "modules")
+# 루트 바로 아래에 있어도 개별 프로젝트로 보지 않는 폴더
+NON_PROJECT_DIRS = {"docs", "doc", "tests", "test", "scripts", "src", "lib",
+                    "examples", "example", "fixtures", "assets", "static",
+                    "public", "tools", "config", "deploy", "k8s", "helm",
+                    "charts", "manifests", "contracts"}
+WRITTEN_FILES = ("README.md", "README.rst", "README.txt", "CLAUDE.md",
+                 "AGENTS.md", "harness-seed.yaml", "spec-seed.yaml",
+                 "docs/requirements.md", "docs/srs.md",
+                 "docs/architecture.md", "docs/adr")
 K8S_DIRS = ("k8s", "kubernetes", "helm", "charts", "manifests", "deploy", "deployment")
 
 SPRING_EVIDENCE = re.compile(
@@ -117,11 +126,14 @@ def _k8s_evidence(root):
     return evidence, empty_dirs
 
 
-def scan(root):
+def scan(root, _project_depth=0):
     found = {"presets": [], "languages": [], "frameworks": [], "build_tools": [],
              "build_cmd": "", "test_cmd": "",
              "existing_harness": [], "ci": [], "topology_hint": "single",
-             "services": [], "evidence": [], "detections": [], "confidence": {}}
+             "services": [], "projects": [], "multi_project": False,
+             "has_written": False, "route": "intent-to-spec",
+             "written_docs": [], "evidence": [], "detections": [],
+             "confidence": {}}
 
     def detect(kind, value, confidence, evidence):
         found["detections"].append(
@@ -233,6 +245,16 @@ def scan(root):
         found["evidence"].append("contracts/")
         detect("contracts", "contracts/", "HIGH", "contracts/")
 
+    for rel in WRITTEN_FILES:
+        if exists(root, rel) and rel not in found["written_docs"]:
+            found["written_docs"].append(rel)
+    found["has_written"] = bool(found["evidence"] or found.get("spec_docs")
+                                 or found["existing_harness"] or found["ci"]
+                                 or found["written_docs"])
+    # 작성된 것(소스·문서·기존 하네스)이 있으면 읽어서 구성하고,
+    # 아무것도 없으면 의도 파악부터 스펙 정의까지 인터뷰로 진행한다.
+    found["route"] = "read-existing" if found["has_written"] else "intent-to-spec"
+
     # --- 서비스 후보 -----------------------------------------------------
     services = []
     for base in SERVICE_BASES:
@@ -263,6 +285,55 @@ def scan(root):
     else:
         detect("topology", "single", "LOW", "서비스 디렉터리 신호 없음 (기본 제안)")
 
+    # --- 멀티 프로젝트 후보 (프로젝트별 개별 구성) ------------------------
+    if _project_depth == 0:
+        # 빈 서비스 폴더도 새 프로젝트 후보(의도 인터뷰 경로)라 전부 넣는다
+        candidates = [s for s, _has in services]
+        try:
+            top_names = sorted(os.listdir(root))
+        except OSError:
+            top_names = []
+        for name in top_names:
+            sub = os.path.join(root, name)
+            if (not os.path.isdir(sub) or name in SKIP_DIRS
+                    or name in NON_PROJECT_DIRS or name in SERVICE_BASES
+                    or name.startswith(".")):
+                continue
+            strong = os.path.exists(os.path.join(sub, ".git")) or any(
+                exists(sub, rel) for rel in
+                ("harness-seed.yaml", "spec-seed.yaml",
+                 "docs/requirements.md", "docs/srs.md",
+                 "docs/architecture.md")) or any(
+                fname in SIGNAL_BY_NAME
+                for _rd, files, _d in _walk_limited(sub, max_depth=2)
+                for fname in files)
+            if strong and name not in candidates:
+                candidates.append(name)
+        for rel in sorted(candidates):
+            sub_scan = scan(os.path.join(root, rel), _project_depth=1)
+            found["projects"].append({
+                "name": os.path.basename(rel), "path": rel,
+                "languages": sub_scan["languages"],
+                "frameworks": sub_scan["frameworks"],
+                "build_tools": sub_scan["build_tools"],
+                "build_cmd": sub_scan["build_cmd"],
+                "test_cmd": sub_scan["test_cmd"],
+                "presets": sub_scan["presets"], "ci": sub_scan["ci"],
+                "existing_harness": sub_scan["existing_harness"],
+                "spec_docs": sub_scan.get("spec_docs", []),
+                "written_docs": sub_scan["written_docs"],
+                "has_written": sub_scan["has_written"],
+                "route": sub_scan["route"]})
+        found["multi_project"] = len(found["projects"]) >= 2
+        if found["multi_project"]:
+            if found["topology_hint"] == "single":
+                found["topology_hint"] = "multi-project"
+            detect("topology", "multi-project", "MEDIUM",
+                   "프로젝트 후보 %d개 (%s) — 프로젝트별 개별 구성인지 "
+                   "루트 공통 구성인지 인터뷰 확인" % (
+                       len(found["projects"]),
+                       ", ".join(p["path"] for p in found["projects"])))
+
     if not found["presets"]:
         detect("preset", "blank-pm", "LOW", "스택 신호 없음 (기본 제안)")
     found["presets"] = sorted(set(found["presets"]))
@@ -270,7 +341,9 @@ def scan(root):
 
 
 USAGE = """usage: scan_repo.py [project-dir] [--json]
-레포 신호(루트 + services/apps/packages 등 하위, 최대 깊이 4)를 탐지해
+레포 신호(루트 + services/apps/packages 등 하위와 루트 바로 아래
+프로젝트 폴더, 최대 깊이 4)를 탐지해 프로젝트별 언어·문서·테스트
+방식과 진행 경로(read-existing/intent-to-spec)를 함께 출력해
 인터뷰 초깃값과 탐지별 confidence(HIGH/MEDIUM/LOW)를 출력합니다.
 HIGH=파일/의존성 증거로 확정, MEDIUM=정황 추정(인터뷰 확인), LOW=약한 신호(보류).
 build.gradle/pom.xml만으로는 spring으로 확정하지 않고, 빈 k8s/만으로도
@@ -315,6 +388,14 @@ def main(argv=None):
     print("프레임워크:", result["frameworks"] or "미탐지")
     print("빌드/테스트:", result["build_cmd"] or "-", "/", result["test_cmd"] or "-")
     print("토폴로지 힌트:", result["topology_hint"], result.get("services", ""))
+    print("진행 경로:", result["route"],
+          "(작성된 것을 읽어서 구성)" if result["route"] == "read-existing"
+          else "(의도 파악부터 스펙 정의까지 인터뷰)")
+    if result.get("projects"):
+        print("프로젝트 후보 (프로젝트별 개별 구성 대상):")
+        for p in result["projects"]:
+            print(f"  - {p['path']}: 언어={p['languages'] or '미탐지'} "
+                  f"테스트={p['test_cmd'] or '-'} 경로={p['route']}")
     print("기존 하네스:", result["existing_harness"] or "없음")
     print("CI:", result["ci"] or "없음")
     print("스펙 문서:", result.get("spec_docs") or "없음 (Phase 0.5에서 스펙 인터뷰 여부 확인)")

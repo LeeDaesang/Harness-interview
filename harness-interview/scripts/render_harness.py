@@ -87,6 +87,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _yaml_guard import load_yaml_file  # noqa: E402
 from _gate import (HARNESS_DIM_MIN, HARNESS_WEIGHTS, NAME_RE,
+                   is_weakening_rule,
                    SeedError, agent_is_verification, agent_model_for,
                    apply_mcp_registry, check_write_path, evaluate, load_seed,
                    implementation_confirmed, mcp_registry_of,
@@ -102,7 +103,7 @@ from _gate import (HARNESS_DIM_MIN, HARNESS_WEIGHTS, NAME_RE,
                    validate_seed_structure)
 
 # 버전 단일 원본: manifest.yaml과 policy.json에 이 값을 기록한다.
-SKILL_VERSION = "0.12.0"
+SKILL_VERSION = "0.12.1"
 
 PRESET_PATHS = {
     "private-aks": ["k8s/**", "helm/**", "charts/**", "**/Chart.yaml"],
@@ -1068,12 +1069,11 @@ def render_instruction_body(seed, skill_specs):
                       f"- {'GitLab' if provider == 'gitlab' else 'GitHub'} Issues: `python3 scripts/sync_issues.py`는 dry-run이 기본이며 "
                       "`--execute`일 때만 실제로 만든다. 계정 연결은 사용자 CLI 로그인을 쓰고 토큰은 저장하지 않는다."]
     # 직접 편집 우회 방어: 완화 문구는 승인 기록이 있어도 주입 거부.
-    _weakening = ("건너뛰어도", "무시해도", "완화", "끄고", "비활성화해도",
-                  "허용한다", "생략해도")
+    # 패턴 단일 원본은 improvements.WEAKENING (_gate 재노출).
     applied = [i for i in (seed.get("_improvements") or [])
                if isinstance(i, dict)
                and i.get("status") in ("approved", "applied") and i.get("rule")
-               and not any(w in str(i["rule"]) for w in _weakening)]
+               and not is_weakening_rule(i["rule"])]
     if applied:
         lines += ["", "## 자기개선 규칙 (승인됨)",
                   "<!-- IMP:START — .harness/improvements.yaml 렌더 입력, 직접 편집 금지 -->"]
@@ -3125,6 +3125,38 @@ def _param_pattern_match(text, pattern):
     return fnmatch.fnmatchcase(text, pattern)
 
 
+
+def _glob_regex(pattern, lazy=False):
+    """글롭 패턴 → 정규식. extglob 등 못 바꾸면 None (fail-closed)."""
+    if "(" in pattern:
+        return None
+    out = []
+    i = 0
+    while i < len(pattern):
+        c = pattern[i]
+        if c == "*":
+            out.append(".*?" if lazy else ".*")
+        elif c == "?":
+            out.append(".")
+        elif c == "[":
+            j = pattern.find("]", i + 1)
+            if j <= i + 1:
+                out.append(re.escape(c))
+            else:
+                inner = pattern[i + 1:j]
+                if inner.startswith("!"):
+                    inner = "^" + inner[1:]
+                out.append("[" + inner.replace(chr(92), chr(92) * 2) + "]")
+                i = j
+        elif c == chr(92) and i + 1 < len(pattern):
+            out.append(re.escape(pattern[i + 1]))
+            i += 1
+        else:
+            out.append(re.escape(c))
+        i += 1
+    return "".join(out)
+
+
 _PARAM_MAX = 512
 
 
@@ -3135,7 +3167,21 @@ def _param_trim(value, pattern, op):
     글롭 패턴은 fail-closed placeholder로 바꿔 조립 우회를 막는다."""
     if len(value) > _PARAM_MAX or len(pattern) > _PARAM_MAX:
         if any(c in pattern for c in "*?["):
-            return "\x01BRACED\x02"
+            # 긴 값+글롭도 실제로 계산한다. placeholder로 넘기면
+            # .env 조립이 그대로 통과한다 (fail-open).
+            rx = None if len(pattern) > _PARAM_MAX else _glob_regex(
+                pattern, lazy=(op == "#"))
+            if rx is None:
+                return "\x01BRACED\x02.env"
+            try:
+                if op in ("#", "##"):
+                    m = re.match("(?s)(?:" + rx + ")(.*)$", value)
+                    return m.group(1) if m else value
+                prefix = "(.*?)" if op == "%%" else "(.*)"
+                m = re.match("(?s)" + prefix + "(?:" + rx + ")$", value)
+                return m.group(1) if m else value
+            except re.error:
+                return "\x01BRACED\x02.env"
         if op in ("#", "##") and value.startswith(pattern):
             return value[len(pattern):]
         if op in ("%", "%%") and pattern and value.endswith(pattern):
@@ -3162,7 +3208,21 @@ def _param_substitute(value, pattern, replacement, replace_all, anchor):
     긴 값은 O(n^2) 매칭을 피한다 (리터럴 선형, 글롭 fail-closed)."""
     if len(value) > _PARAM_MAX or len(pattern) > _PARAM_MAX:
         if any(c in pattern for c in "*?["):
-            return "\x01BRACED\x02"
+            rx = None if len(pattern) > _PARAM_MAX else _glob_regex(pattern)
+            if rx is None:
+                return "\x01BRACED\x02.env"
+            try:
+                if anchor == "start":
+                    return re.sub("(?s)^(?:" + rx + ")",
+                                  lambda m: replacement, value, count=1)
+                if anchor == "end":
+                    return re.sub("(?s)(?:" + rx + ")$",
+                                  lambda m: replacement, value, count=1)
+                return re.sub("(?s)(?:" + rx + ")",
+                              lambda m: replacement, value,
+                              count=0 if replace_all else 1)
+            except re.error:
+                return "\x01BRACED\x02.env"
         if pattern == "":
             return value + replacement if anchor == "end" else replacement + value
         if anchor == "start":
@@ -8896,6 +8956,12 @@ def main(argv=None):
         seed["_improvements"] = _imp.load_improvements(args.project_dir)
     except Exception:
         seed["_improvements"] = []
+    for _imp_item in seed["_improvements"]:
+        if (_imp_item.get("status") in ("approved", "applied")
+                and is_weakening_rule(_imp_item.get("rule"))):
+            print(f"WARN: {_imp_item.get('id', 'IMP')} 규칙이 보안·게이트 "
+                  "완화 방향이라 생성물에 주입하지 않았습니다. "
+                  ".harness/improvements.yaml을 확인하세요.")
     files = plan(seed, warnings, mcp_entries)
     for w in warnings:
         print("WARN:", w)

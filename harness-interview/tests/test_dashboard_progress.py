@@ -97,9 +97,9 @@ class DashboardProgressTest(unittest.TestCase):
         self.assertIn("요구사항 구현 진척율", top)
         self.assertIn("25.0%", top)
         self.assertIn("완료 1/구현 4건", top)
-        for label in ("할 일 1건", "진행 중 1건", "검토 중 0건",
-                      "완료 1건", "차단됨 1건"):
-            self.assertIn(label, top, label)
+        # 상태 건수는 개요 진척율 상세 표에만 한 번 표시한다
+        self.assertIn("상태별 건수", top)
+        self.assertNotIn("할 일 1건", top)
         self.assertIn("에이전트 상태", top)
         self.assertIn("구현 에이전트", top)
         self.assertIn("작업 중", top)

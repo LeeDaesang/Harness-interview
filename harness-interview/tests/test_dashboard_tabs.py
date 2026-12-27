@@ -1,9 +1,9 @@
-"""대시보드 탭 구조(개요/요구사항/진척율/검증/변경이력/에이전트/그래프) + 권고 5건.
+"""대시보드 탭 구조(개요/요구사항/데이터베이스/검증/변경이력/에이전트) + 권고 5건.
 
-기록이 없는 탭은 버튼·패널을 만들지 않는다: 에이전트(실행 이벤트
-없음), 검증(verify/게이트/리워드 해킹 기록 전부 없음), 변경이력
-(스냅샷 대비 추가/삭제/변경 없음), 그래프(요구사항 없음).
-개요/요구사항/진척율은 항상 표시하고, 기록이 생겨 다시 생성하면
+기록이 없는 탭은 버튼·패널을 만들지 않는다: 데이터베이스(DB 없음),
+에이전트(실행 이벤트 없음), 검증(verify/게이트/리워드 해킹 기록과
+요구사항 전부 없음), 변경이력(스냅샷 대비 추가/삭제/변경 없음).
+개요(진척율 통합)/요구사항은 항상 표시하고, 기록이 생겨 다시 생성하면
 (서버 모드는 새로고침하면) 해당 탭이 다시 나타난다.
 
 디자인 규칙(무채색 90% + 강조색 1개, 그라데이션/이모지/과한 둥근 모서리/
@@ -157,7 +157,7 @@ class DashboardV160Test(unittest.TestCase):
 
     def dashboard(self):
         # 샘플: 요구사항+스냅샷 변경 있음, 실행/verify 기록 없음
-        # → 개요/요구사항/진척율/변경이력/그래프만 표시된다.
+        # → 개요/요구사항/검증(관계 그래프)/변경이력만 표시된다.
         self.write_sample()
         return self.generate()
 
@@ -178,23 +178,21 @@ class DashboardV160Test(unittest.TestCase):
         return re.findall(r'id="tab-([a-z]+)"', body)
 
     def test_tabs_structure_keyboard_default_overview(self):
-        # 기록이 전부 있으면 7탭이 모두 나타난다
+        # DB 기록이 없으면 데이터베이스 탭만 숨겨진다
         body = self.dashboard_with_all_records()
         self.assertEqual(self.tab_keys(body),
-                         ["overview", "requirements", "progress",
-                          "verification", "changes", "agents", "graph"])
+                         ["overview", "requirements", "verification",
+                          "changes", "agents"])
         self.assertIn('role="tablist"', body)
-        for label in ("개요", "요구사항", "진척율", "검증", "변경이력",
-                      "에이전트", "그래프"):
+        for label in ("개요", "요구사항", "검증", "변경이력", "에이전트"):
             self.assertIn(f">{label}<", body, label)
-        for old in ("개발", "PM", "품질", "변경 이력", "실행"):
+        for old in ("개발", "PM", "품질", "변경 이력", "실행", "진척율", "그래프"):
             self.assertNotIn(f">{old}<", body, old)
-        self.assertEqual(body.count('class="tab" role="tab"'), 7)
-        self.assertEqual(body.count('role="tabpanel" aria-labelledby'), 7)
+        self.assertEqual(body.count('class="tab" role="tab"'), 5)
+        self.assertEqual(body.count('role="tabpanel" aria-labelledby'), 5)
         # 기본 개요만 보이고 나머지는 hidden
         self.assertIn('id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">', body)
-        for panel in ("requirements", "progress", "verification",
-                      "changes", "agents", "graph"):
+        for panel in ("requirements", "verification", "changes", "agents"):
             self.assertIn(f'id="panel-{panel}" role="tabpanel" aria-labelledby="tab-{panel}" hidden', body)
         # 키보드 접근: 화살표/Home/End 이동 + aria 연결
         for marker in ("ArrowRight", "ArrowLeft", "aria-selected",
@@ -220,7 +218,7 @@ class DashboardV160Test(unittest.TestCase):
         self.assertIn("기한 임박", overview)
         self.assertIn("차단됨", overview)
         reqs = body.split('id="panel-requirements"', 1)[1].split(
-            'id="panel-progress"', 1)[0]
+            'id="panel-verification"', 1)[0]
         for rid in ("REQ-001", "REQ-002", "REQ-003", "REQ-004"):
             self.assertIn(rid, reqs)
         # REQ 행 링크: 데이터에 있을 때만, 위험한 스킴은 버린다
@@ -229,11 +227,13 @@ class DashboardV160Test(unittest.TestCase):
                       body)
         self.assertNotIn("javascript:", body)
 
-    def test_progress_tab_status_owner_milestone_blocked(self):
+    def test_overview_merged_progress_status_owner_milestone_blocked(self):
         body = self.dashboard()
-        pm = body.split('id="panel-progress"', 1)[1].split(
-            'id="panel-changes"', 1)[0]
-        for label in ("상태별 건수", "완료율", "담당자별"):
+        pm = body.split('id="panel-overview"', 1)[1].split(
+            'id="panel-requirements"', 1)[0]
+        self.assertEqual(pm.count("요구사항 구현 진척율"), 1)
+        self.assertNotIn("<h2>완료율</h2>", pm)
+        for label in ("상태별 건수", "담당자별", "마일스톤", "차단 현황"):
             self.assertIn(label, pm, label)
         # M1: 가중 전체 5(must3+should2), 완료 3, 남은 가중치 2, 잔여 2일(12-18)
         self.assertIn("남은 가중치", pm)
@@ -265,8 +265,7 @@ class DashboardV160Test(unittest.TestCase):
 
     def test_changes_tab_recent_summary(self):
         body = self.dashboard()
-        ch = body.split('id="panel-changes"', 1)[1].split(
-            'id="panel-graph"', 1)[0]
+        ch = body.split('id="panel-changes"', 1)[1]
         self.assertIn("최근 변경", ch)
         self.assertIn("추가 3건", ch)   # REQ-002/003/004
         self.assertIn("삭제 1건", ch)   # REQ-009
@@ -311,8 +310,7 @@ class DashboardV160Test(unittest.TestCase):
         self.assertIn("2026-12-15", q)
         self.assertIn("게이트", q)
         self.assertIn("리워드 해킹 P1 감지", q)
-        agents = body.split('id="panel-agents"', 1)[1].split(
-            'id="panel-graph"', 1)[0]
+        agents = body.split('id="panel-agents"', 1)[1]
         for label in ("에이전트별 상태", "맡은 요구사항", "마지막 이벤트",
                       "구현 에이전트", "작업 중", "REQ-002"):
             self.assertIn(label, agents, label)
@@ -321,9 +319,9 @@ class DashboardV160Test(unittest.TestCase):
         # 샘플은 요구사항·스냅샷 변경만 있고 실행/verify 기록이 없다
         body = self.dashboard()
         self.assertEqual(self.tab_keys(body),
-                         ["overview", "requirements", "progress",
-                          "changes", "graph"])
-        for key in ("verification", "agents"):
+                         ["overview", "requirements", "verification",
+                          "changes"])
+        for key in ("database", "agents"):
             self.assertNotIn(f'id="tab-{key}"', body, key)
             self.assertNotIn(f'id="panel-{key}"', body, key)
         # 개요의 에이전트 상태 요약은 그대로 '기록 없음'으로 남는다
@@ -345,8 +343,8 @@ class DashboardV160Test(unittest.TestCase):
             "message": "작업 시작"}, ensure_ascii=False) + "\n")
         body = self.generate()
         self.assertEqual(self.tab_keys(body),
-                         ["overview", "requirements", "progress",
-                          "agents", "graph"])
+                         ["overview", "requirements", "verification",
+                          "agents"])
 
     def test_verification_tab_appears_with_any_record_kind(self):
         minimal = ("project: 샘플\nrequirements:\n"
@@ -414,7 +412,7 @@ class DashboardV160Test(unittest.TestCase):
         self.assertIn('id="tab-changes"', body)
         self.assertIn('id="panel-changes"', body)
 
-    def test_graph_tab_hidden_without_requirements(self):
+    def test_verification_graph_section_hidden_without_requirements(self):
         # 요구사항이 없어도 다른 기록이 있으면 그 탭들은 남는다
         self.write(".harness/spec-snapshot.yaml",
                    "requirements:\n  - id: REQ-009\n"
@@ -429,9 +427,10 @@ class DashboardV160Test(unittest.TestCase):
             "message": "작업 시작"}, ensure_ascii=False) + "\n")
         body = self.generate()
         self.assertEqual(self.tab_keys(body),
-                         ["overview", "requirements", "progress",
-                          "verification", "changes", "agents"])
+                         ["overview", "requirements", "verification",
+                          "changes", "agents"])
         self.assertNotIn('id="panel-graph"', body)
+        self.assertNotIn("관계 그래프", body)
 
     def test_design_rules_static(self):
         body = self.dashboard()
@@ -469,10 +468,10 @@ class DashboardV160Test(unittest.TestCase):
         self.assertIn("구현 0건", body)
         self.assertGreaterEqual(body.count("empty-state"), 4)
         self.assertIn('role="tablist"', body)
-        # 기록이 전혀 없으면 항상 표시하는 3탭만 남는다
+        # 기록이 전혀 없으면 항상 표시하는 2탭만 남는다
         self.assertEqual(self.tab_keys(body),
-                         ["overview", "requirements", "progress"])
-        for key in ("verification", "changes", "agents", "graph"):
+                         ["overview", "requirements"])
+        for key in ("database", "verification", "changes", "agents"):
             self.assertNotIn(f'id="panel-{key}"', body, key)
 
     def test_live_polling_anchor_without_agents_tab(self):
@@ -526,6 +525,41 @@ class DashboardV160Test(unittest.TestCase):
         self.assertTrue(quality["REQ-001"]["tdd_evidence"])
         self.assertFalse(quality["REQ-003"]["acceptance"])
         self.assertEqual(report["quality"]["tdd_mode"], "required")
+
+    def test_overview_ux_progress_panel(self):
+        # UX 기록이 있으면 개요에 진행 현황 패널이 보인다.
+        self.write_sample()
+        with open(os.path.join(self.proj, "spec-seed.yaml"),
+                  encoding="utf-8") as f:
+            spec = f.read()
+        spec += (
+            "interview:\n  ux_depth: detailed\n"
+            "  ux_design_skill_name: ui-ux-pro-max\n"
+            "perspective_reviews:\n"
+            "  - perspective: design\n    status: reviewed\n"
+            "    depth: detailed\n    skill: ui-ux-pro-max\n"
+            "    requirements: [\"REQ-001\", \"REQ-002\"]\n"
+            "    ux_answers: {flow: \"목록에서 상세로 이동\", "
+            "states: \"빈 화면·오류·로딩·권한 없음\", "
+            "device: \"모바일·데스크톱 반응형\"}\n")
+        self.write("spec-seed.yaml", spec)
+        body = self.generate()
+        overview = body.split('id="panel-overview"', 1)[1].split(
+            'id="panel-requirements"', 1)[0]
+        for label in ("UX 진행 현황", "상세 UX", "화면 흐름",
+                      "상태 화면", "기기 대응", "접근성",
+                      "연결 요구사항 2건", "ui-ux-pro-max"):
+            self.assertIn(label, overview, label)
+        # 접근성 답변이 없으면 미답변으로 표시한다 (추정하지 않음).
+        self.assertIn("접근성</td><td>", overview)
+        self.assertIn("미답변", overview)
+        # UX 기록이 없으면 패널 대신 기록 없음 한 줄만 보인다.
+        body = self.dashboard()
+        overview = body.split('id="panel-overview"', 1)[1].split(
+            'id="panel-requirements"', 1)[0]
+        self.assertIn("UX 진행 현황", overview)
+        self.assertIn("UX 기록 없음", overview)
+        self.assertNotIn("연결 요구사항", overview)
 
     def test_escape_and_path_escape_still_hold(self):
         self.write("tasks.yaml",

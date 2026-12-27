@@ -32,7 +32,10 @@ def read(rel):
 
 
 def read_outside(name):
-    path = os.path.join(os.path.dirname(os.path.dirname(ROOT)), name)
+    # 패키지 안(가이드 동봉)을 먼저 보고, 없으면 바깥 산출물을 본다.
+    path = os.path.join(ROOT, name)
+    if not os.path.exists(path):
+        path = os.path.join(os.path.dirname(os.path.dirname(ROOT)), name)
     if not os.path.exists(path):
         return None
     with open(path, encoding="utf-8") as f:
@@ -227,11 +230,10 @@ class ExecutionOfficeTest(unittest.TestCase):
     def test_static_dashboard_execution_tab_office_snapshot(self):
         self.write_events(self.sample_events())
         body = self.dashboard()
-        # verify 이벤트가 있어 검증 탭은 보이지만 스냅샷 변경이
-        # 없어 변경이력 탭은 숨겨진다 (7탭 중 6탭)
-        self.assertEqual(body.count('class="tab" role="tab"'), 6)
-        for label in ("개요", "요구사항", "진척율", "검증",
-                      "에이전트", "그래프"):
+        # verify 이벤트가 있어 검증 탭은 보이지만 DB·스냅샷 변경이
+        # 없어 데이터베이스·변경이력 탭은 숨겨진다
+        self.assertEqual(body.count('class="tab" role="tab"'), 4)
+        for label in ("개요", "요구사항", "검증", "에이전트"):
             self.assertIn(f">{label}<", body, label)
         self.assertNotIn(">변경이력<", body)
         panel = body.split('id="panel-agents"', 1)[1]
@@ -415,10 +417,11 @@ class ExecutionOfficeTest(unittest.TestCase):
             self.assertIn("Ctrl+C", "".join(lines))
             with urllib.request.urlopen(address + "/", timeout=5) as resp:
                 body = resp.read().decode("utf-8")
-            # 구현 이벤트만 있어 검증·변경이력 탭은 숨겨진다 (5탭)
-            self.assertEqual(body.count('class="tab" role="tab"'), 5)
+            # 구현 이벤트만 있어도 요구사항 관계 그래프 때문에 검증 탭은
+            # 보이고 데이터베이스·변경이력 탭은 숨겨진다 (4탭)
+            self.assertEqual(body.count('class="tab" role="tab"'), 4)
             self.assertIn('id="panel-agents"', body)
-            self.assertNotIn('id="tab-verification"', body)
+            self.assertIn('id="tab-verification"', body)
             self.assertNotIn('id="tab-changes"', body)
             self.assertIn("/api/execution-events", body)
             self.assertIn("실시간", body)
@@ -625,7 +628,7 @@ class ExecutionOfficeTest(unittest.TestCase):
             for needle in ("execution-events.jsonl", "--serve",
                            "127.0.0.1", "Ctrl+C", "에이전트 탭"):
                 self.assertIn(needle, text, f"{rel}: {needle}")
-        guide = read_outside("harness-interview-가이드-v0.11.1.html")
+        guide = read_outside("harness-interview-가이드-v0.11.2.html")
         if guide is None:
             self.skipTest("가이드가 패키지 밖에 없음")
         for needle in ("execution-events.jsonl", "--serve",

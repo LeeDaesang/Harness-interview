@@ -102,17 +102,17 @@ class GraphV161Test(unittest.TestCase):
             return f.read()
 
     def graph_panel(self, body):
-        return body.split('id="panel-graph"', 1)[1]
+        return body.split('id="panel-verification"', 1)[1]
 
-    def test_graph_tab_structure(self):
+    def test_graph_merged_into_verification_tab_structure(self):
         body = self.dashboard()
-        self.assertIn(">그래프<", body)
-        # 요구사항만 있고 실행/verify/변경 기록이 없으면
-        # 개요/요구사항/진척율/그래프 4탭만 표시된다
-        self.assertEqual(body.count('class="tab" role="tab"'), 4)
-        self.assertEqual(body.count('role="tabpanel" aria-labelledby'), 4)
-        self.assertIn('id="panel-graph" role="tabpanel" '
-                      'aria-labelledby="tab-graph" hidden', body)
+        self.assertIn(">검증<", body)
+        self.assertNotIn(">그래프<", body)
+        # 요구사항만 있으면 개요/요구사항/검증(관계 그래프) 3탭
+        self.assertEqual(body.count('class="tab" role="tab"'), 3)
+        self.assertEqual(body.count('role="tabpanel" aria-labelledby'), 3)
+        self.assertIn('id="panel-verification" role="tabpanel" '
+                      'aria-labelledby="tab-verification" hidden', body)
         # 기본 개요 유지, 키보드 이동 유지
         self.assertIn('id="panel-overview" role="tabpanel" '
                       'aria-labelledby="tab-overview">', body)
@@ -191,12 +191,12 @@ requirements:
         self.assertIn("&lt;b&gt;eve&lt;/b&gt;", g)
 
     def test_empty_graph_state(self):
-        # 요구사항이 없으면 그래프 탭 자체를 만들지 않는다
+        # 요구사항·검증 기록이 없으면 검증 탭 자체를 만들지 않는다
         body = self.dashboard(spec=None)
-        self.assertNotIn('id="tab-graph"', body)
-        self.assertNotIn('id="panel-graph"', body)
+        self.assertNotIn('id="tab-verification"', body)
+        self.assertNotIn('id="panel-verification"', body)
         self.assertNotIn('data-node-id="', body)
-        for key in ("overview", "requirements", "progress"):
+        for key in ("overview", "requirements"):
             self.assertIn(f'id="tab-{key}"', body, key)
 
     def test_node_cap_and_warning(self):

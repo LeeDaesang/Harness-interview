@@ -37,7 +37,10 @@ def read(rel):
 
 
 def read_outside(name):
-    path = os.path.join(OUTSIDE, name)
+    # 패키지 안(가이드 동봉)을 먼저 보고, 없으면 바깥 산출물을 본다.
+    path = os.path.join(ROOT, name)
+    if not os.path.exists(path):
+        path = os.path.join(OUTSIDE, name)
     if not os.path.exists(path):
         return None
     with open(path, encoding="utf-8") as fh:
@@ -179,7 +182,7 @@ class AutoMergeQualifierTest(unittest.TestCase):
                                    r"자동 merge.{0,40}fan-in", rel)
 
     def test_guide_qualifies_fan_in_auto_merge(self):
-        guide = read_outside("harness-interview-가이드-v0.11.1.html")
+        guide = read_outside("harness-interview-가이드-v0.11.2.html")
         if guide is None:
             self.skipTest("가이드 파일이 패키지 밖에 없음")
         flat = " ".join(guide.split())

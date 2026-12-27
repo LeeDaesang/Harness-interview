@@ -18,14 +18,14 @@ pm.mode basic/full 프로젝트 전용이다 (none이면 생성되지 않는다)
 파일 기반 보고다. 대시보드는 두 가지로 본다. 정적 파일
 (--html, 기본 docs/pm-dashboard.html)은 생성 시점 스냅샷이며
 실시간이 아니다. 서버 접속(--serve)은 별도 대시보드가 아니라
-같은 대시보드(개요/요구사항/진척율/검증/변경이력/에이전트/그래프
-탭)를 로컬 서버 프로세스 하나로 127.0.0.1에만 띄운다. 주소만
+같은 대시보드(개요/요구사항/데이터베이스/검증/변경이력/에이전트 탭)를 로컬 서버 프로세스 하나로 127.0.0.1에만 띄운다. 주소만
 출력하고 브라우저를 자동으로 열지 않으며, 에이전트 탭과
 개요의 에이전트 상태 요약이 /api/execution-events를 polling해
-갱신된다. 기록이 없는 탭(검증/변경이력/에이전트/그래프)은
+갱신된다. 기록이 없는 탭(데이터베이스/변경이력/에이전트)은
 버튼·패널을 만들지 않으며, 개요에 숨겨진 탭 힌트 한 줄로 알리고
 기록이 생긴 뒤 다시 생성하면(서버 모드는 새로고침하면) 다시
-나타난다. 개요/요구사항/진척율은 항상 표시한다.
+나타난다. 개요/요구사항은 항상 표시하고, 검증 탭은 관계 그래프
+때문에 요구사항이 있으면 검증 기록이 없어도 표시한다. 진척율은 개요에, 관계 그래프는 검증 탭에 통합했다.
 pm.dashboard_server=auto(기본)면 SessionStart 훅이
 --ensure-server로 서버를 자동 실행해 주소를 출력하고, 이미 떠
 있으면 중복 실행하지 않는다 (off면 자동 실행 없음, 수동 --serve는
@@ -761,7 +761,72 @@ def normalize_interfaces(raw):
     return out
 
 
-def build_structure(items, interfaces):
+def normalize_database_tables(raw):
+    """최상위 database 정규화 (단독 파일이라 _spec_schema 사본)."""
+    if isinstance(raw, (list, tuple)):
+        raw = {"tables": list(raw)}
+    if not isinstance(raw, dict):
+        return []
+    tables = raw.get("tables") or raw.get("table") or []
+    if isinstance(tables, dict):
+        tables = [tables]
+    out = []
+    for item in tables if isinstance(tables, (list, tuple)) else []:
+        if not isinstance(item, dict) or not item.get("id"):
+            continue
+        def refs(*fields):
+            values = []
+            for field in fields:
+                v = item.get(field)
+                if isinstance(v, str) and v.strip():
+                    values.append(v.strip())
+                elif isinstance(v, (list, tuple)):
+                    values.extend(str(x).strip() for x in v
+                                  if str(x).strip())
+            return list(dict.fromkeys(values))
+        columns = []
+        for col in item.get("columns") or []:
+            if isinstance(col, dict):
+                columns.append({
+                    "name": str(col.get("name") or ""),
+                    "type": str(col.get("type") or ""),
+                    "primary_key": bool(col.get("primary_key")
+                                        or col.get("pk")),
+                    "nullable": col.get("nullable"),
+                    "unique": bool(col.get("unique")),
+                    "references": str(col.get("references") or "")})
+        migrations = []
+        for mig in item.get("migrations") or []:
+            if isinstance(mig, dict):
+                migrations.append({
+                    "id": str(mig.get("id") or ""),
+                    "path": str(mig.get("path") or "")})
+        retention = item.get("retention") or ""
+        if isinstance(retention, dict):
+            retention = " ".join(
+                str(retention.get(k) or "") for k in
+                ("period", "duration", "action")).strip()
+        out.append({
+            "id": str(item["id"]).strip(),
+            "name": str(item.get("name") or item.get("table") or ""),
+            "title": str(item.get("title") or ""),
+            "purpose": str(item.get("purpose")
+                           or item.get("description") or ""),
+            "owner_module": str(item.get("owner_module")
+                                or item.get("owner") or ""),
+            "modules": refs("modules", "module", "owner_module"),
+            "srs": refs("srs", "requirements"),
+            "columns": columns,
+            "indexes": [str(i.get("name") or "")
+                        for i in item.get("indexes") or []
+                        if isinstance(i, dict)],
+            "retention": str(retention),
+            "code_paths": refs("code_paths"),
+            "migrations": migrations})
+    return out
+
+
+def build_structure(items, interfaces, database_tables=None):
     """RFP-SRS-계약-BDD 구조: RFP 아래 SRS, 계약과 연결 시나리오."""
     by_id = {i["id"]: i for i in items}
     scenarios = {}
@@ -826,7 +891,25 @@ def build_structure(items, interfaces):
             "total": len(subs),
             "rate": round(done_weight / total_weight, 4)
             if total_weight else 0.0})
-    return {"rfp": rfp, "interfaces": enriched}
+    enriched_tables = []
+    for table in database_tables or []:
+        srs_ids = list(table.get("srs") or [])
+        modules = set(table.get("modules") or [])
+        for item in items:
+            if requirement_kind(item) != "development":
+                continue
+            declared = item.get("database_tables") or []
+            if isinstance(declared, str):
+                declared = [declared]
+            if table["id"] in [str(x).strip() for x in declared] or \
+                    modules & set(module_texts(item)):
+                if item["id"] not in srs_ids:
+                    srs_ids.append(item["id"])
+        enriched_tables.append({
+            **table,
+            "srs": sorted(r for r in srs_ids if r in by_id)})
+    return {"rfp": rfp, "interfaces": enriched,
+            "database_tables": enriched_tables}
 
 
 # 종류 정규화 표: _spec_schema.REQUIREMENT_KINDS의 사본이다.
@@ -1023,6 +1106,8 @@ def brief(item, today=None):
            "exceptions": _text_list(item.get("exceptions")),
            "planning_trace": _text_list(item.get("planning_trace")),
            "code_paths": _text_list(item.get("code_paths")),
+           "database_tables": _text_list(
+               item.get("database_tables")),
            "priority_rationale": _text_list(
                item.get("priority_rationale")),
            "assumptions": _text_list(item.get("assumptions")),
@@ -1339,9 +1424,75 @@ def summarize_execution(events, now=None):
     return result
 
 
+_UX_DEPTH_LABELS = {"simple": "간단 UX", "detailed": "상세 UX",
+                    "not_applicable": "해당 없음", "unset": "미선택"}
+_UX_DEPTH_ALIASES = {"simple": "simple", "간단": "simple",
+                     "detailed": "detailed", "상세": "detailed",
+                     "not_applicable": "not_applicable",
+                     "해당 없음": "not_applicable", "해당없음": "not_applicable"}
+
+
+def _ux_depth(value):
+    return _UX_DEPTH_ALIASES.get(str(value or "").strip().lower())
+
+
+def build_ux_progress(spec):
+    """UX 진행 현황: spec-seed interview·design 기록만 읽는다.
+
+    깊이 선택, 화면 흐름·상태 화면·기기 대응·접근성 답변 여부,
+    연결 요구사항 수, 디자인 스킬 참고 이름을 모은다. 기록이
+    없으면 available=False라 패널에 기록 없음으로 표시하고
+    추정하지 않는다.
+    """
+    empty = {"available": False, "depth": None, "depth_label": "미선택",
+             "answers": {"flow": False, "states": False,
+                         "device": False, "accessibility": False},
+             "requirements": [], "skill": "", "status": ""}
+    if not isinstance(spec, dict):
+        return empty
+    interview = spec.get("interview") if isinstance(
+        spec.get("interview"), dict) else {}
+    depth = _ux_depth(interview.get("ux_depth"))
+    skill = str(interview.get("ux_design_skill_name") or "").strip()
+    record = None
+    reviews = spec.get("perspective_reviews") or []
+    if isinstance(reviews, dict):
+        reviews = [reviews]
+    for item in reviews if isinstance(reviews, (list, tuple)) else []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("perspective") or "").strip().lower()
+        if name in ("design", "ux", "디자인", "디자인·ux"):
+            record = item
+            break
+    if record is None and depth is None and not skill:
+        return empty
+    answers_raw = (record or {}).get("ux_answers")
+    answers_raw = answers_raw if isinstance(answers_raw, dict) else {}
+    reqs = (record or {}).get("requirements") or []
+    if isinstance(reqs, str):
+        reqs = [reqs]
+    depth = depth or _ux_depth((record or {}).get("depth"))
+    return {
+        "available": True,
+        "depth": depth,
+        "depth_label": _UX_DEPTH_LABELS.get(depth or "unset", "미선택"),
+        "answers": {key: bool(str(answers_raw.get(key) or "").strip())
+                    for key in ("flow", "states", "device",
+                                "accessibility")},
+        "requirements": [str(r).strip() for r in reqs
+                         if str(r).strip()] if isinstance(
+                             reqs, (list, tuple)) else [],
+        "skill": skill or str((record or {}).get("skill") or "").strip(),
+        "status": str((record or {}).get("status") or "").strip(),
+    }
+
+
+
 def build_report(items, today, warn_days, trace_entries, warnings,
                  tdd_mode="off", last_verify=None, execution=None,
-                 stage=None, interfaces=None):
+                 stage=None, interfaces=None, database_tables=None,
+                 ux=None):
     by_status = {s: 0 for s in STATUSES}
     by_owner, by_milestone = {}, {}
     overdue, due_soon, blocked = [], [], []
@@ -1486,13 +1637,15 @@ def build_report(items, today, warn_days, trace_entries, warnings,
                 "stale_days": LAST_VERIFY_STALE_DAYS},
         },
         "graph": build_graph(items, by_milestone, by_owner),
-        "structure": build_structure(items, interfaces or []),
+        "structure": build_structure(items, interfaces or [],
+                                         database_tables or []),
         "execution": execution or {"available": False,
                                     "path": EXECUTION_EVENTS_REL,
                                     "events": [], "agents": []},
         "stage": stage or {"available": False, "stage": None,
                            "label": "기록 없음",
                            "path": INTERVIEW_STATE_REL},
+        "ux": ux or build_ux_progress(None),
         "traceability": {
             "entries": len(trace_entries),
             "linked": len(linked),
@@ -1887,6 +2040,19 @@ padding:12px;margin:0 0 12px}
 .structure-rfp h3{margin:0 0 6px;font-size:14px}
 .structure-sub{margin:8px 0 0 16px;padding:0;list-style:none}
 .structure-sub li{margin:4px 0}
+.erd-details{margin:8px 0 12px}
+.erd-details summary{cursor:pointer;font-weight:600}
+.erd-wrap{overflow:auto;max-height:640px;border:1px solid var(--border);
+border-radius:8px;margin-top:8px;background:var(--surface)}
+.erd-wrap svg{display:block}
+.erd-table rect{fill:var(--panel);stroke:var(--border)}
+.erd-table .erd-head{fill:var(--surface);stroke:var(--border)}
+.erd-table text{fill:var(--text);font-size:12px}
+.erd-table .erd-title{font-weight:600;font-size:13px}
+.erd-table .erd-sub{fill:var(--muted);font-size:11px}
+.erd-badge{fill:var(--accent);font-size:10px;font-weight:700}
+.erd-edge{fill:none;stroke:var(--accent);stroke-width:1.5;opacity:.75}
+.erd-edge-label{fill:var(--muted);font-size:10px}
 .contract-chip{appearance:none;background:var(--surface);
 border:1px solid var(--border);border-radius:6px;color:var(--accent);
 font:inherit;font-weight:600;padding:2px 8px;cursor:pointer}
@@ -2041,7 +2207,7 @@ _DASHBOARD_JS = """
       document.getElementById(t.getAttribute('aria-controls')).hidden=!selected;
     });
     if(focus){tab.focus();}
-    if(history.replaceState){history.replaceState(null,'','#'+tab.id.replace('tab-',''));}
+    try{if(history.replaceState){history.replaceState(null,'','#'+tab.id.replace('tab-',''));}}catch(e){}
   }
   tabs.forEach(function(tab,index){
     tab.addEventListener('click',function(){activate(tab,false);});
@@ -2657,11 +2823,10 @@ _DASHBOARD_JS = """
 _TAB_ICONS = {
     "overview": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
     "requirements": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>',
-    "progress": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+    "database": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><ellipse cx="12" cy="5" rx="7" ry="3"/><path d="M5 5v14c0 1.7 3.1 3 7 3s7-1.3 7-3V5"/><path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg>',
     "verification": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>',
     "changes": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/><path d="M12 7v5l3 3"/></svg>',
     "agents": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c.6-3.2 3-5 6-5s5.4 1.8 6 5"/><circle cx="17.5" cy="9.5" r="2.5"/><path d="M16.5 15.2c2.4.3 4 1.9 4.5 4.8"/></svg>',
-    "graph": '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.5 6h9M6.5 8l4 7.5M17.5 8l-4 7.5"/></svg>',
 }
 
 
@@ -3068,6 +3233,149 @@ def _contract_chip(contract):
             f'{_esc(flow)}</button>')
 
 
+def _erd_html(tables):
+    """DB ERD: 테이블 박스(PK/FK·타입)와 FK 연결선 SVG.
+
+    외부 라이브러리 없이 서버에서 그린다. 테이블이 많으면
+    접힌 details와 스크롤 영역으로 감싼다.
+    """
+    if not tables:
+        return ""
+    cols = 1 if len(tables) == 1 else 2 if len(tables) <= 4 else 3
+    box_w, gap_x, gap_y, pad = 260, 76, 40, 16
+    head_h, row_h = 32, 19
+    heights = [head_h + max(1, len(t.get("columns") or [])) * row_h + 8
+               for t in tables]
+    pos = {}
+    y = pad
+    for start in range(0, len(tables), cols):
+        row = tables[start:start + cols]
+        row_hgt = max(heights[start:start + cols])
+        for j, t in enumerate(row):
+            pos[t["id"]] = (pad + j * (box_w + gap_x), y)
+        y += row_hgt + gap_y
+    width = pad * 2 + cols * box_w + (cols - 1) * gap_x
+    height = y - gap_y + pad
+    by_name = {}
+    for t in tables:
+        by_name[str(t.get("name") or "")] = t
+        by_name[t["id"]] = t
+    height_by_id = {t["id"]: heights[i] for i, t in enumerate(tables)}
+
+    def col_y(table, col_name):
+        x, ty = pos[table["id"]]
+        for i, c in enumerate(table.get("columns") or []):
+            if c.get("name") == col_name:
+                return ty + head_h + i * row_h + row_h // 2
+        return ty + head_h // 2
+
+    def trunc(text, limit):
+        text = str(text or "")
+        return text if len(text) <= limit else text[:limit - 1] + "…"
+
+    edges, relations = [], []
+    for t in tables:
+        sx, sy = pos[t["id"]]
+        for c in t.get("columns") or []:
+            ref = str(c.get("references") or "").strip()
+            if not ref:
+                continue
+            target_name, _, target_col = ref.partition(".")
+            target = by_name.get(target_name.strip())
+            if target is None:
+                continue
+            tx, ty = pos[target["id"]]
+            y1 = col_y(t, c.get("name"))
+            y2 = col_y(target, target_col.strip())
+            edge_id = (f"{t['id']}.{c.get('name')}->"
+                       f"{target['id']}.{target_col.strip()}")
+            relations.append(
+                f"{t.get('name')}.{c.get('name')} → {ref}")
+            if target["id"] == t["id"]:
+                x1 = sx + box_w
+                points = (f"{x1},{y1} {x1 + 28},{y1} "
+                          f"{x1 + 28},{y2} {x1},{y2}")
+                label_x, label_y = x1 + 30, (y1 + y2) // 2
+            elif tx > sx:
+                x1, x2 = sx + box_w, tx
+                mid = (x1 + x2) // 2
+                points = f"{x1},{y1} {mid},{y1} {mid},{y2} {x2},{y2}"
+                label_x, label_y = mid + 4, (y1 + y2) // 2
+            elif tx < sx:
+                x1, x2 = sx, tx + box_w
+                mid = (x1 + x2) // 2
+                points = f"{x1},{y1} {mid},{y1} {mid},{y2} {x2},{y2}"
+                label_x, label_y = mid + 4, (y1 + y2) // 2
+            else:
+                x1 = sx + box_w
+                x2 = tx + box_w
+                route = x1 + 34
+                points = (f"{x1},{y1} {route},{y1} "
+                          f"{route},{y2} {x2},{y2}")
+                label_x, label_y = route + 4, (y1 + y2) // 2
+            edges.append(
+                f'<polyline class="erd-edge" data-erd-edge="{_esc(edge_id)}" '
+                f'points="{points}" marker-end="url(#erd-arrow)"/>'
+                f'<text class="erd-edge-label" x="{label_x}" '
+                f'y="{label_y}">{_esc(trunc(c.get("name"), 18))}</text>')
+    boxes = []
+    for t in tables:
+        x, ty = pos[t["id"]]
+        h = height_by_id[t["id"]]
+        rows = []
+        for i, c in enumerate(t.get("columns") or []):
+            ry = ty + head_h + i * row_h + 14
+            badges = []
+            if c.get("primary_key"):
+                badges.append("PK")
+            if c.get("references"):
+                badges.append("FK")
+            if c.get("unique"):
+                badges.append("UQ")
+            badge_html = "".join(
+                f'<tspan class="erd-badge">{b}</tspan> '
+                for b in badges)
+            rows.append(
+                f'<text x="{x + 10}" y="{ry}">{badge_html}'
+                f'{_esc(trunc(c.get("name"), 24))}</text>'
+                f'<text class="erd-sub" x="{x + box_w - 10}" y="{ry}" '
+                f'text-anchor="end">{_esc(trunc(c.get("type"), 16))}'
+                f'</text>')
+        if not rows:
+            rows.append(
+                f'<text class="erd-sub" x="{x + 10}" '
+                f'y="{ty + head_h + 14}">컬럼 없음</text>')
+        boxes.append(
+            f'<g class="erd-table" data-erd-table="{_esc(t["id"])}">'
+            f'<title>{_esc(t["id"])} {_esc(t.get("name"))}</title>'
+            f'<rect x="{x}" y="{ty}" width="{box_w}" height="{h}" rx="6"/>'
+            f'<rect class="erd-head" x="{x}" y="{ty}" width="{box_w}" '
+            f'height="{head_h}" rx="6"/>'
+            f'<text class="erd-title" x="{x + 10}" y="{ty + 20}">'
+            f'{_esc(trunc(t.get("name") or t["id"], 26))}</text>'
+            f'<text class="erd-sub" x="{x + box_w - 10}" y="{ty + 20}" '
+            f'text-anchor="end">{_esc(t["id"])}</text>'
+            + "".join(rows) + "</g>")
+    desc = ("테이블 " + ", ".join(
+        str(t.get("name") or t["id"]) for t in tables)
+        + ("; 관계 " + "; ".join(relations) if relations else ""))
+    svg = (
+        f'<svg width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}" role="img" '
+        f'aria-label="데이터베이스 ERD">'
+        f'<title>데이터베이스 ERD</title><desc>{_esc(desc)}</desc>'
+        '<defs><marker id="erd-arrow" viewBox="0 0 10 10" refX="9" '
+        'refY="5" markerWidth="7" markerHeight="7" '
+        'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" '
+        'fill="var(--accent)"/></marker></defs>'
+        + "".join(edges) + "".join(boxes) + "</svg>")
+    open_attr = " open" if len(tables) <= 8 else ""
+    return (f'<details class="erd-details"{open_attr}>'
+            f'<summary>ERD 구성 (테이블 {len(tables)}개, '
+            f'관계 {len(edges)}개)</summary>'
+            f'<div class="erd-wrap">{svg}</div></details>')
+
+
 def _structure_panel(report):
     """RFP 아래 SRS 서브 태스크와 인터페이스 계약·BDD 연결."""
     structure = report.get("structure") or {"rfp": [], "interfaces": []}
@@ -3139,6 +3447,49 @@ def _structure_panel(report):
     parts.append("</section>")
     return "".join(parts)
 
+
+def _database_panel(report):
+    """데이터베이스 탭: ERD와 테이블 상세."""
+    structure = report.get("structure") or {}
+    tables = structure.get("database_tables") or []
+    if not tables:
+        return ""
+    parts = ['<section class="panel"><h2>데이터베이스</h2>'
+             '<p class="summary-line">테이블 관계와 연결 SRS·코드·'
+             '마이그레이션을 봅니다.</p>']
+    parts.append(_erd_html(tables))
+    lis = []
+    for t in tables:
+        cols = ", ".join(
+            c["name"] + ("(PK)" if c.get("primary_key") else "")
+            + (f"→{c['references']}" if c.get("references")
+               else "")
+            for c in t.get("columns") or [])
+        migs = ", ".join(
+            f"{m['id']} {m['path']}"
+            for m in t.get("migrations") or [])
+        lis.append(
+            f"<li><strong>{_esc(t['id'])} {_esc(t.get('name'))}</strong> "
+            f"{_esc(t.get('title') or t.get('purpose') or '')} "
+            f'<span class="na">소유 모듈 '
+            f"{_esc(t.get('owner_module') or '')} · 연결 SRS "
+            f"{_esc(', '.join(t.get('srs') or []))} · 보관 "
+            f"{_esc(t.get('retention') or '')}</span>"
+            + (f"<br><span class=\"na\">컬럼: {_esc(cols)}</span>"
+               if cols else "")
+            + (f"<br><span class=\"na\">인덱스: "
+               f"{_esc(', '.join(t.get('indexes') or []))}</span>"
+               if t.get("indexes") else "")
+            + (f"<br><span class=\"na\">코드: "
+               f"{_esc(', '.join(t.get('code_paths') or []))}</span>"
+               if t.get("code_paths") else "")
+            + (f"<br><span class=\"na\">마이그레이션: "
+               f"{_esc(migs)}</span>" if migs else "")
+            + "</li>")
+    parts.append('<ul class="structure-sub">' + "".join(lis)
+                 + "</ul>")
+    parts.append("</section>")
+    return "".join(parts)
 
 def _interface_detail_dialog(report):
     """계약 상세 팝업. 본문은 서버에서 이스케이프해 미리 만든다."""
@@ -3463,9 +3814,6 @@ def _progress_overview(report):
     stage = report.get("stage") or {}
     stage_text = stage.get("label") if stage.get("available") \
         else "단계 기록 없음"
-    counts = " · ".join(
-        f"{STATUS_LABELS[s]} {report['by_status'].get(s, 0)}건"
-        for s in STATUSES)
     agents = (report.get("execution") or {}).get("agents") or []
     if agents:
         rows = []
@@ -3496,7 +3844,6 @@ def _progress_overview(report):
         f"요구사항 구현 진척율</span><strong>{rate:.1f}%</strong> "
         f"(완료 {comp['done']}/구현 {comp['total']}건, 기획 RFP {report.get('planning_total',0)}건 별도)</p>"
         f"{_bar(rate)}"
-        f'<p class="progress-counts">{_esc(counts)}</p>'
         '<p class="progress-line"><span class="label">'
         "에이전트 상태</span></p>"
         + agent_html + "</section>")
@@ -3519,34 +3866,69 @@ def _is_reward_event(event):
     return "리워드 해킹" in text or "reward" in text.lower()
 
 
-def _dashboard_tab_visibility(report):
-    """기록이 있는 탭만 표시한다 (개요/요구사항/진척율은 항상).
+def _ux_panel(report):
+    """개요 UX 진행 현황 패널. 기록 없으면 기록 없음 한 줄."""
+    ux = report.get("ux") or {}
+    if not ux.get("available"):
+        return ('<section class="panel"><h2>UX 진행 현황</h2>'
+                + _empty("UX 기록 없음 — 간단/상세 UX 선택과 "
+                         "화면 흐름·상태 화면·기기 대응 답변이 "
+                         "기록되면 여기에 표시됩니다. 추정하지 않습니다.")
+                + "</section>")
+    labels = (("flow", "화면 흐름"), ("states", "상태 화면"),
+              ("device", "기기 대응"), ("accessibility", "접근성"))
+    answers = ux.get("answers") or {}
+    rows = "".join(
+        f"<tr><td>{label}</td><td>"
+        + ('<span class="yes">답변 있음</span>' if answers.get(key)
+           else '<span class="reason reason-warn">미답변</span>')
+        + "</td></tr>" for key, label in labels)
+    reqs = ux.get("requirements") or []
+    skill = ux.get("skill") or "없음 (내장 질문으로 진행)"
+    return (
+        '<section class="panel"><h2>UX 진행 현황</h2>'
+        f'<p class="summary-line">깊이 <strong>'
+        f'{_esc(ux.get("depth_label") or "미선택")}</strong>'
+        f' · 연결 요구사항 {len(reqs)}건'
+        + (f' ({_esc(", ".join(reqs))})' if reqs else "")
+        + f' · 디자인 스킬 참고 {_esc(skill)}</p>'
+        '<div class="table-wrap"><table><thead><tr><th>항목</th>'
+        f'<th>답변 여부</th></tr></thead><tbody>{rows}</tbody>'
+        "</table></div></section>")
 
-    - 검증: last-verify 기록이나 verify/게이트/리워드 해킹 이벤트가
-      하나라도 있을 때. 전부 없으면 품질 표까지 함께 숨긴다.
+
+
+def _dashboard_tab_visibility(report):
+    """기록이 있는 탭만 표시한다 (개요/요구사항은 항상).
+
+    - 데이터베이스: database 테이블 기록이 있을 때.
+    - 검증: last-verify 기록이나 verify/게이트/리워드 해킹 이벤트,
+      또는 관계 그래프로 표시할 요구사항이 있을 때.
     - 변경이력: 스냅샷 대비 추가/삭제/변경이 실제로 있을 때.
       스냅샷이 없거나 변경이 없으면 '없음'만 보여 주는 탭이라 숨긴다.
     - 에이전트: 실행 이벤트가 있을 때.
-    - 그래프: 요구사항이 있을 때.
     기록이 생긴 뒤 다시 생성하면(서버 모드는 새로고침하면) 나타난다.
     """
     events = (report.get("execution") or {}).get("events") or []
     last_verify = (report.get("quality") or {}).get("last_verify") or {}
     changes = report.get("changes") or {}
     return {
+        "database": bool((report.get("structure") or {}).get(
+            "database_tables")),
         "verification": bool(last_verify.get("available")) or any(
             _is_verify_event(e) or _is_gate_event(e)
-            or _is_reward_event(e) for e in events),
+            or _is_reward_event(e) for e in events)
+        or bool(report.get("items") or report.get("total")),
         "changes": bool(changes.get("available")) and bool(
             changes.get("added") or changes.get("removed")
             or changes.get("changed")),
         "agents": bool(events),
-        "graph": bool(report.get("items") or report.get("total")),
     }
 
 
-_HIDDEN_TAB_LABELS = (("verification", "검증"), ("changes", "변경이력"),
-                      ("agents", "에이전트"), ("graph", "그래프"))
+_HIDDEN_TAB_LABELS = (("database", "데이터베이스"),
+                      ("verification", "검증"), ("changes", "변경이력"),
+                      ("agents", "에이전트"))
 
 
 def _hidden_tabs_hint(visible, live=False):
@@ -3605,12 +3987,13 @@ def _verification_records(report):
 
 
 def render_html(report, live=False):
-    """자급자족 HTML 대시보드 (탭: 개요/요구사항/진척율/검증/변경이력/에이전트/그래프).
+    """자급자족 HTML 대시보드 (탭: 개요/요구사항/데이터베이스/검증/변경이력/에이전트).
 
     정적 파일(--html)과 로컬 서버(--serve)가 같은 렌더러를 쓴다.
     live=True면 에이전트 탭과 개요 요약이 이벤트 엔드포인트를
-    polling한다. 기록이 없는 검증/변경이력/에이전트/그래프 탭은
-    만들지 않는다 (_dashboard_tab_visibility 참조).
+    polling한다. 기록이 없는 데이터베이스/변경이력/에이전트 탭은
+    만들지 않는다. 검증 탭은 요구사항이 있으면 관계 그래프 때문에
+    검증 기록이 없어도 만든다 (_dashboard_tab_visibility 참조).
 
     외부 참조 없이 인라인 CSS/JS만 쓴다. 무채색 위주에 강조색은
     --accent 하나, 상태 표시(정상/주의/위험)에만 상태 색을 쓴다.
@@ -3652,15 +4035,15 @@ def render_html(report, live=False):
             status_rows += (f"<tr><td>{_badge(s)} (알 수 없는 상태)</td>"
                             f'<td class="num">{n}</td></tr>')
     visible = _dashboard_tab_visibility(report)
-    overview = (
+    overview_head = (
         _progress_overview(report)
+        + _ux_panel(report)
         + '<section class="panel"><h2>오늘 할 일</h2>'
         '<p class="summary-line">기한 초과·차단·기한 임박 순으로 먼저 '
         "처리할 항목입니다. REQ를 선택하면 상세 패널이 열립니다.</p>"
         + _req_table(report.get("today_actions") or [],
                      extra=_reason_cell)
-        + "</section>"
-        + _hidden_tabs_hint(visible, live=live))
+        + "</section>")
     # --- 요구사항 ---
     owners = sorted({i["owner"] for i in items if i.get("owner")})
     options = '<option value="">전체 담당자</option>' + "".join(
@@ -3675,7 +4058,7 @@ def render_html(report, live=False):
                      owner_attr=True)
         + '<div class="empty-state" id="requirements-filter-empty" '
           'hidden>선택한 담당자의 요구사항이 없습니다.</div></section>')
-    # --- 진척율 ---
+    # --- 개요에 통합한 진척율 상세 (완료율 요약은 진행 현황과 중복이라 제외) ---
     milestone_rows = []
     for name, v in sorted(report["by_milestone"].items()):
         pct = v["done"] / v["total"] * 100 if v["total"] else 0.0
@@ -3706,13 +4089,7 @@ def render_html(report, live=False):
             f"<td>{_esc(since or '미기록')}</td>"
             f'<td class="num">{duration}</td>'
             f"<td>{_links_html(i)}</td></tr>")
-    progress_panel = (
-        '<section class="panel"><h2>완료율</h2>'
-        f'<p class="summary-line">건수 기준 <strong>{rate:.1f}%</strong>'
-        f' (완료 {comp["done"]}/구현 {comp["total"]}건, 기획 RFP {report.get('planning_total',0)}건 별도)'
-        f' · 우선순위 가중 <strong>{wrate:.1f}%</strong>'
-        f' ({comp["weighted_done"]}/{comp["weighted_total"]})</p>'
-        f'{_bar(rate)}</section>'
+    progress_sections = (
         '<section class="panel"><h2>상태별 건수</h2>'
         '<div class="table-wrap"><table><thead><tr><th>상태</th>'
         f'<th class="num">건수</th></tr></thead><tbody>{status_rows}'
@@ -3739,7 +4116,10 @@ def render_html(report, live=False):
         + f'<p class="summary-line">담당 미정 {len(report["owner_missing"])}건'
           f' · 기한 미정 {len(report["due_missing"])}건</p></section>')
 
-    # --- 검증 ---
+    overview = (overview_head + progress_sections
+                + _hidden_tabs_hint(visible, live=live))
+
+    # --- 검증 (관계 그래프 통합) ---
     tdd_mode = quality.get("tdd_mode") or "off"
     last_verify = quality.get("last_verify") or {}
     if last_verify.get("available"):
@@ -3796,7 +4176,9 @@ def render_html(report, live=False):
           "마지막 verify 실행은 verify.sh가 남긴 "
           ".harness/last-verify.json 기준이라, 기록이 없거나 오래됐으면 "
           "통과 기록을 최신으로 보지 마세요.</p></section>"
-        + _verification_records(report))
+        + _verification_records(report)
+        + (_graph_panel(report)
+           if items or report.get("total") else ""))
 
     # --- 변경이력 ---
     if not changes or not changes.get("available"):
@@ -3843,8 +4225,10 @@ def render_html(report, live=False):
     # 기록이 없는 탭은 버튼·패널을 만들지 않는다. 탭 JS는 존재하는
     # 탭만 순회하고, 숨긴 탭을 가리키는 해시는 무시된다.
     tabs = [("overview", "개요", overview),
-            ("requirements", "요구사항", requirements_panel),
-            ("progress", "진척율", progress_panel)]
+            ("requirements", "요구사항", requirements_panel)]
+    if visible["database"]:
+        tabs.append(("database", "데이터베이스",
+                     _database_panel(report)))
     if visible["verification"]:
         tabs.append(("verification", "검증", verification_panel))
     if visible["changes"]:
@@ -3852,8 +4236,6 @@ def render_html(report, live=False):
     if visible["agents"]:
         tabs.append(("agents", "에이전트",
                      _agents_panel(report, live=live)))
-    if visible["graph"]:
-        tabs.append(("graph", "그래프", _graph_panel(report)))
     # 서버 모드에서 에이전트 탭이 숨겨져도 개요의 에이전트 상태
     # 요약 polling은 유지한다 (기록이 생기면 새로고침 시 탭 표시).
     live_anchor = ('<div id="execution-root" data-live="1" hidden></div>'
@@ -3954,7 +4336,7 @@ DASHBOARD_PORT_SCAN = 20
 # 서버 신원에 싣는 버전. render_harness.py의 SKILL_VERSION과 같은
 # 값이어야 하며(버전 올릴 때 함께 바꾼다), 같은 버전 안 재렌더로
 # 스크립트만 바뀐 경우까지 구분하려고 아래 지문(build)을 함께 싣는다.
-DASHBOARD_VERSION = "0.11.1"
+DASHBOARD_VERSION = "0.11.2"
 # 유휴 종료 기본값 30분: 탭이 열려 있으면 2초 polling 요청이 계속
 # 와서 유휴로 치지 않으므로, 탭을 닫고 30분간 아무 요청이 없을 때만
 # 스스로 종료한다. 세션마다 자동 실행된 서버가 무기한 쌓이는 것을
@@ -4573,10 +4955,14 @@ def main(argv=None):
             if value in ("off", "recommended", "required"):
                 tdd_mode = value
         raw_interfaces = []
+        raw_database = None
         for source in (spec, tasks_data):
-            if isinstance(source, dict) and source.get("interfaces"):
+            if isinstance(source, dict) and source.get("interfaces") \
+                    and not raw_interfaces:
                 raw_interfaces = source["interfaces"]
-                break
+            if isinstance(source, dict) and source.get("database") \
+                    and raw_database is None:
+                raw_database = source["database"]
         report = build_report(items, today, warn_days,
                               req_items(trace, "requirements", warnings), warnings,
                               tdd_mode=tdd_mode,
@@ -4584,7 +4970,10 @@ def main(argv=None):
                               execution=load_execution_events(root),
                               stage=load_stage(root),
                               interfaces=normalize_interfaces(
-                                  raw_interfaces))
+                                  raw_interfaces),
+                              database_tables=normalize_database_tables(
+                                  raw_database),
+                              ux=build_ux_progress(spec))
         project = None
         if isinstance(spec, dict) and spec.get("project"):
             project = spec["project"].get("name") \

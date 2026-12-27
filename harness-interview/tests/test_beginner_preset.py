@@ -18,7 +18,10 @@ def read(rel):
 
 
 def read_outside(name):
-    path = os.path.normpath(os.path.join(ROOT, "..", "..", name))
+    # 패키지 안(가이드 동봉)을 먼저 보고, 없으면 바깥 산출물을 본다.
+    path = os.path.join(ROOT, name)
+    if not os.path.exists(path):
+        path = os.path.normpath(os.path.join(ROOT, "..", "..", name))
     if not os.path.exists(path):
         return None
     with open(path, encoding="utf-8") as fh:
@@ -261,7 +264,7 @@ class BeginnerDocsTest(unittest.TestCase):
         self.assertIn("초보자 프리셋", dims)
 
     def test_guide_install_prompt_and_preset(self):
-        guide = read_outside("harness-interview-가이드-v0.11.1.html")
+        guide = read_outside("harness-interview-가이드-v0.11.2.html")
         if guide is None:
             self.skipTest("가이드 파일이 패키지 밖에 없음")
         for phrase in ("설치해줘", "초보자 프리셋", "비용 상한",

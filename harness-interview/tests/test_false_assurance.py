@@ -269,9 +269,11 @@ class LastVerifyTest(unittest.TestCase):
                        "today": "2026-12-19", "pm_mode": "basic",
                        "overdue_warn_days": 3, "sources": [],
                        "warnings": [], "changes": None})
-        # verify/게이트/리워드 기록이 전부 없으면 검증 탭 자체가 없다
+        # verify 기록이 없어도 요구사항이 있으면 검증 탭에 관계 그래프와
+        # 기록 없음이 함께 표시된다
         missing_html = pm.render_html(report)
-        self.assertNotIn('id="tab-verification"', missing_html)
+        self.assertIn('id="tab-verification"', missing_html)
+        self.assertIn("관계 그래프", missing_html)
         self.assertIn("기록 없음", missing_html)
         report["quality"]["last_verify"] = stale
         html = pm.render_html(report)

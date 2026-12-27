@@ -307,10 +307,10 @@ class NoAutoRunTest(unittest.TestCase):
         dash = os.path.join(self.proj, "docs", "pm-dashboard.html")
         self.assertTrue(os.path.exists(dash))
         body = Path(dash).read_text(encoding="utf-8")
-        # 요구사항만 있고 기록이 없으면 항상 표시 탭+그래프만 남는다
-        for label in ("개요", "요구사항", "진척율", "그래프"):
+        # 요구사항만 있으면 개요/요구사항/검증(관계 그래프)만 남는다
+        for label in ("개요", "요구사항", "검증"):
             self.assertIn(f">{label}<", body, label)
-        for label in ("검증", "변경이력", "에이전트"):
+        for label in ("진척율", "그래프", "변경이력", "에이전트"):
             self.assertNotIn(f">{label}<", body, label)
 
 
@@ -418,8 +418,8 @@ class ReqDetailPanelTest(unittest.TestCase):
         body = self.dashboard()
         # 패널은 하나만 있고 모든 탭이 공유한다
         self.assertEqual(body.count('id="req-detail"'), 1)
-        for key in ("overview", "requirements", "progress",
-                    "verification", "changes", "graph"):
+        for key in ("overview", "requirements", "verification",
+                    "changes"):
             m = re.search(r'<div id="panel-' + key + r'"[^>]*>(.*?)'
                           r'(?=<div id="panel-|<section class="panel"><h2>경고|</main>)',
                           body, re.S)
@@ -433,11 +433,11 @@ class ReqDetailPanelTest(unittest.TestCase):
         self.assertIn("carol", removed)
 
     def test_version_and_docs_sync(self):
-        self.assertIn('SKILL_VERSION = "0.11.1"',
+        self.assertIn('SKILL_VERSION = "0.11.2"',
                       read("scripts/render_harness.py"))
-        self.assertIn("0.11.1", read("README.md"))
-        self.assertIn("버전: 0.11.1", read("SKILL.md"))
-        self.assertIn("## 0.11.1", read("CHANGELOG.md"))
+        self.assertIn("0.11.2", read("README.md"))
+        self.assertIn("버전: 0.11.2", read("SKILL.md"))
+        self.assertIn("## 0.11.2", read("CHANGELOG.md"))
 
 
 if __name__ == "__main__":

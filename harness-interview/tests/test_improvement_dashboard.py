@@ -1,6 +1,6 @@
 """대시보드 개선: 숨긴 탭 힌트·'기록 없음' 라벨 분리·서버 유휴 종료/신원 버전.
 
-- 개요에 기록 없어 숨겨진 탭(검증·변경이력·에이전트·그래프) 힌트 한 줄,
+- 개요에 기록 없어 숨겨진 탭(데이터베이스·검증·변경이력·에이전트) 힌트 한 줄,
   숨긴 탭이 있을 때만, 숨긴 탭 이름만 나열한다.
 - '기록 없음'은 뜻별 접두어로 분리한다: 단계 기록 없음 /
   실행 이벤트 기록 없음 / verify 실행 기록 없음 /
@@ -45,7 +45,8 @@ pm = load_pm()
 TODAY = datetime.date(2026, 12, 26)
 
 
-def make_report(items=None, events=None, last_verify=None, changes=None):
+def make_report(items=None, events=None, last_verify=None, changes=None,
+                database_tables=None):
     items = items or []
     execution = {"available": bool(events),
                  "path": "reports/execution-events.jsonl",
@@ -53,7 +54,8 @@ def make_report(items=None, events=None, last_verify=None, changes=None):
                  "agents": pm.summarize_execution(events or [])}
     report = pm.build_report(items, TODAY, 3, [], [],
                              last_verify=last_verify,
-                             execution=execution)
+                             execution=execution,
+                             database_tables=database_tables)
     report.update({"project": "샘플", "generated_at": "2026-12-26",
                    "items": [pm.brief(i, TODAY) for i in items],
                    "today": "2026-12-26", "pm_mode": "basic",
@@ -96,26 +98,29 @@ class HiddenTabsHintTest(unittest.TestCase):
         body = pm.render_html(make_report())
         hint = hint_of(body)
         self.assertIsNotNone(hint, "숨긴 탭 힌트가 개요에 없음")
-        for label in ("검증", "변경이력", "에이전트", "그래프"):
+        for label in ("데이터베이스", "검증", "변경이력", "에이전트"):
             self.assertIn(label, hint, label)
         self.assertIn("기록이 생기면", hint)
         self.assertIn("다시 생성", hint)  # 정적 파일 안내
 
     def test_hint_lists_only_hidden_tabs(self):
-        # 요구사항(그래프)+변경이력 기록은 있고 검증·에이전트만 숨김
+        # 요구사항(검증 탭 관계 그래프)+변경이력 기록은 있고
+        # 데이터베이스·에이전트만 숨김
         body = pm.render_html(make_report(
             items=one_item(), changes=changes_with_added()))
         hint = hint_of(body)
         self.assertIsNotNone(hint)
-        self.assertIn("검증", hint)
+        self.assertIn("데이터베이스", hint)
         self.assertIn("에이전트", hint)
+        self.assertNotIn("검증", hint)
         self.assertNotIn("변경이력", hint)
-        self.assertNotIn("그래프", hint)
 
     def test_no_hint_when_all_tabs_visible(self):
         body = pm.render_html(make_report(
             items=one_item(), events=[gate_event()],
-            changes=changes_with_added()))
+            changes=changes_with_added(),
+            database_tables=[{"id": "DB-001", "name": "orders",
+                              "columns": []}]))
         self.assertIsNone(hint_of(body))
 
     def test_live_hint_says_refresh(self):

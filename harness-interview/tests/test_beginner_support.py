@@ -12,7 +12,10 @@ def read(rel):
 
 
 def read_outside(name):
-    path = os.path.normpath(os.path.join(ROOT, "..", "..", name))
+    # 패키지 안(가이드 동봉)을 먼저 보고, 없으면 바깥 산출물을 본다.
+    path = os.path.join(ROOT, name)
+    if not os.path.exists(path):
+        path = os.path.normpath(os.path.join(ROOT, "..", "..", name))
     if not os.path.exists(path):
         return None
     with open(path, encoding="utf-8") as fh:
@@ -50,7 +53,7 @@ class BeginnerSupportTest(unittest.TestCase):
             self.assertIn(phrase, skill)
 
     def test_guide_states_prerequisite_and_aid(self):
-        guide = read_outside("harness-interview-가이드-v0.11.1.html")
+        guide = read_outside("harness-interview-가이드-v0.11.2.html")
         if guide is None:
             self.skipTest("가이드 파일이 패키지 밖에 없음")
         for phrase in ("누가 쓸 수 있나", "git·터미널 명령 복붙",

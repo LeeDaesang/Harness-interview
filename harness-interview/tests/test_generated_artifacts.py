@@ -137,11 +137,11 @@ class GeneratedArtifactsTest(unittest.TestCase):
         with open(os.path.join(self.proj, "docs", "pm-dashboard.html"),
                   encoding="utf-8") as f:
             body = f.read()
-        # 요구사항만 있고 verify/실행/변경 기록이 없으므로
-        # 검증·에이전트·변경이력 탭은 버튼·패널 모두 숨겨진다.
+        # 요구사항만 있으면 검증 탭에 관계 그래프가 통합돼 보이고,
+        # 에이전트·변경이력 탭은 버튼·패널 모두 숨겨진다.
         self.assertEqual(re.findall(r'id="tab-([a-z]+)"', body),
-                         ["overview", "requirements", "progress", "graph"])
-        for key in ("verification", "agents", "changes"):
+                         ["overview", "requirements", "verification"])
+        for key in ("agents", "changes"):
             self.assertNotIn(f'id="panel-{key}"', body, key)
         overview = body.split('id="panel-overview"', 1)[1].split(
             'id="panel-requirements"', 1)[0]
@@ -152,7 +152,7 @@ class GeneratedArtifactsTest(unittest.TestCase):
         self.assertIn("50.0%", overview)
         self.assertIn("완료 1/구현 2건", overview)
         reqs = body.split('id="panel-requirements"', 1)[1].split(
-            'id="panel-progress"', 1)[0]
+            'id="panel-verification"', 1)[0]
         self.assertIn("완료 항목", reqs)
         self.assertIn("대기 항목", reqs)
 

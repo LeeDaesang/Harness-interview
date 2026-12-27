@@ -16,6 +16,9 @@ must REQ의 PM 필드 누락,
 문제·사용자·범위 누락, 기획/개발 요구사항 구분과 기획-개발 연결 누락,
 비기능·보안·데이터 신호 부재, KPI 신호 부재(PM 모드),
 구조화 AC·정책/지표/예외/테스트 ID 연결, BDD 판정·범주 누락,
+데이터베이스 설계(database.tables DB-, 컬럼·키·인덱스·마이그레이션·
+보관 기간·SRS 연결·code_paths, 스냅샷 대비 스키마 변경 시 새
+마이그레이션 필수),
 SRS마다 성공 목표(success_goal)·성공 기준(success_criteria SC-,
 측정 가능 문장+verification 검증 방법, 제안은 origin: proposed 표기)
 누락(covers 연결 SRS는 P1, 구형 미연결은 P2),
@@ -996,6 +999,284 @@ def _interface_findings(seed, req_by_id, kind_by_id):
     return findings
 
 
+
+DATABASE_SIGNALS = ("데이터베이스", "테이블", "db ", "database",
+                    "스키마", "마이그레이션", "보관 기간", "보존 기간",
+                    "저장한다")
+
+
+def database_findings(seed, req_by_id, kind_by_id, snapshot_seed=None,
+                      project_dir=None):
+    """데이터베이스 설계(database) 검사.
+
+    데이터 없는 프로젝트는 decision: not_applicable+사유로 생략한다.
+    테이블이 있으면 형식·ID/이름/컬럼 중복·FK/인덱스/SRS 끊긴 참조·
+    마이그레이션·코드 경로 누락은 P1이다. 스냅샷 대비 스키마가
+    바뀌었는데 새 마이그레이션이 없으면 P1이다. 데이터 신호만 있고
+    설계 기록이 없으면 P2 안내다 (구형 seed 차단 방지).
+    """
+    findings = []
+    db = schema.normalize_database(seed)
+    tables = db["tables"]
+    # SRS 역연결 끊김은 database 유무와 무관하게 검사한다.
+    known_ids = {t["id"] for t in tables if t.get("id")}
+    for req_id in sorted(req_by_id):
+        for ref in schema.database_tables_of(req_by_id[req_id]):
+            if ref not in known_ids:
+                _finding(
+                    findings, "P1", "database-table-dangling",
+                    f"{req_id} database_tables가 존재하지 않는 "
+                    f"테이블을 참조합니다: {ref}",
+                    "최상위 database.tables에 DB- ID로 먼저 등록하거나 "
+                    "실제 DB- ID로 고치세요", req_id)
+    if not db["present"]:
+        corpus = _corpus(seed).lower()
+        if any(sig in corpus for sig in DATABASE_SIGNALS):
+            _finding(
+                findings, "P2", "database-design-missing",
+                "데이터 신호가 있는데 데이터베이스 설계(database) "
+                "기록이 없습니다",
+                "테이블·컬럼·키·인덱스·마이그레이션·보관 기간을 "
+                "database.tables(DB-)로 기록하고 SRS와 연결하세요. "
+                "데이터를 저장하지 않으면 decision: not_applicable과 "
+                "사유를 남기세요")
+        return findings
+    if db.get("raw") is not None or (
+            db["decision_raw"] is not None and db["decision"] is None):
+        _finding(
+            findings, "P1", "database-decision-format",
+            f"database.decision 형식이 올바르지 않습니다: "
+            f"{db['decision_raw']!r}",
+            "decision은 required 또는 not_applicable로 적으세요")
+        return findings
+    if db["decision"] is None and not tables:
+        _finding(
+            findings, "P1", "database-decision-format",
+            "database 기록이 있는데 decision이 없습니다",
+            "decision을 required(테이블 등록) 또는 "
+            "not_applicable+사유로 적으세요")
+        return findings
+    if db["decision"] == "not_applicable":
+        if not db["reason"]:
+            _finding(
+                findings, "P1", "database-decision-format",
+                "database.decision이 not_applicable인데 사유(reason)가 "
+                "없습니다",
+                "데이터를 저장하지 않는 이유를 한 줄로 남기세요")
+        if tables:
+            _finding(
+                findings, "P1", "database-decision-format",
+                "database.decision이 not_applicable인데 tables가 "
+                "있습니다",
+                "테이블이 있으면 decision: required로 바꾸세요")
+        return findings
+    if db["decision"] == "required" and not tables:
+        _finding(
+            findings, "P1", "database-design-missing",
+            "database.decision이 required인데 tables가 없습니다",
+            "테이블을 DB- ID로 등록하거나, 저장하지 않으면 "
+            "not_applicable과 사유로 바꾸세요")
+        return findings
+    seen_ids, seen_names, seen_migrations = {}, {}, {}
+    by_name = {}
+    for table in tables:
+        if table.get("name"):
+            by_name.setdefault(table["name"].lower(), table)
+        if table.get("id"):
+            by_name.setdefault(table["id"].lower(), table)
+    for table in tables:
+        db_id = table.get("id")
+        if not schema.valid_id("DB", db_id):
+            _finding(
+                findings, "P1", "database-format",
+                f"테이블 ID가 없거나 형식이 올바르지 않습니다: "
+                f"{db_id!r}",
+                "DB-001처럼 DB- 접두 ID를 부여하세요")
+            continue
+        if db_id in seen_ids:
+            _finding(
+                findings, "P1", "database-table-duplicate",
+                f"테이블 ID 중복: {db_id}",
+                "한쪽에 새 DB- ID를 부여하고 SRS database_tables "
+                "연결을 함께 고치세요")
+        seen_ids[db_id] = table
+        name_key = (table["name"] or "").lower()
+        if name_key and name_key in seen_names:
+            _finding(
+                findings, "P1", "database-table-duplicate",
+                f"테이블 이름 중복: {table['name']}",
+                "같은 테이블을 두 번 등록하지 마세요")
+        if name_key:
+            seen_names[name_key] = table
+        problems = []
+        if not table["name"]:
+            problems.append("name(테이블 이름)")
+        if not (table["purpose"] or table["title"]):
+            problems.append("purpose(용도)")
+        if not table["owner_module"]:
+            problems.append("owner_module(소유 모듈)")
+        if not table["columns"]:
+            problems.append("columns(컬럼)")
+        if not table["primary_key"]:
+            problems.append("primary_key(기본 키)")
+        if not table["retention"]:
+            problems.append("retention(보관 기간)")
+        if schema.code_path_problems(table.get("code_paths_raw")):
+            problems.append("code_paths 형식")
+        col_names = [c["name"] for c in table["columns"] if c["name"]]
+        for col in table["columns"]:
+            if not col["name"] or not col["type"]:
+                problems.append(
+                    f"컬럼 {col['name'] or '?'} name/type")
+        for pk in table["primary_key"]:
+            if pk not in col_names:
+                problems.append(f"primary_key {pk} 컬럼 없음")
+        if problems:
+            _finding(
+                findings, "P1", "database-format",
+                f"{db_id} {table['name'] or ''} 테이블 설계가 "
+                f"불완전합니다: {', '.join(problems)}",
+                "테이블 이름·용도·소유 모듈·컬럼(name/type)·기본 키·"
+                "보관 기간을 모두 적으세요")
+        dup_cols = [n for n, cnt in Counter(col_names).items()
+                    if cnt > 1]
+        if dup_cols:
+            _finding(
+                findings, "P1", "database-column-duplicate",
+                f"{db_id} 컬럼 이름 중복: {', '.join(dup_cols)}",
+                "컬럼을 한 번만 정의하세요")
+        for col in table["columns"]:
+            ref = col.get("references") or ""
+            if not ref:
+                continue
+            target_table, _, target_col = ref.partition(".")
+            target = by_name.get(target_table.strip().lower())
+            if target is None or not target_col.strip() or \
+                    target_col.strip() not in [
+                        c["name"] for c in target["columns"]]:
+                _finding(
+                    findings, "P1", "database-reference-dangling",
+                    f"{db_id}.{col['name']} references가 존재하지 "
+                    f"않는 대상을 가리킵니다: {ref}",
+                    "참조 테이블을 database.tables에 등록하고 "
+                    "테이블.컬럼 형식으로 적으세요")
+        for index in table["indexes"]:
+            dangling = [c for c in index["columns"]
+                        if c not in col_names]
+            if not index["name"] or not index["columns"] or dangling:
+                _finding(
+                    findings, "P1", "database-index-dangling",
+                    f"{db_id} 인덱스 {index['name'] or '?'}가 "
+                    f"존재하지 않는 컬럼을 가리킵니다: "
+                    f"{', '.join(dangling) or '(컬럼 없음)'}",
+                    "인덱스 이름과 실제 컬럼 목록을 적으세요")
+        dangling_srs = [r for r in table["srs"]
+                        if r not in req_by_id
+                        or kind_by_id.get(r) != "development"]
+        if dangling_srs:
+            _finding(
+                findings, "P1", "database-srs-dangling",
+                f"{db_id} srs가 존재하지 않는 SRS 서브 태스크를 "
+                f"참조합니다: {', '.join(dangling_srs)}",
+                "실제 SRS ID로 고치세요")
+        linked_srs = set(table["srs"]) | {
+            rid for rid, req in req_by_id.items()
+            if db_id in schema.database_tables_of(req)}
+        if not linked_srs:
+            _finding(
+                findings, "P1", "database-srs-missing",
+                f"{db_id} {table['name']} 테이블에 연결된 SRS가 "
+                "없습니다",
+                "테이블 srs 또는 SRS database_tables로 연결하세요")
+        if not table["migrations"]:
+            _finding(
+                findings, "P1", "database-migration-missing",
+                f"{db_id} {table['name']} 테이블에 마이그레이션이 "
+                "없습니다",
+                "migrations에 MIG- ID·파일 경로·설명·롤백 방법을 "
+                "적으세요. 스키마 변경은 마이그레이션 없이 하지 "
+                "않습니다")
+        for mig in table["migrations"]:
+            mig_problems = []
+            if not schema.valid_id("MIG", mig.get("id")):
+                mig_problems.append("MIG- ID")
+            if not mig["path"] or mig["path"].startswith("/") or \
+                    ".." in mig["path"].split("/"):
+                mig_problems.append("path(프로젝트 상대 경로)")
+            if not mig["description"]:
+                mig_problems.append("description")
+            if not mig["rollback"]:
+                mig_problems.append("rollback(되돌리는 방법)")
+            if mig_problems:
+                _finding(
+                    findings, "P1", "database-migration-format",
+                    f"{db_id} 마이그레이션 {mig.get('id') or '?'}가 "
+                    f"불완전합니다: {', '.join(mig_problems)}",
+                    "MIG-001처럼 ID를 부여하고 파일 경로·설명·롤백을 "
+                    "적으세요")
+            mig_id = mig.get("id")
+            if mig_id and mig_id in seen_migrations:
+                _finding(
+                    findings, "P1", "database-migration-duplicate",
+                    f"마이그레이션 ID 중복: {mig_id}",
+                    "마이그레이션마다 새 MIG- ID를 부여하세요")
+            if mig_id:
+                seen_migrations[mig_id] = mig
+        code_paths = list(table["code_paths"]) + [
+            m["path"] for m in table["migrations"] if m["path"]]
+        if not table["code_paths"]:
+            _finding(
+                findings, "P1", "database-code-paths-missing",
+                f"{db_id} {table['name']} 테이블의 code_paths가 "
+                "없습니다",
+                "모델·마이그레이션 파일 경로를 code_paths에 적어 "
+                "코드 변경 영향 추적과 연결하세요")
+        if project_dir:
+            for path in code_paths:
+                if path.endswith("/"):
+                    exists = os.path.isdir(
+                        os.path.join(project_dir, path))
+                else:
+                    exists = os.path.exists(
+                        os.path.join(project_dir, path))
+                if not exists:
+                    _finding(
+                        findings, "P2", "database-code-path-missing",
+                        f"{db_id} 코드 경로가 프로젝트에 없습니다: "
+                        f"{path}",
+                        "아직 만들지 않은 파일이면 구현 SRS에서 "
+                        "만들고, 경로가 바뀌었으면 스펙을 고치세요")
+    # 스냅샷 대비 스키마 변경: 새 마이그레이션 없이 바뀌면 P1.
+    if snapshot_seed is not None:
+        old_tables = {t["id"]: t for t in
+                      schema.normalize_database(
+                          snapshot_seed)["tables"] if t.get("id")}
+        for table in tables:
+            old = old_tables.get(table.get("id") or "")
+            if old is None:
+                continue
+            if schema.table_schema_fingerprint(table) == \
+                    schema.table_schema_fingerprint(old):
+                continue
+            old_migs = {m["id"] for m in old["migrations"]
+                        if m.get("id")} | {
+                            m["path"] for m in old["migrations"]
+                            if m.get("path")}
+            new_migs = [m for m in table["migrations"]
+                        if m.get("id") not in old_migs
+                        and m.get("path") not in old_migs]
+            if not new_migs:
+                _finding(
+                    findings, "P1",
+                    "database-schema-change-without-migration",
+                    f"{table['id']} {table['name']} 스키마가 "
+                    "스냅샷 대비 바뀌었는데 새 마이그레이션이 "
+                    "없습니다",
+                    "변경 마이그레이션을 migrations에 새 MIG- ID와 "
+                    "파일 경로·롤백으로 추가하세요")
+    return findings
+
+
 HIGH_RISK_LEVELS = {"high", "regulated", "sensitive-data"}
 
 
@@ -1844,6 +2125,18 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
     findings += _ac_bdd_findings(seed, req_by_id, kind_by_id)
     findings += _srs_success_findings(seed, req_by_id, kind_by_id)
     findings += _interface_findings(seed, req_by_id, kind_by_id)
+    snapshot_seed = None
+    if project_dir:
+        snap_path = os.path.join(project_dir, ".harness",
+                                 "spec-snapshot.yaml")
+        if os.path.isfile(snap_path):
+            try:
+                snapshot_seed = _load_yaml(snap_path)
+            except Exception:
+                snapshot_seed = None
+    findings += database_findings(
+        seed, req_by_id, kind_by_id, snapshot_seed=snapshot_seed,
+        project_dir=project_dir)
     findings += _perspective_decision_findings(
         seed, req_by_id,
         force_audit=_project_risk(seed, harness_seed)

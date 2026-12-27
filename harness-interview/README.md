@@ -1,6 +1,6 @@
 # harness-interview — 인터뷰로 하네스를 구성하는 메타 스킬
 
-버전 **0.11.1 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
+버전 **0.11.2 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
 
 "하네스 구성해줘" 한 줄로 추측해서 만들지 않습니다.
 **심층 인터뷰**(질문 방식; 기획 범위를 고르는 간이/심층(전체 기획) 인터뷰와는 다름 — 게이트 차원은 한 질문씩, 독립 차원은 frontier 라운드; 가장 약한 차원 공략, 선권고 후 승인/수정/기각,
@@ -15,7 +15,14 @@
 작은 프로젝트는 계약을 생략하고, 쉬운 모드는 용어 없이 묻고 기록만 매핑합니다.
 번호는 RFP-001/SRS-001식으로 분리하고, 구형 REQ-는 읽되 마이그레이션 안내(P2)를 냅니다.
 계약 변경은 `impact_check.py --contract IF-001`로 추적하고, 대시보드에서
-RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SRS마다 `success_goal`+`success_criteria`(SC-, 측정 가능한 문장+verification 검증 방법)로 정확히 적고, 없으면 묻거나 제안하되 제안은 `origin: proposed`·`[제안]`으로 표시합니다. 제안 기준은 구현 시작 전 확정해야 합니다. UX 답변은 design 기록 `ux_answers`나 연결 요구사항에 실제로 있어야 합니다. 기존 seed는 그대로 동작합니다.
+RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SRS마다 `success_goal`+`success_criteria`(SC-, 측정 가능한 문장+verification 검증 방법)로 정확히 적고, 없으면 묻거나 제안하되 제안은 `origin: proposed`·`[제안]`으로 표시합니다. 제안 기준은 구현 시작 전 확정해야 합니다. UX 답변은 design 기록 `ux_answers`나 연결 요구사항에 실제로 있어야 합니다.
+데이터베이스 설계는 최상위 `database.tables`(DB-)에 테이블·컬럼·키·인덱스·
+보관 기간·마이그레이션(MIG-)·코드 경로(code_paths)를 기록하고 SRS
+`database_tables`와 연결합니다. 데이터 없으면 `not_applicable`+사유로
+생략합니다. 중복·끊긴 FK/인덱스/SRS·마이그레이션 누락, 스키마 변경 시
+새 마이그레이션 없음은 req_check P1이고, 테이블·마이그레이션 파일 변경
+영향은 `impact_check.py --database DB-001`로 추적합니다. 대시보드 요구사항 탭 옆 데이터베이스 탭에서 ERD와 테이블 상세를 봅니다(DB 기록 없으면 탭 숨김). 기존 seed는
+그대로 동작합니다.
 
 ## 누가 쓸 수 있나 — 전제 수준
 
@@ -171,9 +178,12 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
   push부터 PR 생성, 단계에 따라 리뷰 요청·CI 체크 대기·자동 머지까지 수행합니다.
   기본값 `none`이면 기존 동작 그대로입니다. GitHub + `gh` CLI 전제이며
   GitLab은 `platform.provider: gitlab`으로 지원합니다 (아래 "PR 자동화" 참고)
-- **CI/CD**: 원격 CI 1스텝 루프는 랄프 `--pr --watch-ci`로 CI를 기다리고,
-  실패 요약(2,000자 이내·비밀 가림)을 보고 기본 1회(최대 2회) 고쳐 같은
-  feature 브랜치에 다시 올립니다(force push 금지). 인프라 실패와 같은 실패
+- **CI/CD**: 원격 CI 1스텝 루프는 랄프 `--pr --watch-ci`로 CI를 기다리고
+  (GitHub `gh pr checks --watch`, GitLab `glab ci status --wait`·실패
+  job 로그 `glab ci trace`), 실패 요약(2,000자 이내·비밀 가림)을 보고
+  기본 1회(최대 2회) 고쳐 같은 feature 브랜치에 다시 올립니다
+  (force push 금지). 수정 후 게이트 변조·리워드 해킹 P1·로컬
+  verify·reviewer PASS를 모두 통과해야 올립니다. 인프라 실패와 같은 실패
   반복은 자동 수정 없이 보고만 합니다. CD는 seed `deployment`
   (target/tool/rollback/measure)에 배포 대상·도구·롤백·측정을 기록하고,
   운영 배포는 위험 수용·승인자·승인 증거 게이트를 거칩니다. 배포 도구는
@@ -201,7 +211,7 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
   `pm.dashboard_on_start`·`dashboard_on_start_consent`는 읽되 무시하고
   경고 후 정리하게 하며, 기존 `scripts/dashboard_on_start.py`와
   SessionStart 배선 잔존은 재렌더/doctor가 감지해 안내합니다 (스크립트
-  자동 삭제 없음). 모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 RFP/SRS 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/SRS·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
+  자동 삭제 없음). 모든 탭(개요·요구사항·데이터베이스·검증·변경이력·에이전트)에서 RFP/SRS 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/SRS·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
   에이전트 탭은 `reports/execution-events.jsonl` 원장을 에이전트별 상태 표·오피스/카드/타임라인으로 보여주고, 같은 대시보드를 로컬 서버(127.0.0.1 전용, 주소만 출력·브라우저 자동 열기 없음. dashboard_server=auto면 세션 시작 자동 실행, off면 수동 `--serve`)에 띄우면 실시간 갱신됩니다 (아래 "요구사항 PM" 참고).
   세션 시작 잔소리(`pm.nag_on_start`: off/summary/detail,
   선권고 summary, 구버전 seed 기본 summary)는 SessionStart 훅에서 기한 초과·장기 차단(3일 이상)·담당 미정·기한
@@ -291,7 +301,7 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
 ```
 harness-interview/
 ├── SKILL.md                          # 메타 스킬 본체 (Phase 0~5, 본문에 버전 표기)
-├── harness-interview-가이드-v0.11.1.html  # 사용 가이드 (zip에 함께 포함)
+├── harness-interview-가이드-v0.11.2.html  # 사용 가이드 (zip에 함께 포함)
 ├── CHANGELOG.md                      # 버전별 변경 내역
 ├── LICENSE                           # MIT
 ├── references/
@@ -333,7 +343,7 @@ harness-interview/
 │   ├── harness-seed.example.yaml      # MSA 예시 seed
 │   ├── spec-seed.example.yaml         # 스펙 인터뷰 예시 seed
 │   └── tasks.example.yaml             # 랄프 루프 작업 원장 예시
-└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 1000개)
+└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 1030개)
     ├── test_harness.py
     ├── test_audit_remediation.py
     ├── test_perspective_questions.py
@@ -343,6 +353,8 @@ harness-interview/
     ├── test_rfp_srs_bdd.py     # RFP-SRS-인터페이스 계약-BDD 테스트 12개
     ├── test_srs_numbering.py   # RFP/SRS 번호·구형 REQ 호환 테스트 7개
     ├── test_spec_quality_gates.py  # UX 답변·제안 기준·측정 우회 게이트 테스트 13개
+    ├── test_database_design.py  # DB 설계·검증·코드 연관성·관계도 탭 테스트 15개
+    ├── test_recommended_fixes.py  # 선권고·r2·r3 수정(브랜치 가드·CI 루프 게이트·가림) 테스트 24개
     ├── test_perspectives.py    # v0.10.0 조건부 관점·기록·결정 로그 테스트 21개
     ├── test_impact.py          # v0.10.0 영향 목록 검사 테스트 15개
     ├── test_code_map.py        # 코드 지도·SpannerCG 선택지 테스트 19개
@@ -879,26 +891,27 @@ HTML 대시보드 (`--html [경로]`, basic/full):
   이벤트가 없으면 "기록 없음"입니다. `--serve`에서는 상단 에이전트
   목록도 에이전트 탭과 함께 polling으로 갱신됩니다.
 - 한 화면에 다 넣지 않고 탭으로 나눕니다 (기본 개요, 키보드 화살표 이동
-  가능). 탭은 개요/요구사항/진척율/검증/변경이력/에이전트/그래프입니다.
-  개요·요구사항·진척율은 상시 표시하고, 검증·변경이력·에이전트·그래프는
+  가능). 탭은 개요/요구사항/데이터베이스/검증/변경이력/에이전트입니다.
+  개요·요구사항은 상시 표시하고, 데이터베이스·변경이력·에이전트는
   해당 기록이 있을 때만 표시하며 기록이 없으면 숨깁니다(기록이 생기면 다시 표시).
-  개요는 현재 진행 단계·진척율 요약·에이전트 상태 요약과 오늘 할 일
-  (기한 초과·차단·임박), 요구사항 탭은 전체 목록·담당자 필터·
-  RFP/SRS 문서/PR 링크와 상세, 진척율 탭은 상태별 건수·완료율·담당자별
-  진척율·마일스톤 남은 가중치·잔여 일수·차단 기간(며칠째), 검증 탭은
+  검증 탭은 관계 그래프 때문에 요구사항이 있으면 검증 기록이 없어도 표시합니다.
+  개요는 현재 진행 단계·진척율·에이전트 상태 요약, 오늘 할 일
+  (기한 초과·차단·임박), 상태별 건수·마일스톤·차단 현황·담당자별
+  진척율(완료율 중복 표시 없음), 요구사항 탭은 전체 목록·담당자 필터·
+  RFP/SRS 문서/PR 링크와 상세, 데이터베이스 탭은 ERD와
+  테이블 상세(DB 기록 없으면 숨김), 검증 탭은
   마지막 verify 실행 시점·결과·커밋(기록 없으면 "기록 없음", 7일 넘으면
   오래됨 경고)과 verify·게이트·리워드 해킹 검사 기록(없으면 기록 없음),
   SRS별 수용 기준·테스트·verify 연결·완료 증거(done인데 links.pr·verify
   기록이 모두 없으면 "증거 없음")·TDD 증거 유무, 변경이력 탭은 스냅샷
   대비 원장·스펙 최근 변경 요약을, 에이전트 탭은 에이전트별 상태
   (맡은 요구사항·마지막 이벤트)와 실행 이벤트 원장의 오피스/카드/
-  타임라인을, 그래프 탭은
-  RFP/SRS·마일스톤·담당자 노드와 소속·담당·파생(derived_from) 연결을
-  인라인 SVG로 보여줍니다 (결정적 열 배치, 노드 드래그·확대/축소·
+  타임라인을 보여줍니다. 검증 탭에는 관계 그래프(RFP/SRS·마일스톤·담당자
+  노드와 소속·담당·파생 연결)도 인라인 SVG로 함께 들어갑니다 (결정적 열 배치, 노드 드래그·확대/축소·
   검색·타입 필터·호버 연결 강조·선택 상세, 연결 없는 RFP/SRS는
   추적 끊김으로 구분, 노드 400개 상한 경고). derived_from은 실제
   RFP/SRS ID와 일치할 때만 요구사항 간 연결로 그립니다.
-- 모든 탭(개요·요구사항·진척율·검증·변경이력·에이전트·그래프)에서 RFP/SRS 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/SRS·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
+- 모든 탭(개요·요구사항·데이터베이스·검증·변경이력·에이전트)에서 RFP/SRS 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/SRS·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
 - 선택 필드(없으면 표시하지 않음, 기존 파일 호환): RFP/SRS의
   `links: {doc, pr}`(또는 `doc_url`/`pr_url`), `blocked_since`(차단
   시작일), `blocked_reason`(차단 사유), `tests`/`verify`(연결 기록),
@@ -922,7 +935,7 @@ SessionStart 배선이 남아 있으면 재렌더/doctor가 잔존으로 감지�
 에이전트 탭과 로컬 서버 (basic/full):
 
 - 별도 대시보드가 아닙니다. 실행되는 건 서버 프로세스 하나뿐이고,
-  같은 대시보드(탭 개요·요구사항·진척율·검증·변경이력·에이전트·그래프)를 주소로 접속해 봅니다.
+  같은 대시보드(탭 개요·요구사항·데이터베이스·검증·변경이력·에이전트)를 주소로 접속해 봅니다.
 - 정적 파일 vs 서버 접속: `--html`은 생성 시점 스냅샷이라 실시간이
   아닙니다. 서버는 같은 대시보드를 `127.0.0.1`에만 바인딩하고
   주소(기본 `http://127.0.0.1:8765/`)만 출력하며 브라우저를 자동으로
@@ -1299,8 +1312,10 @@ Windows `.cmd` 래퍼(npm `codex.cmd` 포함)의 `%*`는 여러 줄 인자를 �
 브랜치 가드: 베이스 브랜치(seed `pr.base_branch`, 기본 main)에서
 `--commit`/`--pr`을 실행하면 거부합니다(dry-run은 경고만). feature
 브랜치에서 실행하세요. `--pr --watch-ci`를 붙이면 PR/MR의 원격 CI를
-기다리고, 실패하면 요약(2,000자 이내·비밀 가림)을 근거로 기본 1회
-(최대 2회, `--ci-fix-attempts`) 고쳐 로컬 verify 후 같은 feature
+기다리고(GitLab은 `glab ci status --wait`, 실패 로그는 `glab ci trace`),
+실패하면 요약(2,000자 이내·비밀 가림)을 근거로 기본 1회
+(최대 2회, `--ci-fix-attempts`) 고쳐 게이트 변조·리워드 해킹 P1·
+로컬 verify·reviewer PASS를 모두 통과한 뒤 같은 feature
 브랜치에 다시 올립니다(force push 금지). 인프라 실패와 같은 실패
 반복은 자동 수정 없이 보고만 합니다.
 
@@ -1358,7 +1373,7 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
   `interview.decisions`에 permission/verification 근거가 없거나,
   샌드박스를 끄거나 deny를 비웠는데 `interview.risk_acceptance`가 없는 경우입니다.
   seed에 근거와 위험 수용 사유를 채워 넣으면 됩니다. seed 형식 자체의
-  `version: 1`은 패키지 버전(현재 0.11.1)과 별개의 seed 스키마 버전입니다.
+  `version: 1`은 패키지 버전(현재 0.11.2)과 별개의 seed 스키마 버전입니다.
 - 구버전 seed에 `targets`가 없으면 claude-code만으로 간주합니다.
   `verification.tdd` 값이 있으면 확정된 값으로 보고 다시 묻지 않으며,
   없으면 미확정으로 보고 생성 문서에 구현 착수 전 TDD 모드 선택 안내가

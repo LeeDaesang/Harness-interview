@@ -29,7 +29,7 @@ reviewer 독립 검증이 잡는다. 목록이 비었다고 영향이 없는 것
 
 usage: impact_check.py [--project-dir .] [--base HEAD]
                        [--spec-seed spec-seed.yaml] [--json]
-                       [--files 변경파일 ...]
+                       [--files 변경파일 ...] [--contract IF-...] [--database DB-...]
 목록 표시는 차단이 아니라서 발견 여부와 무관하게 exit 0,
 잘못된 입력이면 exit 2.
 """
@@ -55,7 +55,7 @@ LIMIT = ("한계: code_paths가 비어 있는 SRS와, 공유 라이브러리 등
 
 VIA_LABELS = {"direct": "직접", "depends_on": "의존",
               "planning": "기획 연결", "graph": "그래프 추론",
-              "contract": "계약 변경"}
+              "contract": "계약 변경", "database": "DB 변경"}
 
 
 class KoreanArgumentParser(argparse.ArgumentParser):
@@ -121,7 +121,8 @@ def _tests_of(req):
     return out
 
 
-def analyze(changed_files, seed, code_map=None, contracts=None):
+def analyze(changed_files, seed, code_map=None, contracts=None,
+            database_tables=None):
     """변경 파일 목록과 spec-seed dict로 영향 목록을 만든다 (순수 함수)."""
     changed = []
     for path in changed_files or []:
@@ -309,8 +310,47 @@ def analyze(changed_files, seed, code_map=None, contracts=None):
             "srs": impact["srs"], "rfp": impact["rfp"],
             "bdd_scenarios": impact["bdd_scenarios"]})
 
-    order = {"direct": 0, "contract": 1, "depends_on": 2,
-             "planning": 3, "graph": 4}
+    # DB 변경: --database 지정 또는 테이블 code_paths·마이그레이션
+    # 파일 변경. 영향 SRS는 테이블 srs·SRS database_tables·소유 모듈.
+    table_ids = [str(c).strip() for c in (database_tables or [])
+                 if str(c).strip()]
+    table_by_id = {t["id"]: t for t in
+                   schema.normalize_database(seed)["tables"]
+                   if t.get("id")}
+    for db_id, table in table_by_id.items():
+        paths = list(table["code_paths"]) + [
+            m["path"] for m in table["migrations"] if m["path"]]
+        if db_id not in table_ids and any(
+                schema.code_path_matches(cp, f)
+                for cp in paths for f in changed):
+            table_ids.append(db_id)
+            matched_files.update(
+                f for f in changed
+                if any(schema.code_path_matches(cp, f)
+                       for cp in paths))
+    database_results = []
+    for db_id in table_ids:
+        table = table_by_id.get(db_id)
+        if not table:
+            database_results.append(
+                {"id": db_id, "unknown": True, "srs": [], "rfp": []})
+            continue
+        impact = schema.database_impact(seed, [db_id])
+        for rid in impact["srs"]:
+            mark(rid, "database")
+            entry(rid).setdefault("database_tables", [])
+            if db_id not in entry(rid)["database_tables"]:
+                entry(rid)["database_tables"].append(db_id)
+        for rid in impact["rfp"]:
+            mark(rid, "planning")
+        database_results.append({
+            "id": db_id, "name": table["name"],
+            "owner_module": table["owner_module"],
+            "srs": impact["srs"], "rfp": impact["rfp"],
+            "code_paths": table["code_paths"],
+            "migrations": [m["path"] for m in table["migrations"]]})
+    order = {"direct": 0, "contract": 1, "database": 2,
+             "depends_on": 3, "planning": 4, "graph": 5}
     items = sorted(
         impacted.values(),
         key=lambda i: (min(order[v] for v in i["via"]), i["id"]))
@@ -320,6 +360,7 @@ def analyze(changed_files, seed, code_map=None, contracts=None):
         "unmatched_files": [f for f in changed if f not in matched_files],
         "without_code_paths": without,
         "contracts": contract_results,
+        "database_tables": database_results,
         "code_map": code_map_info,
         "limit": LIMIT,
     }
@@ -362,9 +403,15 @@ def format_note(result):
             f"계약 {contract['id']} 영향 SRS "
             f"{', '.join(contract.get('srs') or []) or '없음'}"
             + (f", BDD 시나리오 {scenarios}" if scenarios else ""))
+    database_bits = []
+    for table in result.get("database_tables") or []:
+        database_bits.append(
+            f"DB 테이블 {table['id']}({table.get('name') or ''}) "
+            f"영향 SRS {', '.join(table.get('srs') or []) or '없음'}")
     note = (" 영향 목록 검사(impact_check, 자동 수정 없음 — 목록만): "
             + ", ".join(bits)
             + (". " + "; ".join(contract_bits) if contract_bits else "")
+            + (". " + "; ".join(database_bits) if database_bits else "")
             + ". 이 SRS들의 수용 기준과 연결 테스트가 이번 변경으로 "
               "깨지지 않았는지 직접 확인하라. code_paths 밖 간접 의존은 "
               "목록에 없으므로 diff를 직접 읽어 보완하라.")
@@ -454,6 +501,9 @@ def main(argv=None):
     parser.add_argument("--contract", nargs="*", default=None,
                         help="변경된 인터페이스 계약 ID (예: IF-001). "
                              "영향 SRS와 연결 BDD 시나리오를 추적한다")
+    parser.add_argument("--database", nargs="*", default=None,
+                        help="변경된 DB 테이블 ID (예: DB-001). "
+                             "영향 SRS와 연결 RFP를 추적한다")
     parser.add_argument("--json", action="store_true", help="JSON으로 출력")
     args = parser.parse_args(argv)
     root = os.path.abspath(args.project_dir)
@@ -482,7 +532,8 @@ def main(argv=None):
             return 2
     code_map_arg = load_code_map_arg(root)
     result = analyze(changed, seed, code_map=code_map_arg,
-                     contracts=args.contract)
+                     contracts=args.contract,
+                     database_tables=args.database)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
@@ -514,6 +565,20 @@ def main(argv=None):
         print("- 연결 BDD 시나리오: "
               + (", ".join(f"{s['id']}({s['req_id']})"
                            for s in scenarios) or "없음"))
+    for table in result.get("database_tables") or []:
+        print(f"\n## DB 테이블 {table['id']} {table.get('name') or ''}")
+        if table.get("unknown"):
+            print("- 알 수 없는 테이블 ID입니다 (database.tables에 없음)")
+            continue
+        print(f"- 소유 모듈: {table.get('owner_module') or ''}")
+        print("- 영향 SRS: "
+              + (", ".join(table.get("srs") or []) or "없음"))
+        print("- 연결 RFP: "
+              + (", ".join(table.get("rfp") or []) or "없음"))
+        print("- 코드 경로: "
+              + (", ".join(table.get("code_paths") or []) or "없음"))
+        print("- 마이그레이션: "
+              + (", ".join(table.get("migrations") or []) or "없음"))
     for item in result["impacted"]:
         via = "/".join(VIA_LABELS[v] for v in item["via"])
         print(f"\n## {item['id']} {item['title']} [{via}]")

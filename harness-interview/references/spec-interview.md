@@ -15,7 +15,7 @@
 | scope | 0.16 | 이번 범위 / 범위 밖 (명시적으로) |
 | functional | 0.16 | 핵심 기능 목록과 우선순위 (MVP 경계) |
 | nonfunctional | 0.12 | 성능·보안·가용성·규제 제약 |
-| architecture | 0.10 | 시스템 경계, 외부 연동, 데이터 소유권 |
+| architecture | 0.10 | 시스템 경계, 외부 연동, 데이터 소유권·데이터베이스 설계 |
 | infrastructure | 0.10 | 배포 환경(클라우드/온프레미스/AKS/VM), 네트워크, IaC, CI/CD, 관측성, 백업·재해복구, 비용 상한 |
 | acceptance | 0.08 | 완료 판정 기준 (측정 가능하게, v0.10.0 구조화 AC) |
 
@@ -122,6 +122,12 @@ problem/scope 최소 점수는 open_questions로도 우회할 수 없다.
   `interview.approval_evidence`)를 연결한 뒤에야 렌더된다 (없으면 거부).
 - 범위 밖 항목은 명시적으로 적는다. 안 적으면 나중에 범위 크리프가 된다.
 - 아키텍처 결정은 대안과 기각 사유까지 기록해 ADR 후보로 남긴다.
+- 데이터 신호(저장·조회·이력·마이그레이션)가 있으면 테이블·컬럼·키·
+  인덱스·보관 기간·마이그레이션·코드 경로를 대표 질문으로 확정해
+  최상위 `database.tables`(DB-, 마이그레이션 MIG-)에 기록하고,
+  SRS는 `database_tables: [DB-001]`로 연결한다. 저장하지 않으면
+  `database.decision: not_applicable`과 사유를 남긴다. 스키마 변경은
+  새 마이그레이션 없이 하지 않는다(req_check P1).
 - 요구사항 보완은 여섯 관점(기획/개발자/설계자/인프라/품질/보안) 대표 질문과
   확장 제안 방식으로 한다 (`references/perspective-expansion.md`).
   관점마다 대표 질문 1~2개만 frontier로 묻고(총 6~12개), 답변에서

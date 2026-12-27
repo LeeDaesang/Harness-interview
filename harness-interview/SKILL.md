@@ -10,7 +10,7 @@ license: MIT
 먼저 인터뷰로 "어떤 하네스가 필요한가"를 확정하고, 그 결정을 `harness-seed.yaml`에
 결정화한 뒤, 승인 게이트를 거쳐 결정적 템플릿으로 생성한다.
 
-버전: 0.11.1 (파일럿 단계 — 트리거 실세션 미실측) (변경 내역은 패키지의 `CHANGELOG.md` 참고.
+버전: 0.11.2 (파일럿 단계 — 트리거 실세션 미실측) (변경 내역은 패키지의 `CHANGELOG.md` 참고.
 frontmatter에는 스킬 스펙에 없는 버전 필드를 넣지 않고 본문에 표기한다.
 라이선스는 frontmatter `license: MIT`(SPDX 식별자)이며 원문은 패키지의 `LICENSE`를 따른다.)
 Windows에서는 생성 훅용 `python3` 별칭이 실제 Python 3.8+로 실행되어야 하고 PATH에 Git Bash의 `bash`가 필요합니다. doctor가 두 명령을 실제로 실행해 깨진 shim을 경고합니다.
@@ -449,8 +449,21 @@ TDD 개발 순으로 간다.
   같은 목록이 나온다. 대시보드 요구사항 탭에서 RFP 아래 SRS,
   계약 칩, 계약 클릭 상세 팝업(연산·이벤트, 요청·응답·오류,
   BDD 시나리오)을 확인한다.
-- `interfaces`/`covers`/`modules`가 없는 기존 프로젝트는 그대로
-  동작한다.
+- **데이터베이스 설계**: 데이터 신호가 있으면 최상위 `database`에
+  `decision: required`와 `tables`를 적는다. 테이블(`DB-001`)마다
+  이름·용도·소유 모듈·연결 SRS·컬럼(name/type/nullable/PK/unique/
+  references)·인덱스·보관 기간(retention)·코드 경로(code_paths:
+  모델·마이그레이션 파일)·마이그레이션(`MIG-001`, path/설명/롤백)을
+  기록하고, SRS는 `database_tables: [DB-001]`로 역연결한다.
+  데이터 없는 프로젝트는 `decision: not_applicable`과 사유로
+  생략한다. 중복·끊긴 FK/인덱스/SRS 참조·마이그레이션/코드 경로
+  누락, 스냅샷 대비 스키마 변경인데 새 마이그레이션이 없으면
+  req_check P1이다. 테이블·마이그레이션 파일이 바뀌면
+  `impact_check.py --database DB-001`(또는 변경 파일 자동 감지)로
+  영향 SRS·RFP를 추적한다. 대시보드 요구사항 탭 옆
+  데이터베이스 탭에서 ERD와 테이블 상세를 본다(DB 기록 없으면 탭 숨김).
+- `interfaces`/`covers`/`modules`/`database`가 없는 기존 프로젝트는
+  그대로 동작한다(데이터 신호만 있으면 P2 안내).
 
 ## 요구사항 증분 작업 — 신규 생성(Interview Me) / 적합성 점검(Grill Me)
 
@@ -950,7 +963,7 @@ OpenCode: `.opencode/skills/harness-interview` 또는 `~/.config/opencode/skills
   `off`로 끌 수 있다. 실행 이벤트 원장
   (`reports/execution-events.jsonl`)에는 프롬프트 본문·비밀·파일 내용을
   기록하지 않는다.
-  원격 CI 루프는 랄프 `--pr --watch-ci`(수정 상한 기본 1·최대 2, 실패 요약 2,000자·비밀 가림, 인프라 실패 보고만, force push 금지)이며 스펙 확정 게이트에서 켤지 묻는다(쉬운 모드·프리셋은 1회로 접음). CD는 대표 질문 하나로 seed `deployment`(target/tool/rollback/measure)에 기록하고, 운영 배포는 위험 수용·승인자·승인 증거 게이트를 거친다. 배포 도구는 새로 만들지 않는다.
+  원격 CI 루프는 랄프 `--pr --watch-ci`(GitHub `gh pr checks --watch`, GitLab `glab ci status --wait`로 기다리고 실패 job 로그를 `glab ci trace`로 수집, 수정 상한 기본 1·최대 2, 실패 요약 2,000자·비밀 가림, 수정 후 게이트 변조·리워드 해킹 P1·verify·reviewer PASS를 모두 통과해야 재Push, 인프라 실패 보고만, force push 금지)이며 실행할 때 CLI 플래그로만 켠다(seed·게이트 기록 없음). CD는 대표 질문 하나로 seed `deployment`(target/tool/rollback/measure)에 기록하고, 운영 배포는 위험 수용·승인자·승인 증거 게이트를 거친다. 배포 도구는 새로 만들지 않는다.
   Issues 연동(full)은 `platform.provider`의 GitHub(`gh`)/GitLab(`glab`) 전제이며 Jira는 지원하지 않고 토큰은 저장하지 않는다. 실제 gh/glab 이슈 생성 실환경은 미검증이고 dry-run·목(mock)
   검증만 했으며, 라벨/마일스톤은 레포에 미리 있어야 한다. 사용 전
   `sync_issues.py`(기본 dry-run)로 실행될 명령을 먼저 본다.

@@ -100,7 +100,8 @@ requirements:
     scope_out: ["결제 승인 자체는 PG 연동 SRS 범위, 쿠폰 적용 제외"]
     policy_rules: [{id: POL-001, text: "중복 요청은 멱등 키로 1건만 생성"}]
     exceptions: [{id: EXC-001, text: "재고 부족 시 409"}, {id: EXC-002, text: "중복 요청은 기존 주문을 반환"}]  # SRS 필수 (없으면 req_check P1)
-    code_paths: ["src/order/create.py"]  # 관련 파일 경로 (선택). impact_check가 변경 파일→영향 REQ 역추적에 쓴다. 디렉터리 접두사는 끝 슬래시
+    code_paths: ["src/order/create.py"]
+    database_tables: ["DB-001"]  # 연결 DB 테이블 (database.tables DB- ID)  # 관련 파일 경로 (선택). impact_check가 변경 파일→영향 REQ 역추적에 쓴다. 디렉터리 접두사는 끝 슬래시
     # planning_trace: "지표 '주문 누락률 월 0.1% 이하' → 수용 기준 '201과 주문 ID 반환'"  # 기획→개발 대응 기록 (선택)
     # 선택 필드 (대시보드 표시용, 없으면 표시 안 함):
     # links: {doc: "docs/adr/0001-order.md", pr: "https://github.com/example-org/example-repo/pull/12"}
@@ -138,6 +139,7 @@ requirements:
     policy_rules: [{id: POL-002, text: "본인 주문만 조회 가능, 운영자는 전체 조회"}]
     exceptions: [{id: EXC-003, text: "없는 주문은 404"}, {id: EXC-004, text: "권한 없음도 존재를 숨겨 404"}]
     code_paths: ["src/order/read.py"]
+    database_tables: ["DB-001"]
     derived_from: "보안 관점 확장 제안: 개인정보 포함"  # 확장 제안에서 파생된 SRS 출처 (선택)
 # 인터페이스 계약: 제공 모듈→계약→사용 모듈, 연산·이벤트별 요청·응답·오류.
 # BDD 시나리오는 AC interfaces로 이 계약을 검증할 뿐 계약 정의가 아니다.
@@ -211,6 +213,44 @@ interfaces:
 # 비기능: 측정 기준 포함 + 관련 SRS ID 표기 관행 (예: "SRS-001: ...")
 # 성능 항목은 {metric, budget, tolerance} 구조로 허용 회귀 범위를 기록할 수 있다.
 # budget=목표 상한, tolerance=감수할 저하 상한. 수치 포함 문자열도 상한으로 인정.
+# 데이터베이스 설계: 데이터 신호가 있으면 테이블·컬럼·키·인덱스·
+# 마이그레이션·보관 기간을 구조로 기록하고 SRS·코드 경로와 연결한다.
+# 데이터 없는 프로젝트는 decision: not_applicable + reason으로 생략.
+# 스키마 변경은 새 마이그레이션(MIG-) 없이 하지 않는다 (req_check P1).
+database:
+  decision: required
+  tables:
+    - id: DB-001
+      name: orders
+      title: "주문"
+      purpose: "주문 원장 저장"
+      owner_module: order
+      srs: ["SRS-001", "SRS-002"]
+      columns:
+        - {name: id, type: bigint, primary_key: true, nullable: false}
+        - {name: customer_id, type: bigint, nullable: false, references: "customers.id"}
+        - {name: idempotency_key, type: "varchar(64)", nullable: false, unique: true}
+        - {name: status, type: "varchar(32)", nullable: false}
+        - {name: created_at, type: timestamptz, nullable: false}
+      indexes:
+        - {name: idx_orders_customer_created, columns: ["customer_id", "created_at"]}
+      retention: "5년 보관 후 익명화"
+      code_paths: ["src/order/models.py", "db/migrations/"]
+      migrations:
+        - {id: MIG-001, path: "db/migrations/0001_orders.sql", description: "orders 테이블 생성", rollback: "orders 테이블 삭제"}
+    - id: DB-002
+      name: customers
+      title: "고객"
+      purpose: "고객 식별자 저장"
+      owner_module: order
+      srs: ["SRS-001"]
+      columns:
+        - {name: id, type: bigint, primary_key: true, nullable: false}
+      retention: "탈퇴 후 30일 보관 후 삭제"
+      code_paths: ["src/order/models.py", "db/migrations/"]
+      migrations:
+        - {id: MIG-002, path: "db/migrations/0000_customers.sql", description: "customers 테이블 생성", rollback: "customers 테이블 삭제"}
+
 interview:
   ux_depth: simple
   ux_design_skill: auto

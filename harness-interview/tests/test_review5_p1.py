@@ -23,7 +23,10 @@ def read(rel):
 
 
 def read_outside(name):
-    path = os.path.join(OUTSIDE, name)
+    # 패키지 안(가이드 동봉)을 먼저 보고, 없으면 바깥 산출물을 본다.
+    path = os.path.join(ROOT, name)
+    if not os.path.exists(path):
+        path = os.path.join(OUTSIDE, name)
     if not os.path.exists(path):
         return None
     with open(path, encoding="utf-8") as fh:

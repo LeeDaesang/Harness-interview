@@ -58,7 +58,7 @@ class SkillPointerDietTest(unittest.TestCase):
         gen = read("references", "generation-rules.md")
         # SKILL에서 뺀 상세는 references가 원본으로 보유한다
         self.assertIn("--accept-preserved", gen)
-        self.assertIn("개요/요구사항/진척율", gen)
+        self.assertIn("개요/요구사항/데이터베이스/검증", gen)
         create = read("references", "requirement-create.md")
         self.assertIn("RFP 요구사항은 구현 대상이 아니다", create)
 

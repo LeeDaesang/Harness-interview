@@ -59,6 +59,16 @@ RFP 요구사항에서 비어 있으면 req_check가 P2로 경고한다(차단 �
 있는데 수치 상한이 없으면 req_check P2다. 구형 문자열 비기능에 수치가
 있으면 상한 기록으로 인정한다.
 
+데이터베이스 설계: 데이터 신호가 있는 프로젝트는 최상위 database에
+decision(required|not_applicable+reason)과 tables를 기록한다.
+테이블(DB-)마다 name·purpose·owner_module·srs 연결·columns
+(name/type/nullable/primary_key/unique/references)·indexes·
+retention(보관 기간)·code_paths(모델·마이그레이션 파일)·
+migrations(MIG-, path/description/rollback)를 적는다.
+SRS는 database_tables: [DB-]로 역연결한다. 데이터 없는 프로젝트는
+decision: not_applicable과 사유로 생략한다. 스냅샷 대비 스키마가
+바뀌면 새 마이그레이션이 있어야 한다(req_check P1).
+
 영향 추적: REQ 선택 필드 code_paths에 관련 파일 경로(프로젝트 상대
 경로, 디렉터리 접두사는 끝 슬래시)를 기록하면 impact_check.py가
 git diff 변경 파일에서 영향 REQ를 역추적한다. 없으면 그 REQ는
@@ -99,7 +109,8 @@ BDD_SIGNALS = ("권한", "인가", "역할", "본인", "타인", "운영자", "�
                "화면 상태")
 ID_PREFIXES = {"AC": "acceptance", "POL": "policy", "MET": "metric",
                "EXC": "exception", "TEST": "test", "IF": "interface",
-               "SC": "success_criterion"}
+               "SC": "success_criterion", "DB": "database_table",
+               "MIG": "migration"}
 _ID_RE = {prefix: re.compile(r"^" + prefix + r"-[A-Za-z0-9][\w-]*$")
           for prefix in ID_PREFIXES}
 _TEXT_KEYS = ("text", "rule", "metric", "description", "title", "name")
@@ -1216,6 +1227,259 @@ def contract_impact(seed, interface_ids):
                 rfp_ids.append(ref)
     return {"interfaces": wanted, "srs": srs_ids,
             "rfp": sorted(rfp_ids), "bdd_scenarios": scenarios}
+
+
+
+# 데이터베이스 설계. 최상위 database: {decision, reason, tables}.
+# decision required면 tables 필수, not_applicable이면 reason 필수·
+# tables 없음. decision이 없고 tables만 있으면 required로 본다.
+# 테이블은 SRS(srs 필드)와 코드(code_paths·migrations path) 양쪽에
+# 연결된다. SRS database_tables가 역연결이다.
+DATABASE_DECISIONS = ("required", "not_applicable")
+_DATABASE_DECISION_ALIASES = {
+    "required": "required", "필요": "required",
+    "not_applicable": "not_applicable", "해당 없음": "not_applicable",
+    "해당없음": "not_applicable", "none": "not_applicable",
+}
+
+
+def _bool_value(value):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ("true", "yes", "1", "예")
+    return bool(value)
+
+
+def _column_list(value):
+    if value is None:
+        return []
+    if isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return [{"name": "", "type": "", "raw": value}]
+    out = []
+    for item in value:
+        if not isinstance(item, dict):
+            out.append({"name": str(item).strip(), "type": "",
+                        "nullable": None, "primary_key": False,
+                        "unique": False, "references": "",
+                        "description": "", "raw": item})
+            continue
+        nullable = item.get("nullable")
+        if nullable is None and item.get("not_null") is not None:
+            nullable = not _bool_value(item.get("not_null"))
+        out.append({
+            "name": str(item.get("name") or "").strip(),
+            "type": str(item.get("type") or "").strip(),
+            "nullable": _bool_value(nullable)
+            if nullable is not None else None,
+            "primary_key": _bool_value(
+                item.get("primary_key") or item.get("pk")),
+            "unique": _bool_value(item.get("unique")),
+            "references": str(item.get("references")
+                              or item.get("foreign_key")
+                              or item.get("fk") or "").strip(),
+            "description": str(item.get("description")
+                               or item.get("comment") or "").strip(),
+        })
+    return out
+
+
+def _index_list(value):
+    if value is None:
+        return []
+    if isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return [{"name": "", "columns": [], "unique": False,
+                 "raw": value}]
+    out = []
+    for item in value:
+        if not isinstance(item, dict):
+            out.append({"name": str(item).strip(), "columns": [],
+                        "unique": False, "raw": item})
+            continue
+        out.append({
+            "name": str(item.get("name") or "").strip(),
+            "columns": _str_list(item.get("columns")
+                                 or item.get("column")),
+            "unique": _bool_value(item.get("unique")),
+        })
+    return out
+
+
+def _migration_list(value):
+    if value is None:
+        return []
+    if isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return [{"id": None, "path": "", "description": "",
+                 "rollback": "", "raw": value}]
+    out = []
+    for item in value:
+        if not isinstance(item, dict):
+            out.append({"id": None, "path": str(item).strip(),
+                        "description": "", "rollback": "",
+                        "raw": item})
+            continue
+        out.append({
+            "id": str(item["id"]).strip() if item.get("id") else None,
+            "path": str(item.get("path") or item.get("file")
+                        or "").strip().replace("\\", "/"),
+            "description": str(item.get("description")
+                               or item.get("title") or "").strip(),
+            "rollback": str(item.get("rollback") or "").strip(),
+        })
+    return out
+
+
+def _retention_text(value):
+    if isinstance(value, dict):
+        bits = [str(value.get(k) or "").strip()
+                for k in ("period", "duration", "action", "reason")]
+        return " ".join(b for b in bits if b)
+    return str(value or "").strip()
+
+
+def normalize_database(seed):
+    """최상위 database 정규화. 없으면 decision None·tables 빈 목록."""
+    empty = {"decision": None, "decision_raw": None, "reason": "",
+             "tables": [], "present": False, "raw": None}
+    if not isinstance(seed, dict) or seed.get("database") is None:
+        return empty
+    value = seed.get("database")
+    if isinstance(value, (list, tuple)):
+        value = {"tables": list(value)}
+    if not isinstance(value, dict):
+        return {**empty, "present": True, "raw": value}
+    tables_raw = value.get("tables")
+    if tables_raw is None:
+        tables_raw = value.get("table")
+    if isinstance(tables_raw, dict):
+        tables_raw = [tables_raw]
+    tables = []
+    if isinstance(tables_raw, (list, tuple)):
+        for item in tables_raw:
+            if not isinstance(item, dict):
+                tables.append({
+                    "id": None, "name": str(item).strip(), "title": "",
+                    "purpose": "", "owner_module": "", "modules": [],
+                    "srs": [], "columns": [], "primary_key": [],
+                    "indexes": [], "retention": "", "code_paths": [],
+                    "code_paths_raw": None, "migrations": [],
+                    "raw": item})
+                continue
+            columns = _column_list(item.get("columns")
+                                   or item.get("column"))
+            primary_key = _str_list(item.get("primary_key")
+                                    or item.get("pk"))
+            for col in columns:
+                if col.get("primary_key") \
+                        and col["name"] not in primary_key:
+                    primary_key.append(col["name"])
+            modules = _str_list(item.get("modules")
+                                or item.get("module"))
+            owner_module = str(item.get("owner_module")
+                               or item.get("owner") or "").strip()
+            if owner_module and owner_module not in modules:
+                modules.insert(0, owner_module)
+            tables.append({
+                "id": str(item["id"]).strip() if item.get("id") else None,
+                "name": str(item.get("name") or item.get("table")
+                            or "").strip(),
+                "title": str(item.get("title") or "").strip(),
+                "purpose": str(item.get("purpose")
+                               or item.get("description") or "").strip(),
+                "owner_module": owner_module or (modules[0]
+                                                 if modules else ""),
+                "modules": modules,
+                "srs": _str_list(item.get("srs")
+                                 or item.get("requirements")),
+                "columns": columns,
+                "primary_key": primary_key,
+                "indexes": _index_list(item.get("indexes")
+                                       or item.get("index")),
+                "retention": _retention_text(
+                    item.get("retention")
+                    or item.get("retention_period")),
+                "code_paths": normalize_code_paths(
+                    item.get("code_paths")),
+                "code_paths_raw": item.get("code_paths"),
+                "migrations": _migration_list(item.get("migrations")
+                                              or item.get("migration")),
+            })
+    decision_raw = value.get("decision")
+    decision = _DATABASE_DECISION_ALIASES.get(
+        str(decision_raw or "").strip().lower())
+    if decision is None and tables:
+        decision = "required"
+    return {"decision": decision, "decision_raw": decision_raw,
+            "reason": str(value.get("reason") or "").strip(),
+            "tables": tables, "present": True,
+            "tables_raw": tables_raw}
+
+
+def database_tables_of(req):
+    """SRS가 연결한 DB 테이블 ID 목록 (database_tables)."""
+    if not isinstance(req, dict):
+        return []
+    return _str_list(req.get("database_tables")
+                     or req.get("database_table"))
+
+
+def table_schema_fingerprint(table):
+    """스키마 변경 비교용 지문: 컬럼·키·인덱스·보관 기간."""
+    cols = tuple(sorted(
+        (c["name"], c["type"], c["nullable"], c["primary_key"],
+         c["unique"], c["references"])
+        for c in table.get("columns") or []))
+    idx = tuple(sorted(
+        (i["name"], tuple(i["columns"]), i["unique"])
+        for i in table.get("indexes") or []))
+    return (table.get("name") or "", cols,
+            tuple(table.get("primary_key") or []), idx,
+            table.get("retention") or "")
+
+
+def database_impact(seed, table_ids):
+    """DB 테이블 변경 영향: 영향 SRS·RFP 추적.
+
+    영향 SRS는 테이블 srs, SRS database_tables 역연결, 소유 모듈을
+    담당하는 SRS(modules 일치)다.
+    """
+    wanted = [str(v).strip() for v in (table_ids or [])
+              if str(v).strip()]
+    tables = {t["id"]: t for t in normalize_database(seed)["tables"]
+              if t.get("id")}
+    reqs = _requirements_of(seed)
+    by_id = {str(r["id"]): r for r in reqs}
+    srs_ids = []
+    for db_id in wanted:
+        table = tables.get(db_id)
+        if not table:
+            continue
+        candidates = list(table["srs"])
+        modules = set(table["modules"])
+        for req in reqs:
+            if requirement_kind_of(req) != "development":
+                continue
+            if db_id in database_tables_of(req) or \
+                    modules & set(modules_of(req)):
+                candidates.append(str(req["id"]))
+        for rid in candidates:
+            if rid in by_id and rid not in srs_ids and \
+                    requirement_kind_of(by_id[rid]) == "development":
+                srs_ids.append(rid)
+    srs_ids.sort()
+    rfp_ids = []
+    for rid in srs_ids:
+        for ref in covers_of(by_id[rid]):
+            if ref in by_id and ref not in rfp_ids:
+                rfp_ids.append(ref)
+    return {"tables": wanted, "srs": srs_ids,
+            "rfp": sorted(rfp_ids)}
 
 
 def main(argv=None):

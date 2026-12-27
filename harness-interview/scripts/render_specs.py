@@ -143,6 +143,54 @@ def _interface_lines(s):
             + "\n\n".join(sections) + "\n")
 
 
+def _database_lines(s):
+    """데이터베이스 설계 문서 줄. 설계가 없으면 빈 문자열."""
+    db = schema.normalize_database(s)
+    if not db["present"]:
+        return ""
+    if db["decision"] == "not_applicable":
+        return ("\n## 데이터베이스 설계\n"
+                f"- 해당 없음: {db['reason']}\n")
+    if not db["tables"]:
+        return ""
+    sections = []
+    for t in db["tables"]:
+        lines = [f"### {t['id']} {t['name']} {t['title']}".rstrip(),
+                 f"- 용도: {t['purpose']}",
+                 f"- 소유 모듈: {t['owner_module']}",
+                 "- 연결 SRS: " + (", ".join(t["srs"]) or "(없음)"),
+                 f"- 기본 키: {', '.join(t['primary_key'])}",
+                 f"- 보관 기간: {t['retention']}",
+                 "- 컬럼:"]
+        for c in t["columns"]:
+            bits = [c["type"]]
+            if c["primary_key"]:
+                bits.append("PK")
+            if c["unique"]:
+                bits.append("unique")
+            bits.append("nullable" if c["nullable"] else "not null")
+            if c["references"]:
+                bits.append(f"→ {c['references']}")
+            lines.append(f"  - {c['name']} ({', '.join(bits)})")
+        if t["indexes"]:
+            lines.append("- 인덱스:")
+            for i in t["indexes"]:
+                lines.append(
+                    f"  - {i['name']} ({', '.join(i['columns'])})"
+                    + (" unique" if i["unique"] else ""))
+        if t["code_paths"]:
+            lines.append("- 관련 코드: " + ", ".join(t["code_paths"]))
+        lines.append("- 마이그레이션:")
+        for m in t["migrations"]:
+            lines.append(f"  - {m['id']} {m['path']}: "
+                         f"{m['description']} (롤백: {m['rollback']})")
+        sections.append("\n".join(lines))
+    return ("\n## 데이터베이스 설계\n"
+            "테이블·컬럼·키·인덱스·보관 기간과 마이그레이션·코드 "
+            "경로 연결이다. 스키마 변경은 새 마이그레이션 없이 "
+            "하지 않는다.\n\n" + "\n\n".join(sections) + "\n")
+
+
 def _pm_meta(req):
     """요구사항 PM 필드 한 줄 요약 (있는 것만)."""
     bits = []
@@ -344,7 +392,7 @@ RFP 요구사항(RFP)를 구현 단위로 쪼갠 SRS 서브 태스크 목록이�
 각 SRS는 covers로 RFP를 덮고 modules·담당·상태·추정으로
 공정율을 낸다. SRS마다 성공 목표(success_goal)·성공 기준
 (success_criteria, 제안은 [제안])을 가진다.
-{_interface_lines(s)}
+{_interface_lines(s)}{_database_lines(s)}
 ## SRS 서브 태스크
 {chr(10).join(sections)}
 
@@ -395,7 +443,7 @@ def render_architecture(s):
 
 ## 인프라
 {infra}
-{_interface_lines(s)}"""
+{_interface_lines(s)}{_database_lines(s)}"""
 
 
 def render_tasks(s):
@@ -441,7 +489,8 @@ def render_tasks(s):
                 value = _requirement_kind(r) \
                     if field == "requirement_kind" else r[field]
                 lines += _yaml_value_lines(field, value)
-    for field in ("perspective_reviews", "decisions", "interfaces"):
+    for field in ("perspective_reviews", "decisions", "interfaces",
+                  "database"):
         if s.get(field):
             lines += _yaml_value_lines(field, s[field], indent="")
     return "\n".join(lines) + "\n"
@@ -457,7 +506,7 @@ DASHBOARD_FIELDS = ("requirement_kind", "source_requirements",
                     "success_metrics", "scope_out",
                     "journey", "policy_rules", "approver", "exceptions",
                     "planning_trace", "priority_rationale", "bdd",
-                    "code_paths",
+                    "code_paths", "database_tables",
                     "assumptions", "open_questions",
                     "links", "doc_url", "pr_url", "blocked_since",
                     "blocked_reason", "tests", "verify", "tdd_evidence",
@@ -547,7 +596,8 @@ def render_snapshot(s, pm):
                 value = _requirement_kind(r) \
                     if field == "requirement_kind" else r[field]
                 lines += _yaml_value_lines(field, value)
-    for field in ("perspective_reviews", "decisions", "interfaces"):
+    for field in ("perspective_reviews", "decisions", "interfaces",
+                  "database"):
         if s.get(field):
             lines += _yaml_value_lines(field, s[field], indent="")
     return "\n".join(lines) + "\n"

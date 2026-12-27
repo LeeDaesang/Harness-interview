@@ -47,6 +47,28 @@ def run_scan(project_dir):
         return None
 
 
+def unique_names(paths):
+    """경로 목록에서 겹치지 않는 표시 이름을 만든다.
+
+    basename이 겹치면 상위 폴더를 한 단계씩 더 붙여 유일해질 때까지
+    늘린다(apps/foo·packages/foo -> apps-foo·packages-foo,
+    a/x/foo·b/x/foo -> a-x-foo·b-x-foo)."""
+    parts = {p: [seg for seg in p.replace("\\", "/").split("/") if seg]
+             for p in paths}
+    names = {}
+    for p in paths:
+        segs = parts[p] or [p]
+        depth = 1
+        while True:
+            cand = "-".join(segs[-depth:])
+            clash = any(q != p and "-".join((parts[q] or [q])[-depth:]) == cand
+                        for q in paths)
+            if not clash or depth >= len(segs):
+                names[p] = cand
+                break
+            depth += 1
+    return names
+
 def build_seed(name, scan):
     scan = scan or {}
     presets = scan.get("presets") or []
@@ -65,15 +87,9 @@ def build_seed(name, scan):
     project_type = "existing" if scan.get("evidence") else "new"
     contract_dir = "contracts" if "contracts/" in (scan.get("evidence") or []) else None
     if multi:
-        bases = [os.path.basename(s) for s in paths]
-        def svc_name(s):
-            base = os.path.basename(s)
-            if bases.count(base) > 1:
-                parent = os.path.basename(os.path.dirname(s))
-                return f"{parent}-{base}" if parent else base
-            return base
+        svc_names = unique_names(paths)
         service_lines = "\n".join(
-            f"    - {{name: {yaml_str(svc_name(s))}, path: {yaml_str(s)}}}"
+            f"    - {{name: {yaml_str(svc_names[s])}, path: {yaml_str(s)}}}"
             for s in paths)
         services_block = "  services:  # scan 후보 — owner는 인터뷰에서 확정\n" + service_lines
     else:
@@ -299,11 +315,13 @@ def main(argv=None):
                       "루트 바로 아래 또는 services/apps/packages/modules "
                       "아래 프로젝트 폴더를 확인하세요.", file=sys.stderr)
                 return 2
+            proj_names = unique_names([p["path"] for p in projects])
             for proj in projects:
                 sub_dir = os.path.join(project_dir, proj["path"])
                 sub_scan = run_scan(sub_dir)
                 write_new(os.path.join(sub_dir, "harness-seed.yaml"),
-                          build_seed(proj["name"], sub_scan), sub_dir)
+                          build_seed(proj_names[proj["path"]], sub_scan),
+                          sub_dir)
                 write_new(os.path.join(sub_dir, ".harness/interview-state.yaml"),
                           STATE, sub_dir)
                 print(f"프로젝트별 구성: {proj['path']} "

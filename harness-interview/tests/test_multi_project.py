@@ -111,7 +111,7 @@ class MultiProjectDocsTest(unittest.TestCase):
             self.assertIn("멀티 프로젝트", text, rel)
             self.assertIn("프로젝트별", text, rel)
             self.assertIn("의도 파악부터 스펙 정의", text, rel)
-        guide = read("harness-interview-가이드-v0.12.2.html")
+        guide = read("harness-interview-가이드-v0.12.3.html")
         self.assertIn("멀티 프로젝트", guide)
         self.assertIn("의도 파악부터 스펙 정의", guide)
 
@@ -147,3 +147,21 @@ class MixedLayoutSeedTest(unittest.TestCase):
         seed = init_seed.build_seed("demo", scan)
         self.assertIn('name: "apps-foo"', seed)
         self.assertIn('name: "packages-foo"', seed)
+    def test_multi_seed_names_disambiguated(self):
+        with tempfile.TemporaryDirectory() as td:
+            write(td, "apps/foo/go.mod", "module x\n")
+            write(td, "packages/foo/package.json", "{}")
+            r = subprocess.run(
+                [sys.executable, os.path.join(SCRIPTS, "init_seed.py"),
+                 "--multi", td], capture_output=True, text=True,
+                encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            for rel, name in (("apps/foo", "apps-foo"),
+                              ("packages/foo", "packages-foo")):
+                with open(os.path.join(td, rel, "harness-seed.yaml"),
+                          encoding="utf-8") as f:
+                    self.assertIn(f'name: "{name}"', f.read())
+        self.assertEqual(
+            init_seed.unique_names(["a/x/foo", "b/x/foo"]),
+            {"a/x/foo": "a-x-foo", "b/x/foo": "b-x-foo"})
+

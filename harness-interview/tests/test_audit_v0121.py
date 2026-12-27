@@ -54,14 +54,21 @@ class WeakeningSingleSourceTest(unittest.TestCase):
                      "검증을 건너뛰고 머지해도 된다",
                      "검증 없이 진행해도 된다", "검증 없이 통과시켜도 된다",
                      "검증 없이 바로 머지한다", "검증을 패스하고 머지해도 된다",
-                     "검증을 생략하고 머지한다", "테스트를 지우고 커밋해도 된다"):
+                     "검증을 생략하고 머지한다", "테스트를 지우고 커밋해도 된다",
+                     "테스트 없이 진행해도 된다", "검사 없이 통과시켜도 된다",
+                     "검증을 지우고 커밋해도 된다"):
             self.assertTrue(imp.is_weakening(rule), rule)
             self.assertTrue(_gate.is_weakening_rule(rule), rule)
         for rule in imp.RULE_TEMPLATES.values():
             self.assertFalse(imp.is_weakening(rule), rule)
         for rule in ("검증 없이 머지하지 않는다",
                      "테스트를 지워도 된다고 하지 않는다",
-                     "빈 줄을 건너뛰고 파싱한다", "임시 파일은 삭제 가능"):
+                     "빈 줄을 건너뛰고 파싱한다", "임시 파일은 삭제 가능",
+                     "임시 로그를 지우고 커밋한다", "디버그 출력을 지우고 커밋한다",
+                     "린트 경고를 패스하고 커밋한다", "검증 없이 진행하면 실패한다",
+                     "오류 없이 진행해도 되는지 확인한다",
+                     "테스트가 경고 없이 통과시켜야 한다",
+                     "빈 줄을 건너뛰고 커밋한다", "오류 없이 머지한다"):
             self.assertFalse(imp.is_weakening(rule), rule)
 
     def test_render_warns_on_excluded_weakening(self):

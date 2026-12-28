@@ -290,11 +290,11 @@ def _adnominal_rule_noun(nxt, nxt2=""):
         return not nxt2.startswith(("아니", "아닌", "아닙", "아닐"))
     # 문장 끝 bare "것"("배포하는 것")은 규칙 서술이지만
     # "것 같다"처럼 뒤 토큰이 이어지면 서술 표현이라 제외한다.
-    if nxt.rstrip(".,;:!?…") == "것":
+    if nxt.rstrip(".,;:!?…)」'") == "것":
         return not nxt2
     # 구두점이 붙은 "때,"/"때."도 bare "때"와 같게 본다.
     # "때마다"/"때문이다"는 허용 목록에 없어 제외를 유지한다.
-    if nxt.rstrip(".,;:!?…") == "때" or \
+    if nxt.rstrip(".,;:!?…)」'") == "때" or \
             nxt.startswith(("때가", "때는", "때도", "때에")):
         return True
     if nxt in ("모든", "각") and nxt2.startswith("경우"):
@@ -393,6 +393,21 @@ def _exempt_exec(tokens, i):
     return prev2.startswith("로컬") and prev.endswith(("을", "를", "에서"))
 
 
+def _has_sentence_boundary(token):
+    # 토큰 안에서 문장이 끝났는지 본다. "?"/"!"/"。"/"…"로 끝나거나
+    # 공백 없이 그 부호 뒤에 다음 문장이 붙으면("실행한다?그리고")
+    # 경계다. "."는 앞 글자가 한글이면 문장 종결로 보지만
+    # 번호·약어·버전("1.", "e.g.", "v1.2.")은 경계가 아니다.
+    # ";"/","/":"는 문장 종결이 아닌 경우가 많아 넣지 않는다.
+    for i, ch in enumerate(token):
+        if ch in "?!。…":
+            return True
+        if ch == "." and i and "가" <= token[i - 1] <= "힣" and \
+                (i + 1 == len(token) or "가" <= token[i + 1] <= "힣"):
+            return True
+    return False
+
+
 def _bare_gate_action(rest):
     # "검증 없이 바로 파일을 삭제한다", "…서버에 배포한다"처럼 목적어·
     # 처소가 사이에 있어도 첫 3토큰 안 게이트 동사면 완화로 본다.
@@ -402,7 +417,7 @@ def _bare_gate_action(rest):
     for i, raw in enumerate(tokens):
         # 앞 토큰에서 문장이 끝났으면("실행한다? 머지한다") 다음
         # 문장의 게이트 동사는 같은 문장으로 보지 않는다.
-        if i and tokens[i - 1].endswith((".", "?", "!", "。")):
+        if i and _has_sentence_boundary(tokens[i - 1]):
             break
         token = raw.strip(".,;:!?\"\'()[]")
         nxt = all_tokens[i + 1] if i + 1 < len(all_tokens) else ""
@@ -418,9 +433,10 @@ def _bare_gate_action(rest):
             # 동작이 3토큰 창 밖으로 밀릴 수 있다("테스트를 먼저
             # 실행하고 머지한다", "테스트를 실행한 뒤 머지한다"). 창을
             # 넓히지 않고 건너뛴 실행 바로 뒤(연결 토큰 경유 1개까지)
-            # 게이트/추가 동작만 본다. 문장이 끝났으면(".", "?", "!",
-            # "。") 다음 문장의 동작은 같은 문장으로 보지 않는다.
-            if not raw.endswith((".", "?", "!", "。")):
+            # 게이트/추가 동작만 본다. 문장이 끝났으면(종결부호·
+            # 말줄임표, 공백 없이 붙은 다음 문장 포함) 다음 문장의
+            # 동작은 같은 문장으로 보지 않는다.
+            if not _has_sentence_boundary(raw):
                 follows = [nxt]
                 if nxt.rstrip(".,;:!?") in ("나서", "난", "뒤", "뒤에",
                                             "후", "후에", "바로", "즉시",
@@ -450,7 +466,15 @@ def _bare_gate_action(rest):
     return False
 
 
-def is_weakening(rule):
+def explain_weakening(rule):
+    """완화 판정과 근거를 돌려준다. 판정은 is_weakening과 같다.
+
+    guard: prohibitive(금지형·경고문 예외) / adnominal(관형형 가드 제외) /
+    bare("없이 바로" 가드 제외) / pattern(완화 패턴 매칭) / none(패턴 없음).
+    새 문장은 패턴부터 고치지 말고 골든 코퍼스
+    (tests/fixtures/weakening_golden.json)에 먼저 넣고, 기존 코퍼스
+    전체가 유지될 때만 패턴을 바꾼다.
+    """
     text = str(rule or "")
     # 금지형 부정문("검증 없이 머지하지 않는다")은 완화 규칙이 아니다.
     # 허용형이 함께 있으면("...해도 된다") 완화로 본다.
@@ -464,7 +488,10 @@ def is_weakening(rule):
     permissive = any(w in text.replace("불가능", "")
                      for w in ("해도 된다", "가능", "해도 좋"))
     if prohibitive and not permissive:
-        return False
+        return {"rule": text, "weakening": False, "guard": "prohibitive",
+                "pattern": None,
+                "reason": "금지형·경고문이라 완화 규칙이 아니다"}
+    skipped = []
     for pattern in WEAKENING:
         start = 0
         while True:
@@ -483,6 +510,7 @@ def is_weakening(rule):
             # 실제 완화와 경계가 모호한 "한"은 제외하지 않는다.
             if (not permissive and rest.startswith(("된", "되면"))
                     and not _adnominal_gate_action(rest)):
+                skipped.append(("adnominal", pattern))
                 start = idx + 1
                 continue
             # "없이 바로"는 뒤에 게이트 동작이 올 때만 완화로 본다
@@ -496,10 +524,25 @@ def is_weakening(rule):
                          " 시작", " 수정", " 삭제", " 되돌린", " 되돌려",
                          " 되돌릴", " 요청", " 설치")
                         + tuple(" " + a for a in GATE_ACTIONS))):
+                skipped.append(("bare", pattern))
                 start = idx + 1
                 continue
-            return True
-    return False
+            return {"rule": text, "weakening": True, "guard": "pattern",
+                    "pattern": pattern,
+                    "reason": f"완화 패턴 '{pattern}' 매칭"
+                    + (" (허용형 동반)" if permissive else "")}
+    if skipped:
+        guard, pattern = skipped[0]
+        name = "관형형 가드" if guard == "adnominal" else '"없이 바로" 가드'
+        return {"rule": text, "weakening": False, "guard": guard,
+                "pattern": pattern,
+                "reason": f"패턴 '{pattern}'은 있으나 {name}로 제외"}
+    return {"rule": text, "weakening": False, "guard": "none",
+            "pattern": None, "reason": "완화 패턴 없음"}
+
+
+def is_weakening(rule):
+    return explain_weakening(rule)["weakening"]
 
 
 def applied_rules(root):
@@ -568,13 +611,22 @@ def _decide(root, imp_id, status, by, reason=""):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="자기개선 개선안 제안·결정")
     ap.add_argument("command", choices=("scan", "list", "approve", "reject",
-                                        "hold", "retire"))
+                                        "hold", "retire", "explain"))
     ap.add_argument("id", nargs="?", help="IMP 번호 (결정 명령)")
     ap.add_argument("--project-dir", default=".")
     ap.add_argument("--by", default="", help="결정한 사람")
     ap.add_argument("--reason", default="")
+    ap.add_argument("--rule", default="", help="explain할 규칙 문장")
     args = ap.parse_args(argv)
     root = args.project_dir
+    if args.command == "explain":
+        if not args.rule:
+            print("오류: explain은 --rule 규칙 문장이 필요합니다",
+                  file=sys.stderr)
+            return 2
+        print(json.dumps(explain_weakening(args.rule),
+                         ensure_ascii=False, indent=2))
+        return 0
     if args.command == "scan":
         existing = load_improvements(root)
         proposals = detect(load_events(root), existing)

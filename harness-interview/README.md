@@ -1,6 +1,6 @@
 # harness-interview — 인터뷰로 하네스를 구성하는 메타 스킬
 
-버전 **0.12.13 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
+버전 **0.12.14 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
 
 "하네스 구성해줘" 한 줄로 추측해서 만들지 않습니다.
 **심층 인터뷰**(질문 방식; 기획 범위를 고르는 간이/심층(전체 기획) 인터뷰와는 다름 — 게이트 차원은 한 질문씩, 독립 차원은 frontier 라운드; 가장 약한 차원 공략, 선권고 후 승인/수정/기각,
@@ -313,7 +313,7 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
 ```
 harness-interview/
 ├── SKILL.md                          # 메타 스킬 본체 (Phase 0~5, 본문에 버전 표기)
-├── harness-interview-가이드-v0.12.13.html  # 사용 가이드 (zip에 함께 포함)
+├── harness-interview-가이드-v0.12.14.html  # 사용 가이드 (zip에 함께 포함)
 ├── CHANGELOG.md                      # 버전별 변경 내역
 ├── LICENSE                           # MIT
 ├── references/
@@ -1392,7 +1392,7 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
   `interview.decisions`에 permission/verification 근거가 없거나,
   샌드박스를 끄거나 deny를 비웠는데 `interview.risk_acceptance`가 없는 경우입니다.
   seed에 근거와 위험 수용 사유를 채워 넣으면 됩니다. seed 형식 자체의
-  `version: 1`은 패키지 버전(현재 0.12.13)과 별개의 seed 스키마 버전입니다.
+  `version: 1`은 패키지 버전(현재 0.12.14)과 별개의 seed 스키마 버전입니다.
 - 구버전 seed에 `targets`가 없으면 claude-code만으로 간주합니다.
   `verification.tdd` 값이 있으면 확정된 값으로 보고 다시 묻지 않으며,
   없으면 미확정으로 보고 생성 문서에 구현 착수 전 TDD 모드 선택 안내가

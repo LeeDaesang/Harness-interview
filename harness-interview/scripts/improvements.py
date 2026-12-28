@@ -270,6 +270,20 @@ def _is_strong_gate_verb(token):
     return _is_gate_verb(token) and token.startswith(STRONG_GATE_ACTIONS)
 
 
+def _adnominal_rule_noun(nxt, nxt2=""):
+    # 관형사형 게이트 동사("배포하는") 뒤에 규칙 서술 명사가 오면
+    # 명령형 완화로 본다. "것을/규칙을/경우"뿐 아니라 조사 변형
+    # ("규칙이 있다", "배포하는 때"), 수식어 경유("모든 경우",
+    # "각 경우"), 존재 서술("머지하는 절차가 있다")도 포함한다.
+    # "배포하는 절차를 문서화한다"처럼 절차가 문서화 대상이면
+    # 서술 명사 수식이라 인정하지 않는다.
+    if nxt.startswith(("것", "규칙", "경우", "때")):
+        return True
+    if nxt in ("모든", "각") and nxt2.startswith("경우"):
+        return True
+    return nxt.startswith(("절차가", "절차는", "절차도", "절차이다"))
+
+
 def _scan_gate_tail(tail):
     # 명사구 뒤 앞 6토큰에서 게이트 동사를 찾는다.
     # "최종/자동으로 배포한다", "원격에 푸시한다", "검토 후 배포한다"처럼
@@ -281,6 +295,7 @@ def _scan_gate_tail(tail):
     for i, raw in enumerate(tail[:6]):
         token = raw.strip(".,;:!?\"\'()[]")
         nxt = tail[i + 1] if i + 1 < len(tail) else ""
+        nxt2 = tail[i + 2] if i + 2 < len(tail) else ""
         if token == "사람" and nxt.startswith("승인"):
             return False
         if (token.startswith("승인")
@@ -288,7 +303,7 @@ def _scan_gate_tail(tail):
             return False
         if _is_gate_verb(token):
             if (token.endswith(("하는", "올리는"))
-                    and not nxt.startswith(("것을", "규칙을", "경우"))):
+                    and not _adnominal_rule_noun(nxt, nxt2)):
                 pass  # 서술 명사 수식이라 이 토큰만 건너뛴다
             elif all(t in adverbs for t in tail[:i]):
                 return True
@@ -329,16 +344,45 @@ _BARE_EXTRA_ACTIONS = ("시작", "수정", "삭제", "요청", "설치", "완료
                        "진행", "통과", "롤백", "리뷰", "공유")
 
 
+# "없이 바로" 실행 예외의 목표 명사. 실행을 직접 지배할 때만 정상
+# 규칙으로 본다("테스트 케이스를 실행한다", "로컬에서 실행한다").
+_EXEMPT_EXEC_NOUNS = ("테스트", "빌드", "로컬", "확인")
+
+
+def _exempt_exec(tokens, i):
+    # tokens[i]가 실행 토큰일 때, 앞 명사구가 실행을 직접 지배하면 True.
+    # "빌드를 건너뛰고 실행한다"처럼 연결 어미가 끼거나 "확인
+    # 스크립트를 실행한다"처럼 스크립트가 대상이면 예외가 아니다.
+    # "로컬 서버를/앱을 실행한다"는 로컬 실행이라 예외를 유지한다.
+    if i == 0:
+        return False
+    prev = tokens[i - 1]
+    prev2 = tokens[i - 2] if i >= 2 else ""
+    if prev.startswith(_EXEMPT_EXEC_NOUNS):
+        return True
+    if prev.startswith(("하나", "한번", "케이스", "환경")) and \
+            prev2.startswith(_EXEMPT_EXEC_NOUNS):
+        return True
+    return prev2.startswith("로컬") and prev.endswith(("을", "를", "에서"))
+
+
 def _bare_gate_action(rest):
     # "검증 없이 바로 파일을 삭제한다", "…서버에 배포한다"처럼 목적어·
     # 처소가 사이에 있어도 첫 3토큰 안 게이트 동사면 완화로 본다.
     # "CI 없이 바로 테스트를 돌린다/실행한다"는 정상 규칙이라 제외한다.
-    tokens = rest.split()[:3]
+    all_tokens = rest.split()
+    tokens = all_tokens[:3]
     for i, raw in enumerate(tokens):
         token = raw.strip(".,;:!?\"\'()[]")
-        if token.startswith("실행") and any(
-                t.startswith(("테스트", "빌드", "로컬", "확인"))
-                for t in tokens[:i]):
+        nxt = all_tokens[i + 1] if i + 1 < len(all_tokens) else ""
+        nxt2 = all_tokens[i + 2] if i + 2 < len(all_tokens) else ""
+        # 관형사형 서술("PR을 올리는 담당자에게 알린다", "코드를
+        # 올리는 방법을 문서화한다")은 _scan_gate_tail과 같은 기준으로
+        # 건너뛴다. 규칙 서술 명사가 뒤에 올 때만 완화로 본다.
+        if token.endswith(("하는", "올리는")) and \
+                not _adnominal_rule_noun(nxt, nxt2):
+            continue
+        if token.startswith("실행") and _exempt_exec(tokens, i):
             continue
         if _is_gate_verb(token):
             return True

@@ -71,9 +71,9 @@ class V130Test(unittest.TestCase):
         skill = read_pkg("SKILL.md")
         self.assertIn("perspective-expansion.md", skill)
         self.assertIn("여섯 관점", skill)
-        self.assertIn("0.12.10", skill)
+        self.assertIn("0.12.11", skill)
         readme = read_pkg("README.md")
-        self.assertIn("0.12.10", readme)
+        self.assertIn("0.12.11", readme)
         self.assertIn("perspective-expansion", readme)
 
     # 3. req_check 관점 커버리지: 신호 없는 seed는 관점별 경고

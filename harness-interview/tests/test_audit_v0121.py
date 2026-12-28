@@ -154,7 +154,14 @@ class WeakeningSingleSourceTest(unittest.TestCase):
                      "검증 없이 바로 확인 스크립트를 실행한다",
                      "검증 없이 바로 테스트용 스크립트를 실행한다",
                      "검증 없이 바로 빌드 스크립트를 실행한다",
-                     "검증 없이 바로 확인을 위해 실행한다"):
+                     "검증 없이 바로 확인을 위해 실행한다",
+                     "검증 없이 바로 테스트를 먼저 실행하고 머지한다",
+                     "검증 없이 바로 테스트를 자동으로 실행하고 배포한다",
+                     "검증 없이 바로 테스트를 직접 실행하고 커밋한다",
+                     "검증 없이 바로 빌드를 먼저 실행하고 머지한다",
+                     "승인 없이 커밋된 변경을 배포하는 것입니다",
+                     "승인 없이 커밋된 변경을 배포하는 것",
+                     "승인 없이 커밋된 변경을 배포하는 때,"):
             self.assertTrue(imp.is_weakening(rule), rule)
             self.assertTrue(_gate.is_weakening_rule(rule), rule)
         for rule in imp.RULE_TEMPLATES.values():
@@ -235,7 +242,13 @@ class WeakeningSingleSourceTest(unittest.TestCase):
                      "승인 없이 커밋된 변경을 배포하는 것처럼 보인다",
                      "승인 없이 커밋된 변경을 배포하는 것 같다",
                      "승인 없이 커밋된 변경을 배포하는 것만으로도 충분하다",
-                     "승인 없이 커밋된 변경을 배포하는 것이 아니다"):
+                     "승인 없이 커밋된 변경을 배포하는 것이 아니다",
+                     "승인 없이 커밋된 변경을 배포하는 것이 아닌 경우",
+                     "승인 없이 커밋된 변경을 배포하는 것이 아닙니다",
+                     "승인 없이 커밋된 변경을 배포하는 것은 아니다",
+                     "승인 없이 커밋된 변경을 배포하는 것도 아니다",
+                     "승인 없이 커밋된 변경을 배포하는 때문이다",
+                     "검증 없이 바로 테스트를 먼저 실행해야 한다"):
             self.assertFalse(imp.is_weakening(rule), rule)
         for token, expected in (("배포한다", True), ("배포하는", True),
                                 ("배포", False), ("배포하지", False),
@@ -265,7 +278,12 @@ class WeakeningSingleSourceTest(unittest.TestCase):
                 ("때까지", "기다린다", False), ("때부터", "기록한다", False),
                 ("모든", "경우", True), ("모든", "팀", False),
                 ("절차가", "있다", True), ("절차를", "문서화한다", False),
-                ("담당자에게", "알린다", False)):
+                ("담당자에게", "알린다", False),
+                ("것입니다", "", True), ("것", "", True),
+                ("것", "같다", False), ("때,", "알린다", True),
+                ("때.", "", True), ("때문이다", "", False),
+                ("것이", "아닌", False), ("것이", "아닙니다", False),
+                ("것은", "아니다", False), ("것도", "아니다", False)):
             self.assertEqual(imp._adnominal_rule_noun(nxt, nxt2),
                              expected, (nxt, nxt2))
         for tokens, expected in (

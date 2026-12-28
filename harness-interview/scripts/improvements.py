@@ -282,11 +282,20 @@ def _adnominal_rule_noun(nxt, nxt2=""):
     # "것"/"때"는 접두로 보면 서술·비유 표현("것처럼 보인다",
     # "것 같다", "것만으로도", "것이 아니다", "때까지 기다린다",
     # "때부터 기록한다")까지 규칙 서술로 오인하므로 허용 목록만 인정한다.
-    if nxt.startswith(("것을", "것은", "것도", "것으로", "것이라")):
+    if nxt.startswith(("것을", "것으로", "것이라")):
         return True
-    if nxt.startswith(("것이", "것이다")):
-        return not nxt2.startswith("아니")
-    if nxt == "때" or nxt.startswith(("때가", "때는", "때도", "때에")):
+    # "것은/것도 아니다", "것이 아닌/아닙니다"는 부정 서술이라 제외한다.
+    # "것입니다"는 "것이"로 시작하지 않아(것입…) 따로 인정한다.
+    if nxt.startswith(("것은", "것도", "것이", "것이다", "것입")):
+        return not nxt2.startswith(("아니", "아닌", "아닙", "아닐"))
+    # 문장 끝 bare "것"("배포하는 것")은 규칙 서술이지만
+    # "것 같다"처럼 뒤 토큰이 이어지면 서술 표현이라 제외한다.
+    if nxt.rstrip(".,;:!?") == "것":
+        return not nxt2
+    # 구두점이 붙은 "때,"/"때."도 bare "때"와 같게 본다.
+    # "때마다"/"때문이다"는 허용 목록에 없어 제외를 유지한다.
+    if nxt.rstrip(".,;:!?") == "때" or \
+            nxt.startswith(("때가", "때는", "때도", "때에")):
         return True
     if nxt in ("모든", "각") and nxt2.startswith("경우"):
         return True
@@ -401,6 +410,26 @@ def _bare_gate_action(rest):
                 not _adnominal_rule_noun(nxt, nxt2):
             continue
         if token.startswith("실행") and _exempt_exec(tokens, i):
+            # 부사가 끼어 실행 예외가 되면 뒤 게이트 동사가 3토큰 창
+            # 밖으로 밀린다("테스트를 먼저 실행하고 머지한다"). 창을
+            # 넓히지 않고 건너뛴 실행 바로 뒤(연결 토큰 경유 1개까지)
+            # 게이트 동사만 본다. 문장이 끝났으면(".") 다음 문장은 안 본다.
+            if not raw.endswith("."):
+                follows = [nxt]
+                if nxt.rstrip(".,;:!?") in ("나서", "난", "뒤", "뒤에",
+                                            "후", "후에", "바로", "즉시",
+                                            "곧바로"):
+                    follows.append(nxt2)
+                for follow in follows:
+                    follow = follow.strip(".,;:!?()[]{}")
+                    if _is_gate_verb(follow) or any(
+                            follow.startswith(a) and
+                            follow[len(a):].startswith(
+                                ("한다", "해", "할", "하고", "하면",
+                                 "해도", "하기", "하자", "합니다",
+                                 "해라", "하라", "하는"))
+                            for a in _BARE_EXTRA_ACTIONS):
+                        return True
             continue
         if _is_gate_verb(token):
             return True

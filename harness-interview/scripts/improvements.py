@@ -396,14 +396,23 @@ def _exempt_exec(tokens, i):
 def _has_sentence_boundary(token):
     # 토큰 안에서 문장이 끝났는지 본다. "?"/"!"/"。"/"…"로 끝나거나
     # 공백 없이 그 부호 뒤에 다음 문장이 붙으면("실행한다?그리고")
-    # 경계다. "."는 앞 글자가 한글이면 문장 종결로 보지만
+    # 경계다. 인용 안 부호 뒤에 조사가 붙으면("'테스트?'를") 종결이
+    # 아니고, 별도 토큰 "…"와 연결 어미 뒤 "…"("실행하고…")도
+    # 경계가 아니다. "."는 앞 글자가 한글이면 문장 종결로 보지만
     # 번호·약어·버전("1.", "e.g.", "v1.2.")은 경계가 아니다.
     # ";"/","/":"는 문장 종결이 아닌 경우가 많아 넣지 않는다.
     for i, ch in enumerate(token):
         if ch in "?!。…":
-            return True
+            if ch == "…" and (not token[:i] or token[:i].endswith("고")):
+                continue
+            rest = token[i + 1:]
+            if not rest or not rest.strip("'\"」)]"):
+                return True
+            if "가" <= rest[0] <= "힣" or rest[0].isdigit():
+                return True
         if ch == "." and i and "가" <= token[i - 1] <= "힣" and \
-                (i + 1 == len(token) or "가" <= token[i + 1] <= "힣"):
+                (i + 1 == len(token) or "가" <= token[i + 1] <= "힣"
+                 or token[i + 1].isdigit()):
             return True
     return False
 
@@ -536,7 +545,7 @@ def explain_weakening(rule):
         name = "관형형 가드" if guard == "adnominal" else '"없이 바로" 가드'
         return {"rule": text, "weakening": False, "guard": guard,
                 "pattern": pattern,
-                "reason": f"패턴 '{pattern}'은 있으나 {name}로 제외"}
+                "reason": f"패턴 '{pattern}' 발견 — {name}로 제외"}
     return {"rule": text, "weakening": False, "guard": "none",
             "pattern": None, "reason": "완화 패턴 없음"}
 

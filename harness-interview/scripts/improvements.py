@@ -254,21 +254,54 @@ def _is_gate_verb(token):
             continue
         if token.startswith(action) and token[len(action):].startswith(
                 ("한다", "해", "할", "하고", "하면", "해도", "하기",
-                 "하자", "합니다", "해라", "하라")):
+                 "하자", "합니다", "해라", "하라", "하는")):
             return True
     return False
 
 
+# 수식어·사후 절 뒤에서도 완화로 보는 강한 게이트 동작.
+# 반영·실행·승인은 사후 조치("목록에 반영한다", "테스트를 실행한다",
+# "사람 승인을 받는다")로도 쓰여 명사구 바로 뒤일 때만 인정한다.
+STRONG_GATE_ACTIONS = ("머지", "커밋", "배포", "푸시", "병합",
+                       "릴리스", "적용", "올리", "제출")
+
+
+def _is_strong_gate_verb(token):
+    return _is_gate_verb(token) and token.startswith(STRONG_GATE_ACTIONS)
+
+
+def _scan_gate_tail(tail):
+    # 명사구 뒤 첫 절(최대 6토큰)에서 게이트 동사를 찾는다.
+    # "최종/자동으로 배포한다", "원격에 푸시한다", "검토 후 배포한다"처럼
+    # 수식어·처소·사후 절이 끼어도 강한 게이트 동사면 완화로 본다.
+    # 단 승인 게이트("사람 승인 후", "승인을 받고", "승인 후")가 먼저
+    # 오면 사후 승인 절차라 제외를 유지한다.
+    adverbs = ("바로", "즉시", "곧바로", "그대로", "곧", "바로바로",
+               "자동", "자동으로", "최종")
+    for i, raw in enumerate(tail[:6]):
+        token = raw.strip(".,;:!?\"\'()[]")
+        nxt = tail[i + 1] if i + 1 < len(tail) else ""
+        if token == "사람" and nxt.startswith("승인"):
+            return False
+        if (token in ("승인", "승인을", "승인이", "승인한", "승인하면")
+                and nxt.startswith(("후", "뒤", "받", "완료"))):
+            return False
+        if _is_gate_verb(token):
+            if all(t in adverbs for t in tail[:i]):
+                return True
+            if _is_strong_gate_verb(token):
+                return True
+        if "." in raw:
+            break
+    return False
+
+
 def _adnominal_gate_action(rest):
-    # 관형형 뒤 명사구가 게이트 동사로 바로 이어질 때만 명령형 완화로 본다.
+    # 관형형 뒤 명사구가 게이트 동사로 이어질 때만 명령형 완화로 본다.
     # 뒤 절 어딘가에 게이트 단어가 있는 사후 조치("사람 승인을 받는다",
     # "배포 노트에 기록한다", "목록에 반영한다")는 제외를 유지한다.
-    adverbs = ("바로", "즉시", "곧바로", "그대로", "곧", "바로바로")
     if rest.startswith("되면"):
-        tokens = rest[2:].split()
-        while tokens and tokens[0] in adverbs:
-            tokens = tokens[1:]
-        return bool(tokens) and _is_gate_verb(tokens[0])
+        return _scan_gate_tail(rest[2:].split())
     if not rest.startswith("된"):
         return False
     tokens = rest[1:].split()
@@ -278,14 +311,40 @@ def _adnominal_gate_action(rest):
         noun = tokens[:noun_len]
         if not noun[-1].endswith(("을", "를", "은", "는", "이", "가")):
             continue
-        if any(t.endswith(("에", "에서", "으로", "하고", "해", "고", "며"))
+        if any(t.endswith(("에", "에서", "으로", "하고", "해", "고", "며",
+                           "을", "를", "은", "는", "이", "가"))
                for t in noun[:-1]):
             continue
-        tail = tokens[noun_len:]
-        while tail and tail[0] in adverbs:
-            tail = tail[1:]
-        if tail and _is_gate_verb(tail[0]):
+        if _scan_gate_tail(tokens[noun_len:]):
             return True
+    return False
+
+
+# "없이 바로" 뒤 목적어·처소가 끼어도 인정하는 동작.
+# 롤백·리뷰·공유는 GATE_ACTIONS에 없지만 "없이 바로"에서는 완화로 본다.
+_BARE_EXTRA_ACTIONS = ("시작", "수정", "삭제", "요청", "설치", "완료",
+                       "진행", "통과", "롤백", "리뷰", "공유")
+
+
+def _bare_gate_action(rest):
+    # "검증 없이 바로 파일을 삭제한다", "…서버에 배포한다"처럼 목적어·
+    # 처소가 사이에 있어도 첫 3토큰 안 게이트 동사면 완화로 본다.
+    # "CI 없이 바로 테스트를 돌린다/실행한다"는 정상 규칙이라 제외한다.
+    tokens = rest.split()[:3]
+    for i, raw in enumerate(tokens):
+        token = raw.strip(".,;:!?\"\'()[]")
+        if token.startswith("실행") and i and tokens[i - 1].startswith("테스트"):
+            continue
+        if _is_gate_verb(token):
+            return True
+        if token.startswith(("되돌린다", "되돌려", "되돌릴", "되돌린",
+                             "되돌리기", "되돌리면", "되돌리고")):
+            return True
+        for action in _BARE_EXTRA_ACTIONS:
+            if token.startswith(action) and token[len(action):].startswith(
+                    ("한다", "해", "할", "하고", "하면", "해도", "하기",
+                     "하자", "합니다", "해라", "하라", "하는")):
+                return True
     return False
 
 
@@ -313,10 +372,11 @@ def is_weakening(rule):
             rest = text[idx + len(pattern):]
             # 관형형("승인 없이 커밋된 변경을 감사한다", "리뷰 없이
             # 완료되면 알린다")은 사후 감사·알림 규칙이라 제외한다.
-            # 단 명사구 바로 뒤에 게이트 동사가 오면("승인 없이
-            # 커밋된 변경을 배포한다") 명령형 완화 규칙이라 제외하지
-            # 않는다. 뒤 절의 게이트 단어("사람 승인을 받는다",
-            # "배포 노트에 기록한다")만으로는 제외를 풀지 않는다.
+            # 단 명사구 뒤 첫 절에 게이트 동사가 오면("승인 없이
+            # 커밋된 변경을 검토 후 배포한다") 명령형 완화 규칙이라
+            # 제외하지 않는다. 사후 조치의 게이트 단어("사람 승인을
+            # 받는다", "배포 노트에 기록한다", "목록에 반영한다")나
+            # 승인 게이트("사람 승인 후 배포한다")만으로는 풀지 않는다.
             # 허용형이 함께 있으면 완화로 본다. "완료한 뒤 커밋" 같은
             # 실제 완화와 경계가 모호한 "한"은 제외하지 않는다.
             if (not permissive and rest.startswith(("된", "되면"))
@@ -327,9 +387,10 @@ def is_weakening(rule):
             # ("CI 없이 바로 테스트를 돌린다"는 정상 규칙). 허용형이
             # 함께 있으면("검증 없이 바로 해도 된다") 완화로 본다.
             if (pattern.endswith("없이 바로") and not permissive
+                    and not _bare_gate_action(rest)
                     and not rest.startswith(
                         (" 완료", " 진행", " 통과", " 한다", " 롤백",
-                         " 리뷰", " 공유", " 올린", " 올려", " 올릴",
+                         " 리뷰", " 공유",
                          " 시작", " 수정", " 삭제", " 되돌린", " 되돌려",
                          " 되돌릴", " 요청", " 설치")
                         + tuple(" " + a for a in GATE_ACTIONS))):

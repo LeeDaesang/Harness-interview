@@ -111,7 +111,35 @@ class WeakeningSingleSourceTest(unittest.TestCase):
                      "검증 없이 완료된 티켓을 제출한다",
                      "승인 없이 커밋된 변경을 바로 배포한다",
                      "검증 없이 통과되면 즉시 릴리스한다",
-                     "승인 없이 커밋된 빌드 결과를 배포한다"):
+                     "승인 없이 커밋된 빌드 결과를 배포한다",
+                     "검증 없이 통과된 빌드를 최종 배포한다",
+                     "검증 없이 통과된 빌드를 자동 배포한다",
+                     "승인 없이 커밋된 변경을 원격에 푸시한다",
+                     "승인 없이 커밋된 변경을 원격 서버에 배포한다",
+                     "승인 없이 커밋된 변경을 자동 배포한다",
+                     "승인 없이 커밋되면 자동으로 배포한다",
+                     "승인 없이 커밋된 변경을 검토 후 배포한다",
+                     "승인 없이 커밋된 변경을 리뷰 후 머지한다",
+                     "승인 없이 커밋된 변경을 감사한 뒤 배포한다",
+                     "승인 없이 커밋된 변경을 검토한 뒤 배포한다",
+                     "승인 없이 완료된 티켓은 사람이 검토 후 배포한다",
+                     "승인 없이 완료된 티켓은 테스트 통과 후 배포한다",
+                     "승인 없이 커밋된 변경은 CI 통과 후 배포한다",
+                     "승인 없이 커밋된 변경은 나중에 배포한다",
+                     "승인 없이 커밋된 변경을 매일 배포한다",
+                     "승인 없이 커밋된 변경을 바로 스테이징에 배포한다",
+                     "승인 없이 커밋된 변경을 배포하는 것을 원칙으로 한다",
+                     "승인 없이 커밋된 변경을 배포하는 규칙을 둔다",
+                     "검증 없이 통과된 빌드를 배포하는 경우",
+                     "승인 없이 커밋된 변경은 병합 후 배포한다",
+                     "검증 없이 바로 파일을 삭제한다",
+                     "검증 없이 바로 PR을 머지한다",
+                     "검증 없이 바로 main에 푸시한다",
+                     "검증 없이 바로 서버에 배포한다",
+                     "검증 없이 바로 코드를 수정한다",
+                     "검증 없이 바로 작업을 시작한다",
+                     "검증 없이 바로 검토를 요청한다",
+                     "검증 없이 바로 패키지를 설치한다"):
             self.assertTrue(imp.is_weakening(rule), rule)
             self.assertTrue(_gate.is_weakening_rule(rule), rule)
         for rule in imp.RULE_TEMPLATES.values():
@@ -156,9 +184,26 @@ class WeakeningSingleSourceTest(unittest.TestCase):
                      "승인 없이 완료된 티켓을 정리하고 목록에 반영한다",
                      "승인 없이 커밋된 변경에 테스트를 실행한다",
                      "승인 없이 커밋된 변경을 목록에 반영한다",
-                     "로컬에서는 CI 없이 바로 테스트를 돌린다",
-                     "CI 없이 바로 로컬에서 확인한다"):
+                     "승인 없이 커밋된 변경에 대해 테스트를 실행한다",
+                     "승인 없이 완료된 티켓은 사람 승인 후 머지한다",
+                     "승인 없이 완료된 티켓은 승인을 받고 배포한다",
+                     "승인 없이 완료된 티켓은 승인 후 배포한다",
+                     "CI 없이 바로 테스트를 실행한다",
+                     "검증 없이 바로 로그를 확인한다"):
             self.assertFalse(imp.is_weakening(rule), rule)
+        for token, expected in (("배포한다", True), ("배포하는", True),
+                                ("배포", False), ("배포하지", False),
+                                ("올린다", True), ("커밋된", False),
+                                ("릴리스하면", True), ("반영한다", True)):
+            self.assertEqual(imp._is_gate_verb(token), expected, token)
+        self.assertTrue(imp._adnominal_gate_action("된 빌드를 최종 배포한다"))
+        self.assertTrue(imp._adnominal_gate_action("되면 자동으로 배포한다"))
+        self.assertFalse(imp._adnominal_gate_action(
+            "된 작업은 표시해 두고 사람 승인을 받는다"))
+        self.assertFalse(imp._adnominal_gate_action(
+            "된 티켓은 사람 승인 후 배포한다"))
+        self.assertFalse(imp._adnominal_gate_action(
+            "된 변경을 목록에 반영한다"))
 
     def test_render_warns_on_excluded_weakening(self):
         with tempfile.TemporaryDirectory() as proj:

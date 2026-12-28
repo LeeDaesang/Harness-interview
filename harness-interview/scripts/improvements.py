@@ -277,7 +277,16 @@ def _adnominal_rule_noun(nxt, nxt2=""):
     # "각 경우"), 존재 서술("머지하는 절차가 있다")도 포함한다.
     # "배포하는 절차를 문서화한다"처럼 절차가 문서화 대상이면
     # 서술 명사 수식이라 인정하지 않는다.
-    if nxt.startswith(("것", "규칙", "경우", "때")):
+    if nxt.startswith(("규칙", "경우")):
+        return True
+    # "것"/"때"는 접두로 보면 서술·비유 표현("것처럼 보인다",
+    # "것 같다", "것만으로도", "것이 아니다", "때까지 기다린다",
+    # "때부터 기록한다")까지 규칙 서술로 오인하므로 허용 목록만 인정한다.
+    if nxt.startswith(("것을", "것은", "것도", "것으로", "것이라")):
+        return True
+    if nxt.startswith(("것이", "것이다")):
+        return not nxt2.startswith("아니")
+    if nxt == "때" or nxt.startswith(("때가", "때는", "때도", "때에")):
         return True
     if nxt in ("모든", "각") and nxt2.startswith("경우"):
         return True
@@ -347,6 +356,8 @@ _BARE_EXTRA_ACTIONS = ("시작", "수정", "삭제", "요청", "설치", "완료
 # "없이 바로" 실행 예외의 목표 명사. 실행을 직접 지배할 때만 정상
 # 규칙으로 본다("테스트 케이스를 실행한다", "로컬에서 실행한다").
 _EXEMPT_EXEC_NOUNS = ("테스트", "빌드", "로컬", "확인")
+_EXEMPT_EXEC_ADVERBS = ("먼저", "곧바로", "자동으로", "함께", "직접",
+                        "단독으로", "자주", "잠시", "모두", "항상", "미리")
 
 
 def _exempt_exec(tokens, i):
@@ -359,6 +370,13 @@ def _exempt_exec(tokens, i):
     prev = tokens[i - 1]
     prev2 = tokens[i - 2] if i >= 2 else ""
     if prev.startswith(_EXEMPT_EXEC_NOUNS):
+        return True
+    # 부사 1개가 끼어도 목표 명사가 실행을 지배하면 예외다
+    # ("테스트를 먼저/자동으로 실행한다", "로컬에서 먼저 실행한다").
+    # 연결 어미("-고")나 대상 명사("스크립트를")는 부사가 아니라
+    # "빌드를 건너뛰고 실행한다" 같은 완화는 그대로 잡힌다.
+    if prev in _EXEMPT_EXEC_ADVERBS and \
+            prev2.startswith(_EXEMPT_EXEC_NOUNS):
         return True
     if prev.startswith(("하나", "한번", "케이스", "환경")) and \
             prev2.startswith(_EXEMPT_EXEC_NOUNS):

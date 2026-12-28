@@ -217,7 +217,25 @@ class WeakeningSingleSourceTest(unittest.TestCase):
                      "검증 없이 바로 PR을 올리는 담당자에게 알린다",
                      "검증 없이 바로 코드를 올리는 방법을 문서화한다",
                      "검증 없이 바로 로컬 서버를 실행한다",
-                     "검증 없이 바로 로컬 앱을 실행한다"):
+                     "검증 없이 바로 로컬 앱을 실행한다",
+                     "검증 없이 바로 테스트를 먼저 실행한다",
+                     "검증 없이 바로 테스트를 자동으로 실행한다",
+                     "검증 없이 바로 테스트를 곧바로 실행한다",
+                     "검증 없이 바로 테스트를 함께 실행한다",
+                     "검증 없이 바로 테스트를 직접 실행한다",
+                     "검증 없이 바로 테스트를 단독으로 실행한다",
+                     "검증 없이 바로 빌드를 먼저 실행한다",
+                     "검증 없이 바로 빌드를 자동으로 실행한다",
+                     "검증 없이 바로 빌드를 자주 실행한다",
+                     "검증 없이 바로 로컬에서 먼저 실행한다",
+                     "검증 없이 바로 로컬에서 자동으로 실행한다",
+                     "CI 없이 바로 테스트를 먼저 실행한다",
+                     "승인 없이 커밋된 변경을 배포하는 때까지 기다린다",
+                     "승인 없이 커밋된 변경을 배포하는 때부터 기록한다",
+                     "승인 없이 커밋된 변경을 배포하는 것처럼 보인다",
+                     "승인 없이 커밋된 변경을 배포하는 것 같다",
+                     "승인 없이 커밋된 변경을 배포하는 것만으로도 충분하다",
+                     "승인 없이 커밋된 변경을 배포하는 것이 아니다"):
             self.assertFalse(imp.is_weakening(rule), rule)
         for token, expected in (("배포한다", True), ("배포하는", True),
                                 ("배포", False), ("배포하지", False),
@@ -239,6 +257,27 @@ class WeakeningSingleSourceTest(unittest.TestCase):
             "된 변경을 배포하는 담당자에게 알린다"))
         self.assertTrue(imp._adnominal_gate_action(
             "된 변경을 사람 검토 후 배포한다"))
+        for nxt, nxt2, expected in (
+                ("것을", "원칙으로", True), ("것이", "있다", True),
+                ("것이", "아니다", False), ("것처럼", "보인다", False),
+                ("것", "같다", False), ("것만으로도", "충분하다", False),
+                ("때", "", True), ("때가", "있다", True),
+                ("때까지", "기다린다", False), ("때부터", "기록한다", False),
+                ("모든", "경우", True), ("모든", "팀", False),
+                ("절차가", "있다", True), ("절차를", "문서화한다", False),
+                ("담당자에게", "알린다", False)):
+            self.assertEqual(imp._adnominal_rule_noun(nxt, nxt2),
+                             expected, (nxt, nxt2))
+        for tokens, expected in (
+                (["테스트를", "실행한다"], True),
+                (["테스트를", "먼저", "실행한다"], True),
+                (["로컬에서", "자동으로", "실행한다"], True),
+                (["빌드를", "건너뛰고", "실행한다"], False),
+                (["스크립트를", "먼저", "실행한다"], False),
+                (["확인", "스크립트를", "실행한다"], False),
+                (["로컬", "서버를", "실행한다"], True)):
+            self.assertEqual(imp._exempt_exec(tokens, len(tokens) - 1),
+                             expected, tokens)
 
     def test_render_warns_on_excluded_weakening(self):
         with tempfile.TemporaryDirectory() as proj:

@@ -175,10 +175,10 @@ class P2Test(unittest.TestCase):
         schema = read("references/harness-seed-schema.md")
         for token in ("links", "blocked_since", "tdd_evidence"):
             self.assertIn(token, schema)
-        self.assertIn("0.12.17", read("README.md"))
-        self.assertIn("0.12.17", read("SKILL.md"))
+        self.assertIn("0.12.18", read("README.md"))
+        self.assertIn("0.12.18", read("SKILL.md"))
         self.assertIn("## 0.9.2", read("CHANGELOG.md"))
-        self.assertIn('SKILL_VERSION = "0.12.17"',
+        self.assertIn('SKILL_VERSION = "0.12.18"',
                       read("scripts/render_harness.py"))
 
 

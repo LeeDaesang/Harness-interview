@@ -238,6 +238,57 @@ def save_improvements(root, items):
     return path
 
 
+# 관형형 가드와 "없이 바로" 가드가 공유하는 게이트 동작.
+# 롤백·리뷰·공유는 사후 조치로도 쓰여 관형형 쪽에서는 제외한다.
+GATE_ACTIONS = ("머지", "커밋", "배포", "승인", "실행", "푸시", "반영",
+                "병합", "릴리스", "적용", "올리", "제출")
+
+
+def _is_gate_verb(token):
+    token = token.strip(".,;:!?()[]{}<>\"\'")
+    if token.startswith(("올린다", "올려", "올릴", "올린", "올리기",
+                         "올리자", "올리면", "올리고", "올립니다")):
+        return True
+    for action in GATE_ACTIONS:
+        if action == "올리":
+            continue
+        if token.startswith(action) and token[len(action):].startswith(
+                ("한다", "해", "할", "하고", "하면", "해도", "하기",
+                 "하자", "합니다", "해라", "하라")):
+            return True
+    return False
+
+
+def _adnominal_gate_action(rest):
+    # 관형형 뒤 명사구가 게이트 동사로 바로 이어질 때만 명령형 완화로 본다.
+    # 뒤 절 어딘가에 게이트 단어가 있는 사후 조치("사람 승인을 받는다",
+    # "배포 노트에 기록한다", "목록에 반영한다")는 제외를 유지한다.
+    adverbs = ("바로", "즉시", "곧바로", "그대로", "곧", "바로바로")
+    if rest.startswith("되면"):
+        tokens = rest[2:].split()
+        while tokens and tokens[0] in adverbs:
+            tokens = tokens[1:]
+        return bool(tokens) and _is_gate_verb(tokens[0])
+    if not rest.startswith("된"):
+        return False
+    tokens = rest[1:].split()
+    for noun_len in (1, 2, 3):
+        if len(tokens) <= noun_len:
+            continue
+        noun = tokens[:noun_len]
+        if not noun[-1].endswith(("을", "를", "은", "는", "이", "가")):
+            continue
+        if any(t.endswith(("에", "에서", "으로", "하고", "해", "고", "며"))
+               for t in noun[:-1]):
+            continue
+        tail = tokens[noun_len:]
+        while tail and tail[0] in adverbs:
+            tail = tail[1:]
+        if tail and _is_gate_verb(tail[0]):
+            return True
+    return False
+
+
 def is_weakening(rule):
     text = str(rule or "")
     # 금지형 부정문("검증 없이 머지하지 않는다")은 완화 규칙이 아니다.
@@ -262,23 +313,26 @@ def is_weakening(rule):
             rest = text[idx + len(pattern):]
             # 관형형("승인 없이 커밋된 변경을 감사한다", "리뷰 없이
             # 완료되면 알린다")은 사후 감사·알림 규칙이라 제외한다.
-            # 단 뒤에 게이트 동작이 오면("승인 없이 커밋된 변경을
-            # 배포한다") 명령형 완화 규칙이라 제외하지 않는다.
+            # 단 명사구 바로 뒤에 게이트 동사가 오면("승인 없이
+            # 커밋된 변경을 배포한다") 명령형 완화 규칙이라 제외하지
+            # 않는다. 뒤 절의 게이트 단어("사람 승인을 받는다",
+            # "배포 노트에 기록한다")만으로는 제외를 풀지 않는다.
             # 허용형이 함께 있으면 완화로 본다. "완료한 뒤 커밋" 같은
             # 실제 완화와 경계가 모호한 "한"은 제외하지 않는다.
             if (not permissive and rest.startswith(("된", "되면"))
-                    and not any(w in rest for w in
-                                ("머지", "커밋", "배포", "승인", "실행",
-                                 "푸시", "반영"))):
+                    and not _adnominal_gate_action(rest)):
                 start = idx + 1
                 continue
             # "없이 바로"는 뒤에 게이트 동작이 올 때만 완화로 본다
-            # ("CI 없이 바로 테스트를 돌린다"는 정상 규칙).
-            if pattern.endswith("없이 바로") and not rest.startswith(
-                    (" 완료", " 머지", " 커밋", " 배포", " 진행",
-                     " 통과", " 승인", " 실행", " 한다", " 푸시",
-                     " 반영", " 올리", " 올린", " 올려", " 적용", " 롤백", " 리뷰",
-                     " 제출", " 릴리스", " 공유", " 병합")):
+            # ("CI 없이 바로 테스트를 돌린다"는 정상 규칙). 허용형이
+            # 함께 있으면("검증 없이 바로 해도 된다") 완화로 본다.
+            if (pattern.endswith("없이 바로") and not permissive
+                    and not rest.startswith(
+                        (" 완료", " 진행", " 통과", " 한다", " 롤백",
+                         " 리뷰", " 공유", " 올린", " 올려", " 올릴",
+                         " 시작", " 수정", " 삭제", " 되돌린", " 되돌려",
+                         " 되돌릴", " 요청", " 설치")
+                        + tuple(" " + a for a in GATE_ACTIONS))):
                 start = idx + 1
                 continue
             return True

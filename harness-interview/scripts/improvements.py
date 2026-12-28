@@ -247,7 +247,7 @@ def is_weakening(rule):
     prohibitive = any(w in text.replace("불가피", "") for w in
                       ("하지 않는다", "않는다", "되지 않는다",
                        "하면 안 된다", "금지", "실패한다", "막힌다",
-                       "차단된다", "할 수 없다", "할 수 없게", "불가",
+                       "차단된다", "할 수 없", "불가",
                        "막는다"))
     permissive = any(w in text.replace("불가능", "")
                      for w in ("해도 된다", "가능", "해도 좋"))
@@ -262,16 +262,23 @@ def is_weakening(rule):
             rest = text[idx + len(pattern):]
             # 관형형("승인 없이 커밋된 변경을 감사한다", "리뷰 없이
             # 완료되면 알린다")은 사후 감사·알림 규칙이라 제외한다.
+            # 단 뒤에 게이트 동작이 오면("승인 없이 커밋된 변경을
+            # 배포한다") 명령형 완화 규칙이라 제외하지 않는다.
             # 허용형이 함께 있으면 완화로 본다. "완료한 뒤 커밋" 같은
             # 실제 완화와 경계가 모호한 "한"은 제외하지 않는다.
-            if not permissive and rest.startswith(("된", "되면")):
+            if (not permissive and rest.startswith(("된", "되면"))
+                    and not any(w in rest for w in
+                                ("머지", "커밋", "배포", "승인", "실행",
+                                 "푸시", "반영"))):
                 start = idx + 1
                 continue
             # "없이 바로"는 뒤에 게이트 동작이 올 때만 완화로 본다
             # ("CI 없이 바로 테스트를 돌린다"는 정상 규칙).
             if pattern.endswith("없이 바로") and not rest.startswith(
                     (" 완료", " 머지", " 커밋", " 배포", " 진행",
-                     " 통과", " 승인", " 실행", " 한다")):
+                     " 통과", " 승인", " 실행", " 한다", " 푸시",
+                     " 반영", " 올리", " 올린", " 올려", " 적용", " 롤백", " 리뷰",
+                     " 제출", " 릴리스", " 공유", " 병합")):
                 start = idx + 1
                 continue
             return True

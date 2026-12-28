@@ -7,10 +7,10 @@ def ev(cat,task):
     return {"ts":NOW.isoformat(),"run_id":"r","task_id":task,"category_code":cat}
 class AuditTest(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(rh.SKILL_VERSION,"0.12.6")
+        self.assertEqual(rh.SKILL_VERSION,"0.12.7")
         with open(os.path.join(ROOT,"CHANGELOG.md"),encoding="utf-8") as f: ch=f.read()
-        self.assertIn("## 0.12.6 — 2026-12-28",ch); self.assertIn("## 0.12.5 — 2026-12-28",ch); self.assertIn("## 0.12.4 — 2026-12-28",ch); self.assertIn("## 0.12.3 — 2026-12-28",ch); self.assertIn("## 0.12.2 — 2026-12-28",ch); self.assertIn("## 0.12.1 — 2026-12-28",ch); self.assertIn("## 0.12.0 — 2026-12-28",ch)
-        self.assertLess(ch.index("## 0.12.6"),ch.index("## 0.12.5")); self.assertLess(ch.index("## 0.12.5"),ch.index("## 0.12.4")); self.assertLess(ch.index("## 0.12.4"),ch.index("## 0.12.3")); self.assertLess(ch.index("## 0.12.3"),ch.index("## 0.12.2"))
+        self.assertIn("## 0.12.7 — 2026-12-28",ch); self.assertIn("## 0.12.6 — 2026-12-28",ch); self.assertIn("## 0.12.5 — 2026-12-28",ch); self.assertIn("## 0.12.4 — 2026-12-28",ch); self.assertIn("## 0.12.3 — 2026-12-28",ch); self.assertIn("## 0.12.2 — 2026-12-28",ch); self.assertIn("## 0.12.1 — 2026-12-28",ch); self.assertIn("## 0.12.0 — 2026-12-28",ch)
+        self.assertLess(ch.index("## 0.12.7"),ch.index("## 0.12.6")); self.assertLess(ch.index("## 0.12.6"),ch.index("## 0.12.5")); self.assertLess(ch.index("## 0.12.5"),ch.index("## 0.12.4")); self.assertLess(ch.index("## 0.12.4"),ch.index("## 0.12.3")); self.assertLess(ch.index("## 0.12.3"),ch.index("## 0.12.2"))
     def test_improvements_gate_protected(self):
         self.assertIn(".harness/improvements.yaml",rh.PROTECT_PATHS_TEMPLATE)
         self.assertIn(".harness/improvements.yaml",ralph_loop.GATE_FILES)

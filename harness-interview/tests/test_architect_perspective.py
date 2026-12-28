@@ -72,9 +72,9 @@ class V140Test(unittest.TestCase):
         grill = read_pkg("references/requirement-grill.md")
         self.assertIn("독립 관점", grill)
         skill = read_pkg("SKILL.md")
-        self.assertIn("0.12.6", skill)
+        self.assertIn("0.12.7", skill)
         readme = read_pkg("README.md")
-        self.assertIn("0.12.6", readme)
+        self.assertIn("0.12.7", readme)
 
     # 3. '다섯 관점' 잔재 없음 (CHANGELOG의 과거 이력 표기는 제외)
     def test_no_five_perspectives_remnant(self):

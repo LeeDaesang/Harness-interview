@@ -397,7 +397,9 @@ def _has_sentence_boundary(token):
     # 토큰 안에서 문장이 끝났는지 본다. "?"/"!"/"。"/"…"로 끝나거나
     # 공백 없이 그 부호 뒤에 다음 문장이 붙으면("실행한다?그리고")
     # 경계다. 인용 안 부호 뒤에 조사가 붙으면("'테스트?'를") 종결이
-    # 아니고, 별도 토큰 "…"와 연결 어미 뒤 "…"("실행하고…")도
+    # 아니지만, 부호 뒤에 같은 부호로 닫히는 새 인용이 오거나
+    # ("실행한다?'그리고'") 라틴 문자로 끝나면("실행한다?OK") 경계다.
+    # 별도 토큰 "…"와 연결 어미 뒤 "…"("실행하고…")도
     # 경계가 아니다. "."는 앞 글자가 한글이면 문장 종결로 보지만
     # 번호·약어·버전("1.", "e.g.", "v1.2.")은 경계가 아니다.
     # ";"/","/":"는 문장 종결이 아닌 경우가 많아 넣지 않는다.
@@ -409,6 +411,14 @@ def _has_sentence_boundary(token):
             if not rest or not rest.strip("'\"」)]"):
                 return True
             if "가" <= rest[0] <= "힣" or rest[0].isdigit():
+                return True
+            if rest[0] in "'\"" and len(rest) >= 3 and \
+                    rest[-1] == rest[0] and any(
+                        "가" <= c <= "힣" for c in rest[1:-1]):
+                return True
+            tail = rest.rstrip(".,;:!?")
+            if tail and tail.isascii() and tail.isalnum() and \
+                    tail[0].isalpha():
                 return True
         if ch == "." and i and "가" <= token[i - 1] <= "힣" and \
                 (i + 1 == len(token) or "가" <= token[i + 1] <= "힣"

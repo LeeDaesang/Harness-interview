@@ -55,6 +55,23 @@ class WeakeningSingleSourceTest(unittest.TestCase):
             corpus = json.load(f)
         self.assertGreater(len(corpus["must_block"]), 100)
         self.assertGreater(len(corpus["must_pass"]), 50)
+        # 코퍼스 스키마: 키는 rule/source뿐, source는 "x.y.z" 또는
+        # "x.y.z 이전"이며 현재 버전보다 미래일 수 없고, 문장은
+        # 섹션 안·사이에서 중복되지 않는다.
+        current = tuple(int(n) for n in rh.SKILL_VERSION.split("."))
+        seen_rules = set()
+        for sec in ("must_block", "must_pass"):
+            for entry in corpus[sec]:
+                self.assertEqual(set(entry), {"rule", "source"}, entry)
+                self.assertNotIn(entry["rule"], seen_rules, entry)
+                seen_rules.add(entry["rule"])
+                src = entry["source"]
+                ver = src[:-3] if src.endswith(" 이전") else src
+                parts = ver.split(".")
+                self.assertEqual(len(parts), 3, entry)
+                self.assertTrue(all(p.isdigit() for p in parts), entry)
+                self.assertLessEqual(
+                    tuple(int(p) for p in parts), current, entry)
         for entry in corpus["must_block"]:
             rule = entry["rule"]
             self.assertTrue(imp.is_weakening(rule), rule)

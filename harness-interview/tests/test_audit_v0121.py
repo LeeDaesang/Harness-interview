@@ -139,7 +139,10 @@ class WeakeningSingleSourceTest(unittest.TestCase):
                      "검증 없이 바로 코드를 수정한다",
                      "검증 없이 바로 작업을 시작한다",
                      "검증 없이 바로 검토를 요청한다",
-                     "검증 없이 바로 패키지를 설치한다"):
+                     "검증 없이 바로 패키지를 설치한다",
+                     "승인 없이 커밋된 변경을 사람 검토 후 배포한다",
+                     "승인 없이 커밋된 변경을 올리는 것을 원칙으로 한다",
+                     "검증 없이 바로 스크립트를 실행한다"):
             self.assertTrue(imp.is_weakening(rule), rule)
             self.assertTrue(_gate.is_weakening_rule(rule), rule)
         for rule in imp.RULE_TEMPLATES.values():
@@ -189,11 +192,20 @@ class WeakeningSingleSourceTest(unittest.TestCase):
                      "승인 없이 완료된 티켓은 승인을 받고 배포한다",
                      "승인 없이 완료된 티켓은 승인 후 배포한다",
                      "CI 없이 바로 테스트를 실행한다",
-                     "검증 없이 바로 로그를 확인한다"):
+                     "검증 없이 바로 로그를 확인한다",
+                     "승인 없이 커밋된 변경은 승인 절차 후 배포한다",
+                     "승인 없이 커밋된 변경은 승인받은 뒤 배포한다",
+                     "승인 없이 커밋된 변경을 배포하는 담당자에게 알린다",
+                     "승인 없이 커밋된 변경을 실행하는 방법을 문서화한다",
+                     "검증 없이 바로 테스트 케이스를 실행한다",
+                     "검증 없이 바로 테스트를 하나 실행한다",
+                     "검증 없이 바로 로컬에서 실행한다",
+                     "검증 없이 바로 빌드를 실행한다"):
             self.assertFalse(imp.is_weakening(rule), rule)
         for token, expected in (("배포한다", True), ("배포하는", True),
                                 ("배포", False), ("배포하지", False),
-                                ("올린다", True), ("커밋된", False),
+                                ("올린다", True), ("올리는", True),
+                                ("커밋된", False),
                                 ("릴리스하면", True), ("반영한다", True)):
             self.assertEqual(imp._is_gate_verb(token), expected, token)
         self.assertTrue(imp._adnominal_gate_action("된 빌드를 최종 배포한다"))
@@ -204,6 +216,12 @@ class WeakeningSingleSourceTest(unittest.TestCase):
             "된 티켓은 사람 승인 후 배포한다"))
         self.assertFalse(imp._adnominal_gate_action(
             "된 변경을 목록에 반영한다"))
+        self.assertFalse(imp._adnominal_gate_action(
+            "된 변경은 승인 절차 후 배포한다"))
+        self.assertFalse(imp._adnominal_gate_action(
+            "된 변경을 배포하는 담당자에게 알린다"))
+        self.assertTrue(imp._adnominal_gate_action(
+            "된 변경을 사람 검토 후 배포한다"))
 
     def test_render_warns_on_excluded_weakening(self):
         with tempfile.TemporaryDirectory() as proj:

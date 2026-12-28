@@ -247,7 +247,7 @@ GATE_ACTIONS = ("머지", "커밋", "배포", "승인", "실행", "푸시", "반
 def _is_gate_verb(token):
     token = token.strip(".,;:!?()[]{}<>\"\'")
     if token.startswith(("올린다", "올려", "올릴", "올린", "올리기",
-                         "올리자", "올리면", "올리고", "올립니다")):
+                         "올리자", "올리면", "올리고", "올립니다", "올리는")):
         return True
     for action in GATE_ACTIONS:
         if action == "올리":
@@ -271,7 +271,7 @@ def _is_strong_gate_verb(token):
 
 
 def _scan_gate_tail(tail):
-    # 명사구 뒤 첫 절(최대 6토큰)에서 게이트 동사를 찾는다.
+    # 명사구 뒤 앞 6토큰에서 게이트 동사를 찾는다.
     # "최종/자동으로 배포한다", "원격에 푸시한다", "검토 후 배포한다"처럼
     # 수식어·처소·사후 절이 끼어도 강한 게이트 동사면 완화로 본다.
     # 단 승인 게이트("사람 승인 후", "승인을 받고", "승인 후")가 먼저
@@ -283,13 +283,16 @@ def _scan_gate_tail(tail):
         nxt = tail[i + 1] if i + 1 < len(tail) else ""
         if token == "사람" and nxt.startswith("승인"):
             return False
-        if (token in ("승인", "승인을", "승인이", "승인한", "승인하면")
-                and nxt.startswith(("후", "뒤", "받", "완료"))):
+        if (token.startswith("승인")
+                and nxt.startswith(("후", "뒤", "받", "완료", "절차", "거친"))):
             return False
         if _is_gate_verb(token):
-            if all(t in adverbs for t in tail[:i]):
+            if (token.endswith(("하는", "올리는"))
+                    and not nxt.startswith(("것을", "규칙을", "경우"))):
+                pass  # 서술 명사 수식이라 이 토큰만 건너뛴다
+            elif all(t in adverbs for t in tail[:i]):
                 return True
-            if _is_strong_gate_verb(token):
+            elif _is_strong_gate_verb(token):
                 return True
         if "." in raw:
             break
@@ -333,7 +336,9 @@ def _bare_gate_action(rest):
     tokens = rest.split()[:3]
     for i, raw in enumerate(tokens):
         token = raw.strip(".,;:!?\"\'()[]")
-        if token.startswith("실행") and i and tokens[i - 1].startswith("테스트"):
+        if token.startswith("실행") and any(
+                t.startswith(("테스트", "빌드", "로컬", "확인"))
+                for t in tokens[:i]):
             continue
         if _is_gate_verb(token):
             return True
@@ -372,7 +377,7 @@ def is_weakening(rule):
             rest = text[idx + len(pattern):]
             # 관형형("승인 없이 커밋된 변경을 감사한다", "리뷰 없이
             # 완료되면 알린다")은 사후 감사·알림 규칙이라 제외한다.
-            # 단 명사구 뒤 첫 절에 게이트 동사가 오면("승인 없이
+            # 단 명사구 뒤 앞 6토큰에 게이트 동사가 오면("승인 없이
             # 커밋된 변경을 검토 후 배포한다") 명령형 완화 규칙이라
             # 제외하지 않는다. 사후 조치의 게이트 단어("사람 승인을
             # 받는다", "배포 노트에 기록한다", "목록에 반영한다")나

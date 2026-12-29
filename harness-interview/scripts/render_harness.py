@@ -103,7 +103,7 @@ from _gate import (HARNESS_DIM_MIN, HARNESS_WEIGHTS, NAME_RE,
                    validate_seed_structure)
 
 # 버전 단일 원본: manifest.yaml과 policy.json에 이 값을 기록한다.
-SKILL_VERSION = "0.12.23"
+SKILL_VERSION = "0.12.24"
 
 PRESET_PATHS = {
     "private-aks": ["k8s/**", "helm/**", "charts/**", "**/Chart.yaml"],
@@ -496,7 +496,9 @@ def build_guardrails(seed):
         guardrails.append("완료 선언 전 ./verify.sh 통과를 확인한다. 실행 기록은 "
                           ".harness/last-verify.json에 남으며, 기록이 없거나 오래됐으면 "
                           "통과를 최신으로 보지 않는다. REQ를 done으로 바꿀 때는 "
-                          "links.pr나 verify 기록을 남긴다 (없으면 증거 없음 표시).")
+                          "HARNESS_EVIDENCE_SRS=<ID> ./verify.sh로 지문 일치 증거 "
+                          "레코드를 남기거나 links.pr와 links.ci를 함께 남긴다 "
+                          "(PR 링크만·verify 문자열만은 증거 없음 P2).")
     else:
         guardrails.append("verify.sh가 없는 프로젝트다. 완료 선언 전 seed의 테스트/린트 명령을 직접 실행해 확인한다.")
     if tdd_mode(seed) == "recommended":

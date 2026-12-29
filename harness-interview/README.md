@@ -1,6 +1,6 @@
 # harness-interview — 인터뷰로 하네스를 구성하는 메타 스킬
 
-버전 **0.12.23 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
+버전 **0.12.24 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
 
 "하네스 구성해줘" 한 줄로 추측해서 만들지 않습니다.
 **심층 인터뷰**(질문 방식; 기획 범위를 고르는 간이/심층(전체 기획) 인터뷰와는 다름 — 게이트 차원은 한 질문씩, 독립 차원은 frontier 라운드; 가장 약한 차원 공략, 선권고 후 승인/수정/기각,
@@ -314,7 +314,7 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
 ```
 harness-interview/
 ├── SKILL.md                          # 메타 스킬 본체 (Phase 0~5, 본문에 버전 표기)
-├── harness-interview-가이드-v0.12.23.html  # 사용 가이드 (zip에 함께 포함)
+├── harness-interview-가이드-v0.12.24.html  # 사용 가이드 (zip에 함께 포함)
 ├── CHANGELOG.md                      # 버전별 변경 내역
 ├── LICENSE                           # MIT
 ├── references/
@@ -359,7 +359,7 @@ harness-interview/
 │   ├── harness-seed.example.yaml      # MSA 예시 seed
 │   ├── spec-seed.example.yaml         # 스펙 인터뷰 예시 seed
 │   └── tasks.example.yaml             # 랄프 루프 작업 원장 예시
-└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 1102개)
+└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 1103개)
     ├── test_harness.py
     ├── test_audit_remediation.py
     ├── test_perspective_questions.py
@@ -620,7 +620,8 @@ sync_issues issue-map 등)는 실경로(realpath) 기준 프로젝트 안이어�
 - `.harness/` — interview-state.yaml(인터뷰 재개), manifest.yaml(생성 파일 해시·드리프트 검사.
   무덮어쓰기 규칙의 유일한 예외로 렌더마다 직접 갱신됩니다)
 - MSA인 경우 서비스별 override (Claude: `CLAUDE.md` + `.claude/settings.json`, Codex/OpenCode: `AGENTS.md`)
-- AKS/VM 프리셋인 경우 `scripts/check_k8s_policy.py` 복사본 (verify.sh 연결)
+- AKS/VM 프리셋인 경우 `scripts/check_k8s_policy.py`와 import하는
+  `scripts/_pyversion.py` 복사본 (verify.sh 연결)
 - `reports/.gitkeep` — Stop 훅 로그 폴더
 - `.mcp.json`은 additive 병합이라 manifest 드리프트 검사에서 제외됩니다
 
@@ -937,7 +938,7 @@ HTML 대시보드 (`--html [경로]`, basic/full):
   RFP/SRS ID와 일치할 때만 요구사항 간 연결로 그립니다.
 - 모든 탭(개요·요구사항·데이터베이스·검증·변경이력·에이전트)에서 RFP/SRS 행/노드를 선택하면 같은 상세 패널이 열려 제목·종류(기획/개발)·상태·담당·기한·마일스톤·수용 기준·연결된 기획/SRS·문서/PR 링크·차단 사유 등 원장에 있는 필드만 보여줍니다 (없는 필드는 표시하지 않음). 키보드(Enter/Space)로 열고 닫기 버튼·Esc로 닫습니다.
 - 선택 필드(없으면 표시하지 않음, 기존 파일 호환): RFP/SRS의
-  `links: {doc, pr}`(또는 `doc_url`/`pr_url`), `blocked_since`(차단
+  `links: {doc, pr, ci}`(또는 `doc_url`/`pr_url`), `blocked_since`(차단
   시작일), `blocked_reason`(차단 사유), `tests`/`verify`(연결 기록),
   `tdd_evidence`(TDD 증거 기록).
   링크는 http(s)와 상대 경로만 허용하고 위험한 스킴은 버립니다.
@@ -1407,7 +1408,7 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
   `interview.decisions`에 permission/verification 근거가 없거나,
   샌드박스를 끄거나 deny를 비웠는데 `interview.risk_acceptance`가 없는 경우입니다.
   seed에 근거와 위험 수용 사유를 채워 넣으면 됩니다. seed 형식 자체의
-  `version: 1`은 패키지 버전(현재 0.12.23)과 별개의 seed 스키마 버전입니다.
+  `version: 1`은 패키지 버전(현재 0.12.24)과 별개의 seed 스키마 버전입니다.
 - 구버전 seed에 `targets`가 없으면 claude-code만으로 간주합니다.
   `verification.tdd` 값이 있으면 확정된 값으로 보고 다시 묻지 않으며,
   없으면 미확정으로 보고 생성 문서에 구현 착수 전 TDD 모드 선택 안내가

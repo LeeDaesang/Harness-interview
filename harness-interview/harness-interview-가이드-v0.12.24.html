@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="data:,">
-<title>harness-interview 가이드 — v0.12.23</title>
+<title>harness-interview 가이드 — v0.12.24</title>
 <style>
 :root{
   --bg:#ffffff; --ink:#1a1d21; --muted:#5c6470; --faint:#646e7a;
@@ -107,13 +107,13 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:v
 <div class="wrap">
 
 <h1>harness-interview 가이드</h1>
-<p>v0.12.23: 증거 사용법 문서화와 대시보드 서술 정정, k8s 렌더 _pyversion 누락 수정, 증거 e2e 테스트.</p>
+<p>v0.12.24: 생성 프로젝트 가드레일 증거 규칙 정정, e2e 테스트 셸 해석 통일, links.ci 문서 정합.</p>
 <p class="lede">“하네스 구성해줘” 한 줄로 추측해서 만들지 않고, 인터뷰로 먼저 확정한 뒤
 결정을 <code>harness-seed.yaml</code>에 고정하고, 승인 게이트를 거쳐 프로젝트 하네스를
 결정적으로 생성하는 메타 스킬입니다. Claude Code·Codex에서 동작하고, OpenCode는 실험적입니다.</p>
 <div class="meta">
-  <span>버전 <b>v0.12.23</b> (파일럿 단계)</span>
-  <span>자동 테스트 <b>1102개</b></span>
+  <span>버전 <b>v0.12.24</b> (파일럿 단계)</span>
+  <span>자동 테스트 <b>1103개</b></span>
   <span>Python <b>3.8 이상</b></span>
   <span>라이선스 <b>MIT</b></span>
 </div>
@@ -1132,7 +1132,7 @@ macOS에서도 동작하도록 python3로 겁니다. Claude Code 샌드박스는
 <ul>
   <li><b>TDD로 개발</b>: 새 테스트를 먼저 작성해 실패(red)를 확인한 뒤 구현해 통과(green)시키는
   순서를 버전마다 지켰습니다. 감리·리뷰 지적(P0/P1/P2)은 반례를 재현하는 실패 테스트부터 만들었습니다.</li>
-  <li><b>규모</b>: 표준 라이브러리 unittest 총 <b>1102개</b>(v0.12.23). 패키지 루트에서
+  <li><b>규모</b>: 표준 라이브러리 unittest 총 <b>1103개</b>(v0.12.24). 패키지 루트에서
   <code>python3 -m unittest discover -s tests -v</code>로 실행합니다.</li>
   <li><b>커버리지</b>: 측정 도구는 개발 자산이라 패키지에 동봉하지
   않습니다(다이어트). 재측정하지 않아 수치를 표기하지 않습니다.</li>
@@ -1372,7 +1372,7 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 RFP 요�
 구현 대상에서 제외되고, 숫자 id는 문자열로 정규화됩니다. 코덱스 검토 권고 묶음(apply_patch fail-closed, auto-merge 브랜치 보호·필수 리뷰·필수 체크 사전 확인, 보존 allow·MCP 해시, 승인 증거 오프라인 실존 확인)과 전체리뷰5 권고(공허 verify 단언형 fallback·정보 전용 명령 거부, pom/gradle 테스트 exclude 탐지)도 반영했습니다.</p>
 
 <h2 id="d-limits">알려진 한계와 실측 공백</h2>
-<p>v0.12.23 — <b>파일럿 단계</b>입니다. 자동 테스트 1102개와 예제 렌더 후 doctor FAIL 0은 확인됐지만,
+<p>v0.12.24 — <b>파일럿 단계</b>입니다. 자동 테스트 1103개와 예제 렌더 후 doctor FAIL 0은 확인됐지만,
 아래 항목은 아직 실측되지 않았습니다. 확인 안 된 항목을 확인된 것처럼 쓰지 않습니다.</p>
 <table>
   <tr><th>항목</th><th>상태</th></tr>
@@ -1540,9 +1540,10 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 RFP 요�
 <p class="small muted">측정 항목은 파일럿 검증 체크리스트의
 “파일럿 이후 검토 항목 결정용 측정” 절에서 기록합니다.</p>
 <details>
-  <summary>최근 버전 변경 요약 (구 1.7.0 ~ 0.12.23)</summary>
+  <summary>최근 버전 변경 요약 (구 1.7.0 ~ 0.12.24)</summary>
   <div class="body">
     <ul>
+      <li><b>0.12.24</b> — 생성 프로젝트 가드레일 증거 규칙 정정, e2e 테스트 셸 해석 통일, links.ci 문서 정합입니다. 파일럿 단계 표기는 유지합니다.</li>
       <li><b>0.12.23</b> — 증거 사용법(HARNESS_EVIDENCE_*) 문서화와 대시보드 서술 정정, k8s 렌더 _pyversion 누락 수정, 증거 e2e 테스트입니다. 파일럿 단계 표기는 유지합니다.</li>
       <li><b>0.12.22</b> — verify.sh가 reports/evidence.jsonl에 증거 레코드를 남기고, req_check가 지문 일치 pass 레코드·CI 연결 PR만 done 증거로 인정합니다.</li>
       <li><b>0.12.21</b> — 자가진단 fixture 검증 순서(비해시 id·expect_exit 불리언 거부)와 stderr 중복 억제 테스트, 가이드 가드 직전 버전 li 파생입니다. 파일럿 단계 표기는 유지합니다.</li>
@@ -1618,7 +1619,7 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 RFP 요�
 </section>
 
 <footer>
-  <p>harness-interview v0.12.23 기준 가이드입니다. 패키지의 README·SKILL.md·references·CHANGELOG
+  <p>harness-interview v0.12.24 기준 가이드입니다. 패키지의 README·SKILL.md·references·CHANGELOG
   내용과 일치하게 작성했으며, 미실측 항목은 그렇게 표시했습니다.</p>
 </footer>
 </div>

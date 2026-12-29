@@ -1,4 +1,4 @@
-"""증거 레코드 MVP(0.12.23): verify.sh 기록 + req_check 대조."""
+"""증거 레코드 MVP(0.12.24): verify.sh 기록 + req_check 대조."""
 import json
 import os
 import subprocess
@@ -11,6 +11,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 sys.path.insert(0, SCRIPTS)
 import _spec_schema as schema  # noqa: E402
 import render_harness as rh  # noqa: E402
+import ralph_loop  # noqa: E402
 import req_check  # noqa: E402
 
 
@@ -148,9 +149,24 @@ class ReqCheckEvidenceTest(unittest.TestCase):
 
 
 class RenderVerifyEvidenceTest(unittest.TestCase):
+    def test_guardrail_states_current_evidence_contract(self):
+        # 생성 프로젝트 지침(CLAUDE.md/AGENTS.md/guardrails.md 공통)이
+        # 옛 규칙(links.pr나 verify 기록)이 아니라 현 계약을 말해야 한다.
+        seed = rh.load_seed(
+            os.path.join(ROOT, "examples", "harness-seed.example.yaml"))
+        guardrails = "\n".join(rh.build_guardrails(seed))
+        self.assertIn("HARNESS_EVIDENCE_SRS=<ID> ./verify.sh", guardrails)
+        self.assertIn("links.pr와 links.ci", guardrails)
+        self.assertNotIn("links.pr나 verify 기록", guardrails)
+
     def test_verify_sh_e2e_fingerprint_matches_req_check(self):
         # 렌더된 verify.sh가 기록한 지문 == _spec_schema 지문 == req_check
         # 판정을 한 흐름으로 고정한다 (지문 구현 두 벌의 드리프트 방지).
+        # 셸은 제품과 같은 해석(resolve_verify_shell)으로 고른다 —
+        # Windows에서 PATH의 bash가 WSL 런처면 직접 호출이 실패한다.
+        shell = ralph_loop.resolve_verify_shell()
+        if not shell:
+            self.skipTest("verify.sh 실행 셸 없음")
         with tempfile.TemporaryDirectory() as tmp:
             make_repo(tmp)
             os.makedirs(os.path.join(tmp, "tests"))
@@ -171,7 +187,7 @@ class RenderVerifyEvidenceTest(unittest.TestCase):
             env = dict(os.environ, HARNESS_EVIDENCE_SRS="SRS-001",
                        HARNESS_EVIDENCE_SC="SC-001",
                        HARNESS_EVIDENCE_TESTS="TEST-001")
-            run = subprocess.run(["bash", "verify.sh"], cwd=tmp, env=env,
+            run = subprocess.run([shell, "./verify.sh"], cwd=tmp, env=env,
                                  capture_output=True, text=True,
                                  encoding="utf-8")
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
@@ -195,7 +211,7 @@ class RenderVerifyEvidenceTest(unittest.TestCase):
                 fh.write("import unittest\n"
                          "class T(unittest.TestCase):\n"
                          "    def test_ng(self): self.assertTrue(False)\n")
-            run = subprocess.run(["bash", "verify.sh"], cwd=tmp, env=env,
+            run = subprocess.run([shell, "./verify.sh"], cwd=tmp, env=env,
                                  capture_output=True, text=True,
                                  encoding="utf-8")
             self.assertNotEqual(run.returncode, 0)

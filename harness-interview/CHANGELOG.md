@@ -4,6 +4,21 @@
 README와 SKILL.md 본문의 버전 표기는 이를 따른다.
 0.6.0부터 기록을 시작하며, 그 이전 버전의 이력은 소급해 적지 않는다.
 
+## 0.12.24 — 2026-12-30
+
+점검 반영(75b097bd 리뷰 수용): 생성 프로젝트의 에이전트 지침
+(CLAUDE.md·AGENTS.md·guardrails.md 공통 가드레일)이 아직 옛 완료
+증거 규칙("links.pr나 verify 기록")을 말해 지침대로 해도 증거 없음
+P2를 받던 문구를 현 계약(HARNESS_EVIDENCE_SRS=<ID> ./verify.sh
+지문 일치 레코드 또는 links.pr+links.ci, PR 링크만·verify 문자열만은
+P2)으로 정정하고 가드레일 문구 테스트를 추가했다. 증거 e2e 테스트의
+셸 호출을 제품과 같은 resolve_verify_shell 해석으로 바꿔 Windows에서
+PATH의 bash가 WSL 런처인 환경의 잠재 실패를 없앴다. links 선택 필드
+문서에 ci를 추가하고, README AKS/VM 생성 파일 설명에 _pyversion.py
+동반 복사를 적었다.
+자동 테스트 1103개, 체크리스트 I-2 749건.
+파일럿 표기 유지.
+
 ## 0.12.23 — 2026-12-30
 
 점검 반영(be61cfef 리뷰 수용): README·SKILL·req_check가 대시보드

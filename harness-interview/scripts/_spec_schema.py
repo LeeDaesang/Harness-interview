@@ -1578,7 +1578,12 @@ def _normalize_deployment(value):
 # 증거 파일 자신과 .harness 기록은 지문에서 제외한다(기록이 지문을 바꾸면
 # 자기참조로 항상 불일치한다).
 EVIDENCE_REL_PATH = "reports/evidence.jsonl"
-_EVIDENCE_EXCLUDED = ("reports/evidence.jsonl", ".harness/")
+# 증거 파일 자신·.harness와 스펙/추적 메타는 지문에서 뺀다 —
+# status를 done으로 표시하는 편집 자체가 pass 레코드를 낡게 만들면
+# "verify 후 done 표시" 순서가 항상 P2가 된다(N68).
+_EVIDENCE_EXCLUDED = ("reports/evidence.jsonl", ".harness/",
+                      "spec-seed.yaml", "tasks.yaml",
+                      "traceability.yaml")
 
 
 def tree_fingerprint(project_dir):
@@ -1672,10 +1677,11 @@ def evidence_record_matches(req, rec):
 
 
 def done_evidence_state(req, records, fingerprint):
-    """done 증거 상태: ok | unstructured | missing.
+    """done 증거 상태: ok | stale | unstructured | missing.
 
     ok: 지문이 현재 작업 트리와 같은 pass 레코드, 또는 CI 결과와
-    연결된 PR(links.pr + links.ci). unstructured: verify 자유 문자열
+    연결된 PR(links.pr + links.ci). stale: 맞는 pass 레코드는 있으나
+    지문이 달라 낡은 경우. unstructured: verify 자유 문자열
     또는 CI 없는 PR 링크만 있는 경우(구조화되지 않은 증거, P2).
     fingerprint가 None(git 없음)이면 지문 대조를 건너뛰고 pass
     레코드 존재만으로 ok로 본다(거짓 경고 금지).
@@ -1685,6 +1691,7 @@ def done_evidence_state(req, records, fingerprint):
     ci = str(links.get("ci") or req.get("ci_url") or "").strip()
     if pr and ci:
         return "ok"
+    stale = False
     for rec in records or []:
         if str(rec.get("result") or "").strip().lower() != "pass":
             continue
@@ -1697,6 +1704,10 @@ def done_evidence_state(req, records, fingerprint):
         rec_fp = str(rec.get("tree_fingerprint") or "").strip()
         if fingerprint is None or (rec_fp and rec_fp == fingerprint):
             return "ok"
+        if rec_fp:
+            stale = True
+    if stale:
+        return "stale"
     verify = str(req.get("verify") or "").strip()
     if pr or verify:
         return "unstructured"

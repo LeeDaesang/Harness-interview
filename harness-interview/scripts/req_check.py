@@ -2184,7 +2184,9 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
             req, evidence_records, evidence_fingerprint)
         if state == "ok":
             continue
-        detail = ("verify 기록·PR 링크는 있으나 구조화된 증거가 "
+        detail = ("완료 증거 레코드는 있으나 작업 트리가 바뀌어 "
+                  "낡았습니다" if state == "stale"
+                  else "verify 기록·PR 링크는 있으나 구조화된 증거가 "
                   "아닙니다" if state == "unstructured"
                   else "완료 증거가 없습니다")
         _finding(

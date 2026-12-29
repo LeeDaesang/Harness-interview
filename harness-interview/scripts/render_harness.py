@@ -103,7 +103,7 @@ from _gate import (HARNESS_DIM_MIN, HARNESS_WEIGHTS, NAME_RE,
                    validate_seed_structure)
 
 # 버전 단일 원본: manifest.yaml과 policy.json에 이 값을 기록한다.
-SKILL_VERSION = "0.12.24"
+SKILL_VERSION = "0.12.25"
 
 PRESET_PATHS = {
     "private-aks": ["k8s/**", "helm/**", "charts/**", "**/Chart.yaml"],
@@ -7549,7 +7549,9 @@ def render_verify(seed, warnings):
 '# 증거 레코드: verify.sh 실행 자체가 reports/evidence.jsonl에',
             '# append한다 (신규 러너 없음). 지문은 HEAD가 아니라 작업 트리',
             '# 파일 내용 해시라 검증 통과 후 그대로 커밋해도 같고, 검증 후',
-            '# 파일을 고치면 달라진다. 증거 파일 자신과 .harness는 제외한다.',
+            '# 파일을 고치면 달라진다. 증거 파일 자신·.harness·스펙/추적',
+            '# 메타(spec-seed.yaml·tasks.yaml·traceability.yaml)는 제외한다',
+            '# — done 표시 편집이 증거를 낡게 만들지 않게(N68).',
             '# SRS/SC/TEST 연결은 HARNESS_EVIDENCE_SRS/_SC/_TESTS(쉼표 구분)로',
             '# 받는다. 연결이 없으면 레코드는 남지만 완료 증거로 인정되지 않는다.',
             '# python3가 없거나 기록에 실패해도 verify 결과는 바뀌지 않는다.',
@@ -7573,7 +7575,7 @@ def render_verify(seed, warnings):
             "    paths = sorted(p.decode('utf-8', 'surrogateescape') for p in out.stdout.split(b'\\0') if p)",
             '    digest = hashlib.sha256()',
             '    for rel in paths:',
-            "        if rel == 'reports/evidence.jsonl' or rel.startswith('.harness/'):",
+            "        if rel in ('reports/evidence.jsonl', 'spec-seed.yaml', 'tasks.yaml', 'traceability.yaml') or rel.startswith('.harness/'):",
             '            continue',
             "        digest.update(rel.encode('utf-8', 'surrogateescape')); digest.update(b'\\0')",
             '        try:',

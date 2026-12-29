@@ -280,7 +280,8 @@ interview:
   `platform.provider`의 GitHub(`gh`)/GitLab(`glab`) 전제이며 Jira는 지원하지 않고 토큰은 저장하지 않는다.
 - spec-seed 요구사항 PM 필드: `owner`, `due`(YYYY-MM-DD), `milestone`,
   `estimate`(선택), `status`(`todo|in-progress|in-review|done|blocked`),
-  대시보드 표시 필드(1.6.0, 선택): `links: {doc, pr, ci}`(또는 `doc_url`/`pr_url`),
+  대시보드 표시 필드(1.6.0, 선택): `links: {doc, pr}`(또는 `doc_url`/`pr_url`;
+  `links.ci`/`ci_url`은 대시보드 표시가 아니라 req_check 완료 증거 전용),
   `blocked_since`(차단 시작일), `tests`/`verify`(연결 기록),
   `tdd_evidence`(TDD 증거 기록), `derived_from`(파생 출처). 이 필드는
   render 산출물(tasks.yaml·스냅샷)에도 전파된다 (1.7.1).

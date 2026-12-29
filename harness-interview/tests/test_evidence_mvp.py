@@ -1,4 +1,4 @@
-"""증거 레코드 MVP(0.12.24): verify.sh 기록 + req_check 대조."""
+"""증거 레코드 MVP(0.12.25): verify.sh 기록 + req_check 대조."""
 import json
 import os
 import subprocess
@@ -81,6 +81,28 @@ class FingerprintTest(unittest.TestCase):
                 fh.write("{}\n")
             self.assertEqual(before, schema.tree_fingerprint(tmp))
 
+    def test_spec_meta_excluded_from_fingerprint(self):
+        # N68: verify 후 status를 done으로 표시하는 편집이 지문을
+        # 바꾸면 안 된다. 코드 파일 편집은 여전히 바꿔야 한다.
+        with tempfile.TemporaryDirectory() as tmp:
+            make_repo(tmp)
+            for name in ("spec-seed.yaml", "tasks.yaml",
+                         "traceability.yaml"):
+                with open(os.path.join(tmp, name), "w",
+                          encoding="utf-8") as fh:
+                    fh.write("status: in-progress\n")
+            before = schema.tree_fingerprint(tmp)
+            for name in ("spec-seed.yaml", "tasks.yaml",
+                         "traceability.yaml"):
+                with open(os.path.join(tmp, name), "w",
+                          encoding="utf-8") as fh:
+                    fh.write("status: done\n")
+            self.assertEqual(before, schema.tree_fingerprint(tmp))
+            with open(os.path.join(tmp, "a.txt"), "a",
+                      encoding="utf-8") as fh:
+                fh.write("edit\n")
+            self.assertNotEqual(before, schema.tree_fingerprint(tmp))
+
     def test_non_git_returns_none(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertIsNone(schema.tree_fingerprint(tmp))
@@ -93,9 +115,10 @@ class DoneEvidenceStateTest(unittest.TestCase):
                "tree_fingerprint": "sha256:abc"}
         self.assertEqual(
             schema.done_evidence_state(req, [rec], "sha256:abc"), "ok")
+        # 레코드는 있으나 지문이 다르면 missing이 아니라 stale(N68)
         self.assertEqual(
             schema.done_evidence_state(req, [rec], "sha256:xyz"),
-            "missing")
+            "stale")
         # bool/float exit_code는 pass로 인정하지 않는다 (False == 0)
         for bad in (False, 0.0):
             rec = {"srs": ["SRS-001"], "result": "pass",
@@ -146,6 +169,9 @@ class ReqCheckEvidenceTest(unittest.TestCase):
             findings = req_check.check(
                 seed_done(), "none", project_dir=tmp)
             self.assertIn("done-evidence-missing", codes(findings))
+            stale = [f for f in findings
+                     if f["code"] == "done-evidence-missing"]
+            self.assertIn("낡았습니다", stale[0]["message"])
 
 
 class RenderVerifyEvidenceTest(unittest.TestCase):
@@ -158,6 +184,13 @@ class RenderVerifyEvidenceTest(unittest.TestCase):
         self.assertIn("HARNESS_EVIDENCE_SRS=<ID> ./verify.sh", guardrails)
         self.assertIn("links.pr와 links.ci", guardrails)
         self.assertNotIn("links.pr나 verify 기록", guardrails)
+        # 배치 경로까지 고정: 렌더 실물 3곳에도 같은 문장이 있어야 한다
+        files = rh.plan(seed, [])
+        for name in ("CLAUDE.md", "AGENTS.md",
+                     ".claude/rules/guardrails.md"):
+            self.assertIn("HARNESS_EVIDENCE_SRS=<ID> ./verify.sh",
+                          files[name], name)
+            self.assertNotIn("links.pr나 verify 기록", files[name], name)
 
     def test_verify_sh_e2e_fingerprint_matches_req_check(self):
         # 렌더된 verify.sh가 기록한 지문 == _spec_schema 지문 == req_check

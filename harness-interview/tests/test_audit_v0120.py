@@ -1,4 +1,4 @@
-import ast, datetime, json, os, shutil, subprocess, sys, tempfile, time, unittest
+import ast, datetime, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
 ROOT=os.path.join(os.path.dirname(__file__),"..")
 sys.path.insert(0,os.path.join(ROOT,"scripts"))
 import improvements as imp, ralph_loop, render_harness as rh, reward_hack_check as rhc
@@ -7,10 +7,29 @@ def ev(cat,task):
     return {"ts":NOW.isoformat(),"run_id":"r","task_id":task,"category_code":cat}
 class AuditTest(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(rh.SKILL_VERSION,"0.12.18")
+        self.assertEqual(rh.SKILL_VERSION,"0.12.19")
         with open(os.path.join(ROOT,"CHANGELOG.md"),encoding="utf-8") as f: ch=f.read()
-        self.assertIn("## 0.12.18 — 2026-12-29",ch); self.assertIn("## 0.12.16 — 2026-12-28",ch); self.assertIn("## 0.12.15 — 2026-12-28",ch); self.assertIn("## 0.12.14 — 2026-12-28",ch); self.assertIn("## 0.12.13 — 2026-12-28",ch); self.assertIn("## 0.12.12 — 2026-12-28",ch); self.assertIn("## 0.12.11 — 2026-12-28",ch); self.assertIn("## 0.12.10 — 2026-12-28",ch); self.assertIn("## 0.12.9 — 2026-12-28",ch); self.assertIn("## 0.12.8 — 2026-12-28",ch); self.assertIn("## 0.12.7 — 2026-12-28",ch); self.assertIn("## 0.12.6 — 2026-12-28",ch); self.assertIn("## 0.12.5 — 2026-12-28",ch); self.assertIn("## 0.12.4 — 2026-12-28",ch); self.assertIn("## 0.12.3 — 2026-12-28",ch); self.assertIn("## 0.12.2 — 2026-12-28",ch); self.assertIn("## 0.12.1 — 2026-12-28",ch); self.assertIn("## 0.12.0 — 2026-12-28",ch)
-        self.assertLess(ch.index("## 0.12.18"),ch.index("## 0.12.16")); self.assertLess(ch.index("## 0.12.16"),ch.index("## 0.12.15")); self.assertLess(ch.index("## 0.12.15"),ch.index("## 0.12.14")); self.assertLess(ch.index("## 0.12.14"),ch.index("## 0.12.13")); self.assertLess(ch.index("## 0.12.13"),ch.index("## 0.12.12")); self.assertLess(ch.index("## 0.12.12"),ch.index("## 0.12.11")); self.assertLess(ch.index("## 0.12.11"),ch.index("## 0.12.10")); self.assertLess(ch.index("## 0.12.10"),ch.index("## 0.12.9")); self.assertLess(ch.index("## 0.12.9"),ch.index("## 0.12.8")); self.assertLess(ch.index("## 0.12.8"),ch.index("## 0.12.7")); self.assertLess(ch.index("## 0.12.7"),ch.index("## 0.12.6")); self.assertLess(ch.index("## 0.12.6"),ch.index("## 0.12.5")); self.assertLess(ch.index("## 0.12.5"),ch.index("## 0.12.4")); self.assertLess(ch.index("## 0.12.4"),ch.index("## 0.12.3")); self.assertLess(ch.index("## 0.12.3"),ch.index("## 0.12.2"))
+        self.assertIn("## 0.12.19 — 2026-12-29",ch); self.assertIn("## 0.12.18 — 2026-12-29",ch); self.assertIn("## 0.12.17 — 2026-12-28",ch); self.assertIn("## 0.12.16 — 2026-12-28",ch); self.assertIn("## 0.12.15 — 2026-12-28",ch); self.assertIn("## 0.12.14 — 2026-12-28",ch); self.assertIn("## 0.12.13 — 2026-12-28",ch); self.assertIn("## 0.12.12 — 2026-12-28",ch); self.assertIn("## 0.12.11 — 2026-12-28",ch); self.assertIn("## 0.12.10 — 2026-12-28",ch); self.assertIn("## 0.12.9 — 2026-12-28",ch); self.assertIn("## 0.12.8 — 2026-12-28",ch); self.assertIn("## 0.12.7 — 2026-12-28",ch); self.assertIn("## 0.12.6 — 2026-12-28",ch); self.assertIn("## 0.12.5 — 2026-12-28",ch); self.assertIn("## 0.12.4 — 2026-12-28",ch); self.assertIn("## 0.12.3 — 2026-12-28",ch); self.assertIn("## 0.12.2 — 2026-12-28",ch); self.assertIn("## 0.12.1 — 2026-12-28",ch); self.assertIn("## 0.12.0 — 2026-12-28",ch)
+        self.assertLess(ch.index("## 0.12.19"),ch.index("## 0.12.18")); self.assertLess(ch.index("## 0.12.18"),ch.index("## 0.12.17")); self.assertLess(ch.index("## 0.12.17"),ch.index("## 0.12.16")); self.assertLess(ch.index("## 0.12.16"),ch.index("## 0.12.15")); self.assertLess(ch.index("## 0.12.15"),ch.index("## 0.12.14")); self.assertLess(ch.index("## 0.12.14"),ch.index("## 0.12.13")); self.assertLess(ch.index("## 0.12.13"),ch.index("## 0.12.12")); self.assertLess(ch.index("## 0.12.12"),ch.index("## 0.12.11")); self.assertLess(ch.index("## 0.12.11"),ch.index("## 0.12.10")); self.assertLess(ch.index("## 0.12.10"),ch.index("## 0.12.9")); self.assertLess(ch.index("## 0.12.9"),ch.index("## 0.12.8")); self.assertLess(ch.index("## 0.12.8"),ch.index("## 0.12.7")); self.assertLess(ch.index("## 0.12.7"),ch.index("## 0.12.6")); self.assertLess(ch.index("## 0.12.6"),ch.index("## 0.12.5")); self.assertLess(ch.index("## 0.12.5"),ch.index("## 0.12.4")); self.assertLess(ch.index("## 0.12.4"),ch.index("## 0.12.3")); self.assertLess(ch.index("## 0.12.3"),ch.index("## 0.12.2"))
+    def test_guide_test_count_and_version_sync(self):
+        # N49 재발 방지: 가이드 HTML 테스트 수·버전이 실제와 어긋나면 실패
+        guide_path=os.path.join(ROOT,"harness-interview-가이드-v%s.html"%rh.SKILL_VERSION)
+        with open(guide_path,encoding="utf-8") as f: guide=f.read()
+        total=0
+        tests_dir=os.path.join(ROOT,"tests")
+        for name in sorted(os.listdir(tests_dir)):
+            if name.startswith("test_") and name.endswith(".py"):
+                with open(os.path.join(tests_dir,name),encoding="utf-8") as f:
+                    tree=ast.parse(f.read())
+                total+=sum(1 for node in ast.walk(tree)
+                           if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef))
+                           and node.name.startswith("test_"))
+        counts=re.findall(r"자동 테스트 (?:<b>)?(\d+)개",guide)
+        self.assertTrue(counts)
+        self.assertEqual({int(c) for c in counts},{total})
+        self.assertIn("v%s"%rh.SKILL_VERSION,guide)
+        self.assertIn("<li><b>0.12.18</b>",guide)
+        self.assertIn("<li><b>0.12.17</b>",guide)
     def test_improvements_gate_protected(self):
         self.assertIn(".harness/improvements.yaml",rh.PROTECT_PATHS_TEMPLATE)
         self.assertIn(".harness/improvements.yaml",ralph_loop.GATE_FILES)

@@ -1,6 +1,6 @@
 # harness-interview — 인터뷰로 하네스를 구성하는 메타 스킬
 
-버전 **0.12.18 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
+버전 **0.12.19 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
 
 "하네스 구성해줘" 한 줄로 추측해서 만들지 않습니다.
 **심층 인터뷰**(질문 방식; 기획 범위를 고르는 간이/심층(전체 기획) 인터뷰와는 다름 — 게이트 차원은 한 질문씩, 독립 차원은 frontier 라운드; 가장 약한 차원 공략, 선권고 후 승인/수정/기각,
@@ -314,7 +314,7 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
 ```
 harness-interview/
 ├── SKILL.md                          # 메타 스킬 본체 (Phase 0~5, 본문에 버전 표기)
-├── harness-interview-가이드-v0.12.18.html  # 사용 가이드 (zip에 함께 포함)
+├── harness-interview-가이드-v0.12.19.html  # 사용 가이드 (zip에 함께 포함)
 ├── CHANGELOG.md                      # 버전별 변경 내역
 ├── LICENSE                           # MIT
 ├── references/
@@ -359,7 +359,7 @@ harness-interview/
 │   ├── harness-seed.example.yaml      # MSA 예시 seed
 │   ├── spec-seed.example.yaml         # 스펙 인터뷰 예시 seed
 │   └── tasks.example.yaml             # 랄프 루프 작업 원장 예시
-└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 1088개)
+└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 1091개)
     ├── test_harness.py
     ├── test_audit_remediation.py
     ├── test_perspective_questions.py
@@ -509,6 +509,7 @@ python3 $S/validate_seed.py harness-seed.yaml
 python3 $S/render_harness.py harness-seed.yaml --project-dir . --dry-run --diff
 python3 $S/render_harness.py harness-seed.yaml --project-dir .
 python3 $S/doctor.py .
+python3 $S/hook_selftest.py .   # 보호 훅 차단·허용 자가진단(파일 무변경, --json 가능)
 # 적용하지 않을 .new 제안을 거부 기록으로 남기기 (상대경로 지정)
 python3 $S/render_harness.py harness-seed.yaml --project-dir . --reject .claude/settings.json
 ```
@@ -1385,6 +1386,7 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
    python3 $S/render_harness.py harness-seed.yaml --project-dir . --dry-run --diff
    python3 $S/render_harness.py harness-seed.yaml --project-dir .
    python3 $S/doctor.py .
+   python3 $S/hook_selftest.py .
    ```
 
 - 구버전에서 만든 `.harness/manifest.yaml`은 재렌더 시 새 형식으로 갱신됩니다.
@@ -1395,7 +1397,7 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
   `interview.decisions`에 permission/verification 근거가 없거나,
   샌드박스를 끄거나 deny를 비웠는데 `interview.risk_acceptance`가 없는 경우입니다.
   seed에 근거와 위험 수용 사유를 채워 넣으면 됩니다. seed 형식 자체의
-  `version: 1`은 패키지 버전(현재 0.12.18)과 별개의 seed 스키마 버전입니다.
+  `version: 1`은 패키지 버전(현재 0.12.19)과 별개의 seed 스키마 버전입니다.
 - 구버전 seed에 `targets`가 없으면 claude-code만으로 간주합니다.
   `verification.tdd` 값이 있으면 확정된 값으로 보고 다시 묻지 않으며,
   없으면 미확정으로 보고 생성 문서에 구현 착수 전 TDD 모드 선택 안내가
@@ -1466,7 +1468,9 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
   방어입니다 (위 "보안과 신뢰 경계" 참고).
 - **실제 Claude Code 동작 미검증**: 스킬 트리거(어떤 문장에서 발동하는지)와
   생성된 deny 규칙·훅의 실제 의미론은 실제 Claude Code 세션에서 아직
-  검증되지 않았습니다. 수동 평가를 돌리고
+  검증되지 않았습니다. 훅 스크립트 자체의 차단·허용은
+  `hook_selftest.py`로 확인할 수 있지만(신뢰한 프로젝트에서만 실행),
+  세션에서 호스트가 훅을 부른다는 뜻은 아닙니다. 수동 평가를 돌리고
   결과를 기록하기 전까지는 발동 정확도를 보증하지 않습니다.
 - **PR/MR 자동화 실환경 미검증**: `platform.provider`로 GitHub(`gh` PR)/GitLab(`glab` MR)/none을 고릅니다. 실제 gh/glab 실환경은 아직 검증되지 않았고 dry-run·목(mock) 검증만 했습니다. 사용자 CLI 로그인·push 권한이 필요하고 토큰은 저장하지 않으며, auto-merge는 브랜치 보호에서
   auto-merge 허용이 필요할 수 있습니다.
@@ -1490,6 +1494,8 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
   기준으로 합니다. seed+policy+manifest를 함께 일관되게 변조하면 탐지할
   수 없고, `approval_evidence`는 참조 형식에 더해 오프라인으로 가능한 실존 확인(git 커밋·CODEOWNERS 파일)까지 검사합니다. PR 실존과 승인자가 실제로 승인했는지는 사람이 대조해야 합니다. 무결성이 중요하면 외부 기준(버전 관리·서명·CI)
   으로 고정하고, 외부 증거 참조는 사람이 대조하세요.
+- **경계 미세 패치 정책**: 완화 검사 경계 미세 패치는 실사용 빈도 증거가
+  있거나 정기 배치 창구(누적 5건 또는 사용자 요청 시)에서만 처리합니다.
 - **백업 보관**: `.harness-backup/`은 최근 5개까지만 유지됩니다.
   장기 보관이 필요한 원본은 git 등 별도 수단으로 관리하세요.
 

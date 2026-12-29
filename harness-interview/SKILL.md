@@ -10,7 +10,7 @@ license: MIT
 먼저 인터뷰로 "어떤 하네스가 필요한가"를 확정하고, 그 결정을 `harness-seed.yaml`에
 결정화한 뒤, 승인 게이트를 거쳐 결정적 템플릿으로 생성한다.
 
-버전: 0.12.18 (파일럿 단계 — 트리거 실세션 미실측) (변경 내역은 패키지의 `CHANGELOG.md` 참고.
+버전: 0.12.19 (파일럿 단계 — 트리거 실세션 미실측) (변경 내역은 패키지의 `CHANGELOG.md` 참고.
 frontmatter에는 스킬 스펙에 없는 버전 필드를 넣지 않고 본문에 표기한다.
 라이선스는 frontmatter `license: MIT`(SPDX 식별자)이며 원문은 패키지의 `LICENSE`를 따른다.)
 Windows에서는 생성 훅용 `python3` 별칭이 실제 Python 3.8+로 실행되어야 하고 PATH에 Git Bash의 `bash`가 필요합니다. doctor가 두 명령을 실제로 실행해 깨진 shim을 경고합니다.
@@ -872,7 +872,7 @@ targets를 바꿔 재렌더하면 이전 호스트 잔존 파일은 자동 삭�
 
 ## Phase 5 — 사후 검증 (Doctor)
 
-생성 후 `python3 "$SKILL_DIR/scripts/doctor.py" .`와 보호 훅 자가진단 `python3 "$SKILL_DIR/scripts/hook_selftest.py" .`(차단·허용 케이스 14건을 훅에 직접 넣어 종료 코드 대조, 파일 무변경, `--json` 가능. 훅 자체 확인이라 세션에서 호스트가 훅을 부른다는 뜻은 아님)를 실행하고 (항목 수는 구성에 따라 다르다.
+생성 후 `python3 "$SKILL_DIR/scripts/doctor.py" .`와 보호 훅 자가진단 `python3 "$SKILL_DIR/scripts/hook_selftest.py" .`(차단·허용 케이스 21건을 훅에 직접 넣어 종료 코드 대조, 파일 무변경, `--json` 가능. 훅 자체 확인이라 세션에서 호스트가 훅을 부른다는 뜻은 아님)를 실행하고 (항목 수는 구성에 따라 다르다.
 manifest 부재는 FAIL, manifest의 seed 해시와 현재 seed 대조, 드리프트·미적용 제안·
 메타데이터 예산·컨텍스트 린트(지침 파일 줄 수 상한·깨진 내부 링크 WARN)
 검사 포함. 하위 폴더에서 실행해도 상위로 탐색해 프로젝트 루트를 찾는다. 중첩 git에서는 가장 가까운 git 루트가 기준이다 — 하네스 폴더 자체가 git 루트면 바깥 레포가 있어도 경로 어긋남으로 보지 않고, git 루트가 하네스 폴더보다 위에 있을 때만 Codex 훅 경로 어긋남을 FAIL로 낸다),

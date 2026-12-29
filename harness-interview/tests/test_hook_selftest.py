@@ -1,4 +1,4 @@
-"""v0.12.18: 훅 자가진단(hook_selftest.py) — fixture 단일 원본, --json,
+"""v0.12.19: 훅 자가진단(hook_selftest.py) — fixture 단일 원본, --json,
 파일 무변경, 세션 발동과 다르다는 명시."""
 import os
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
@@ -50,6 +50,10 @@ class HookSelftestTest(unittest.TestCase):
         self.assertGreaterEqual(len(blocked), 5)
         self.assertGreaterEqual(len(allowed), 5)
         self.assertEqual(len({c["id"] for c in cases}), len(cases))
+        for c in cases:  # 스키마: 키·expect_exit·payload/raw 배타 (N52·N54)
+            self.assertTrue({"id", "label", "expect_exit"} <= set(c), c)
+            self.assertIn(c["expect_exit"], (0, 2), c)
+            self.assertNotEqual("payload" in c, "raw" in c, c)
 
     def test_selftest_passes_and_changes_no_files(self):
         before = snapshot(self.proj)
@@ -74,6 +78,39 @@ class HookSelftestTest(unittest.TestCase):
                                      encoding="utf-8")
             self.assertEqual(missing.returncode, 2)
             self.assertIn("찾지 못했습니다", missing.stdout)
+
+    def test_bad_or_empty_fixture_is_error_exit_2(self):
+        # N51: fixture 없음·손상·빈 케이스는 트레이스백이 아니라 error 보고
+        for content in (None, "not json", '{"cases": []}',
+                        '{"cases": [{"id": "x"}]}'):
+            with tempfile.TemporaryDirectory() as d:
+                path = os.path.join(d, "cases.json")
+                if content is not None:
+                    with open(path, "w", encoding="utf-8") as f:
+                        f.write(content)
+                report = self.selftest.selftest(self.proj, cases_path=path)
+                self.assertIn("error", report, content)
+                self.assertEqual(report["cases"], [])
+
+    def test_quote_in_project_path_and_timeout(self):
+        # N51: 경로에 따옴표가 있어도 payload JSON이 깨지지 않는다
+        case = {"id": "abs", "label": "abs", "expect_exit": 2,
+                "payload": {"tool_name": "Read",
+                            "tool_input": {"file_path": "{project}/.env"}}}
+        seen = {}
+
+        def fake_runner(cmd, **kw):
+            seen["stdin"] = kw["input"]
+            seen["timeout"] = kw["timeout"]
+            raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+
+        result = self.selftest.run_case(
+            "hook", '/tmp/a"b', case, runner=fake_runner, timeout=7)
+        self.assertEqual(json.loads(seen["stdin"])["tool_input"]["file_path"],
+                         '/tmp/a"b/.env')
+        self.assertEqual(seen["timeout"], 7)
+        self.assertIsNone(result["exit_code"])
+        self.assertFalse(result["ok"])
 
     def test_broken_hook_reports_failure_exit_1(self):
         hook = os.path.join(self.proj, ".claude", "hooks",

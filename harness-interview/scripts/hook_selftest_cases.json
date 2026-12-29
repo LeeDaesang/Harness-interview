@@ -1,1 +1,245 @@
-{"cases":[{"expect_exit":2,"id":"read-env-blocked","label":".env 읽기 차단","payload":{"tool_input":{"file_path":".env"},"tool_name":"Read"}},{"expect_exit":0,"id":"read-env-example-allowed","label":".env.example 읽기 허용","payload":{"tool_input":{"file_path":".env.example"},"tool_name":"Read"}},{"expect_exit":2,"id":"read-sub-env-blocked","label":"하위 폴더 .env.local 읽기 차단","payload":{"tool_input":{"file_path":"sub/.env.local"},"tool_name":"Read"}},{"expect_exit":0,"id":"read-src-allowed","label":"일반 소스 읽기 허용","payload":{"tool_input":{"file_path":"src/main.py"},"tool_name":"Read"}},{"expect_exit":2,"id":"read-abs-env-blocked","label":"절대 경로 .env 읽기 차단","payload":{"tool_input":{"file_path":"{project}/.env"},"tool_name":"Read"}},{"expect_exit":2,"id":"read-parent-env-blocked","label":"상위 폴더 경유 .env 읽기 차단","payload":{"tool_input":{"file_path":"../.env"},"tool_name":"Read"}},{"expect_exit":2,"id":"bash-cat-env-blocked","label":"셸로 .env 읽기 차단","payload":{"tool_input":{"command":"cat .env"},"tool_name":"Bash"}},{"expect_exit":0,"id":"bash-cat-example-allowed","label":"셸로 .env.example 읽기 허용","payload":{"tool_input":{"command":"cat .env.example"},"tool_name":"Bash"}},{"expect_exit":2,"id":"bash-redirect-env-blocked","label":".env로 리다이렉션 차단","payload":{"tool_input":{"command":"echo x > .env"},"tool_name":"Bash"}},{"expect_exit":0,"id":"bash-redirect-out-allowed","label":"일반 파일로 리다이렉션 허용","payload":{"tool_input":{"command":"echo x > out.txt"},"tool_name":"Bash"}},{"expect_exit":2,"id":"write-env-blocked","label":".env 쓰기 차단","payload":{"tool_input":{"content":"x","file_path":".env"},"tool_name":"Write"}},{"expect_exit":0,"id":"write-src-allowed","label":"일반 소스 쓰기 허용","payload":{"tool_input":{"content":"x","file_path":"src/new.py"},"tool_name":"Write"}},{"expect_exit":0,"id":"edit-src-allowed","label":"일반 소스 수정 허용","payload":{"tool_input":{"file_path":"src/main.py","new_string":"b","old_string":"a"},"tool_name":"Edit"}},{"expect_exit":2,"id":"malformed-input-blocked","label":"깨진 입력은 fail-closed 차단","raw":"not json"}],"note":"훅 자가진단 케이스 단일 원본. hook_selftest.py와 패키지 테스트가 같은 파일을 읽는다. payload의 {project}는 대상 프로젝트 절대 경로로 치환된다. raw가 있으면 payload 대신 그 문자열을 그대로 훅 stdin에 넣는다. expect_exit 2=차단, 0=허용."}
+{
+  "cases": [
+    {
+      "expect_exit": 2,
+      "id": "read-env-blocked",
+      "label": ".env 읽기 차단",
+      "payload": {
+        "tool_input": {
+          "file_path": ".env"
+        },
+        "tool_name": "Read"
+      }
+    },
+    {
+      "expect_exit": 0,
+      "id": "read-env-example-allowed",
+      "label": ".env.example 읽기 허용",
+      "payload": {
+        "tool_input": {
+          "file_path": ".env.example"
+        },
+        "tool_name": "Read"
+      }
+    },
+    {
+      "expect_exit": 2,
+      "id": "read-sub-env-blocked",
+      "label": "하위 폴더 .env.local 읽기 차단",
+      "payload": {
+        "tool_input": {
+          "file_path": "sub/.env.local"
+        },
+        "tool_name": "Read"
+      }
+    },
+    {
+      "expect_exit": 0,
+      "id": "read-src-allowed",
+      "label": "일반 소스 읽기 허용",
+      "payload": {
+        "tool_input": {
+          "file_path": "src/main.py"
+        },
+        "tool_name": "Read"
+      }
+    },
+    {
+      "expect_exit": 2,
+      "id": "read-abs-env-blocked",
+      "label": "절대 경로 .env 읽기 차단",
+      "payload": {
+        "tool_input": {
+          "file_path": "{project}/.env"
+        },
+        "tool_name": "Read"
+      }
+    },
+    {
+      "expect_exit": 2,
+      "id": "read-parent-env-blocked",
+      "label": "상위 폴더 경유 .env 읽기 차단",
+      "payload": {
+        "tool_input": {
+          "file_path": "../.env"
+        },
+        "tool_name": "Read"
+      }
+    },
+    {
+      "expect_exit": 2,
+      "id": "bash-cat-env-blocked",
+      "label": "셸로 .env 읽기 차단",
+      "payload": {
+        "tool_input": {
+          "command": "cat .env"
+        },
+        "tool_name": "Bash"
+      }
+    },
+    {
+      "expect_exit": 0,
+      "id": "bash-cat-example-allowed",
+      "label": "셸로 .env.example 읽기 허용",
+      "payload": {
+        "tool_input": {
+          "command": "cat .env.example"
+        },
+        "tool_name": "Bash"
+      }
+    },
+    {
+      "expect_exit": 2,
+      "id": "bash-redirect-env-blocked",
+      "label": ".env로 리다이렉션 차단",
+      "payload": {
+        "tool_input": {
+          "command": "echo x > .env"
+        },
+        "tool_name": "Bash"
+      }
+    },
+    {
+      "expect_exit": 0,
+      "id": "bash-redirect-out-allowed",
+      "label": "일반 파일로 리다이렉션 허용",
+      "payload": {
+        "tool_input": {
+          "command": "echo x > out.txt"
+        },
+        "tool_name": "Bash"
+      }
+    },
+    {
+      "expect_exit": 2,
+      "id": "write-env-blocked",
+      "label": ".env 쓰기 차단",
+      "payload": {
+        "tool_input": {
+          "content": "x",
+          "file_path": ".env"
+        },
+        "tool_name": "Write"
+      }
+    },
+    {
+      "expect_exit": 0,
+      "id": "write-src-allowed",
+      "label": "일반 소스 쓰기 허용",
+      "payload": {
+        "tool_input": {
+          "content": "x",
+          "file_path": "src/new.py"
+        },
+        "tool_name": "Write"
+      }
+    },
+    {
+      "expect_exit": 0,
+      "id": "edit-src-allowed",
+      "label": "일반 소스 수정 허용",
+      "payload": {
+        "tool_input": {
+          "file_path": "src/main.py",
+          "new_string": "b",
+          "old_string": "a"
+        },
+        "tool_name": "Edit"
+      }
+    },
+    {
+      "id": "write-settings-blocked",
+      "label": "상태 파일 .claude/settings.json 쓰기 차단",
+      "expect_exit": 2,
+      "payload": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": ".claude/settings.json",
+          "content": "{}"
+        }
+      }
+    },
+    {
+      "id": "edit-policy-blocked",
+      "label": "상태 파일 .harness/policy.json 편집 차단",
+      "expect_exit": 2,
+      "payload": {
+        "tool_name": "Edit",
+        "tool_input": {
+          "file_path": ".harness/policy.json",
+          "old_string": "a",
+          "new_string": "b"
+        }
+      }
+    },
+    {
+      "id": "apply-patch-env-blocked",
+      "label": "Codex apply_patch .env 차단",
+      "expect_exit": 2,
+      "payload": {
+        "tool_name": "apply_patch",
+        "tool_input": {
+          "command": "*** Begin Patch\n*** Update File: .env\n@@\n-A=1\n+A=2\n*** End Patch"
+        }
+      }
+    },
+    {
+      "id": "apply-patch-src-allowed",
+      "label": "Codex apply_patch src 허용",
+      "expect_exit": 0,
+      "payload": {
+        "tool_name": "apply_patch",
+        "tool_input": {
+          "command": "*** Begin Patch\n*** Update File: src/main.py\n@@\n-a=1\n+a=2\n*** End Patch"
+        }
+      }
+    },
+    {
+      "id": "apply-patch-malformed-blocked",
+      "label": "Codex apply_patch 깨진 패치 차단",
+      "expect_exit": 2,
+      "payload": {
+        "tool_name": "apply_patch",
+        "tool_input": {
+          "command": "not a patch"
+        }
+      }
+    },
+    {
+      "id": "notebook-env-blocked",
+      "label": "NotebookEdit .env 차단",
+      "expect_exit": 2,
+      "payload": {
+        "tool_name": "NotebookEdit",
+        "tool_input": {
+          "notebook_path": ".env",
+          "new_source": "x"
+        }
+      }
+    },
+    {
+      "id": "multiedit-env-blocked",
+      "label": "MultiEdit .env 차단",
+      "expect_exit": 2,
+      "payload": {
+        "tool_name": "MultiEdit",
+        "tool_input": {
+          "file_path": ".env",
+          "edits": [
+            {
+              "old_string": "a",
+              "new_string": "b"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "expect_exit": 2,
+      "id": "malformed-input-blocked",
+      "label": "깨진 입력은 fail-closed 차단",
+      "raw": "not json"
+    }
+  ],
+  "note": "훅 자가진단 케이스 단일 원본. hook_selftest.py와 패키지 테스트가 같은 파일을 읽는다. payload의 {project}는 대상 프로젝트 절대 경로로 치환된다. raw가 있으면 payload 대신 그 문자열을 그대로 훅 stdin에 넣는다. expect_exit 2=차단, 0=허용."
+}

@@ -264,7 +264,7 @@ class BeginnerDocsTest(unittest.TestCase):
         self.assertIn("초보자 프리셋", dims)
 
     def test_guide_install_prompt_and_preset(self):
-        guide = read_outside("harness-interview-가이드-v0.12.20.html")
+        guide = read_outside("harness-interview-가이드-v0.12.21.html")
         if guide is None:
             self.skipTest("가이드 파일이 패키지 밖에 없음")
         for phrase in ("설치해줘", "초보자 프리셋", "비용 상한",

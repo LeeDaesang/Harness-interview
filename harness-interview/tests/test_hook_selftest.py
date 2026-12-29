@@ -1,4 +1,4 @@
-"""v0.12.20: 훅 자가진단(hook_selftest.py) — fixture 단일 원본, --json,
+"""v0.12.21: 훅 자가진단(hook_selftest.py) — fixture 단일 원본, --json,
 파일 무변경, 세션 발동과 다르다는 명시."""
 import os
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
@@ -137,7 +137,11 @@ class HookSelftestTest(unittest.TestCase):
         for content in ('{"cases": [{"id": "x", "label": 1,'
                         ' "expect_exit": 0, "payload": {}}]}',
                         '{"cases": [{"id": "x", "label": "x",'
-                        ' "expect_exit": 0, "raw": 1}]}'):
+                        ' "expect_exit": 0, "raw": 1}]}',
+                        '{"cases": [{"id": ["a"], "label": "x",'
+                        ' "expect_exit": 0, "payload": {}}]}',
+                        '{"cases": [{"id": "x", "label": "x",'
+                        ' "expect_exit": false, "payload": {}}]}'):
             with tempfile.TemporaryDirectory() as d:
                 path = os.path.join(d, "cases.json")
                 with open(path, "w", encoding="utf-8") as f:
@@ -156,6 +160,21 @@ class HookSelftestTest(unittest.TestCase):
                                 encoding="utf-8")
         self.assertEqual(result.returncode, 1)
         self.assertIn("FAIL", result.stdout)
+        # N59: 깨진 훅의 같은 stderr는 텍스트에서 한 번만, JSON은 케이스별 유지
+        with open(hook, "w", encoding="utf-8", newline="\n") as f:
+            f.write("def broken(:\n")
+        result = subprocess.run([sys.executable, script, self.proj],
+                                capture_output=True, text=True,
+                                encoding="utf-8")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout.count("(위와 같은 stderr)"), 20)
+        self.assertEqual(result.stdout.count("def broken"), 1)
+        result = subprocess.run([sys.executable, script, self.proj, "--json"],
+                                capture_output=True, text=True,
+                                encoding="utf-8")
+        self.assertEqual(result.returncode, 1)
+        report = json.loads(result.stdout)
+        self.assertTrue(all(c["stderr"] for c in report["cases"]))
 
 
 if __name__ == "__main__":

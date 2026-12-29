@@ -15,6 +15,7 @@
 사용법:
   python3 scripts/hook_selftest.py [프로젝트경로] [--json] [--timeout 초]
 종료 코드: 0=전부 기대대로, 1=기대와 다른 케이스 있음, 2=훅·케이스 fixture를 찾지 못하거나 fixture가 잘못됨.
+사람용 출력은 같은 stderr를 한 번만 보여 주고, --json은 케이스별 stderr를 그대로 담는다.
 """
 import argparse
 import json
@@ -48,19 +49,19 @@ def load_cases(path=CASES_PATH):
     for case in cases:
         if not isinstance(case, dict) or not {"id", "label", "expect_exit"} <= set(case):
             raise ValueError("케이스에 id·label·expect_exit가 필요합니다: {!r}".format(case)[:120])
-        if case["id"] in seen:
-            raise ValueError("케이스 id가 중복됩니다: " + str(case["id"]))
-        seen.add(case["id"])
-        if case["expect_exit"] not in (0, 2):
-            raise ValueError("expect_exit는 0 또는 2여야 합니다: " + str(case["id"]))
-        if ("payload" in case) == ("raw" in case):
-            raise ValueError("케이스는 payload와 raw 중 하나만 가져야 합니다: " + str(case["id"]))
         if not isinstance(case["id"], str) or not isinstance(case["label"], str):
             raise ValueError("케이스 id·label은 문자열이어야 합니다: " + str(case["id"]))
+        if case["id"] in seen:
+            raise ValueError("케이스 id가 중복됩니다: " + case["id"])
+        seen.add(case["id"])
+        if type(case["expect_exit"]) is not int or case["expect_exit"] not in (0, 2):
+            raise ValueError("expect_exit는 0 또는 2여야 합니다: " + case["id"])
+        if ("payload" in case) == ("raw" in case):
+            raise ValueError("케이스는 payload와 raw 중 하나만 가져야 합니다: " + case["id"])
         if "payload" in case and not isinstance(case["payload"], dict):
-            raise ValueError("케이스 payload는 객체여야 합니다: " + str(case["id"]))
+            raise ValueError("케이스 payload는 객체여야 합니다: " + case["id"])
         if "raw" in case and not isinstance(case["raw"], str):
-            raise ValueError("케이스 raw는 문자열이어야 합니다: " + str(case["id"]))
+            raise ValueError("케이스 raw는 문자열이어야 합니다: " + case["id"])
     return cases
 
 

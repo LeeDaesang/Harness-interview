@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="data:,">
-<title>harness-interview 가이드 — v0.12.22</title>
+<title>harness-interview 가이드 — v0.12.23</title>
 <style>
 :root{
   --bg:#ffffff; --ink:#1a1d21; --muted:#5c6470; --faint:#646e7a;
@@ -107,13 +107,13 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:v
 <div class="wrap">
 
 <h1>harness-interview 가이드</h1>
-<p>v0.12.22: verify.sh 증거 레코드 기록과 req_check 지문 대조(추적성·증거 MVP).</p>
+<p>v0.12.23: 증거 사용법 문서화와 대시보드 서술 정정, k8s 렌더 _pyversion 누락 수정, 증거 e2e 테스트.</p>
 <p class="lede">“하네스 구성해줘” 한 줄로 추측해서 만들지 않고, 인터뷰로 먼저 확정한 뒤
 결정을 <code>harness-seed.yaml</code>에 고정하고, 승인 게이트를 거쳐 프로젝트 하네스를
 결정적으로 생성하는 메타 스킬입니다. Claude Code·Codex에서 동작하고, OpenCode는 실험적입니다.</p>
 <div class="meta">
-  <span>버전 <b>v0.12.22</b> (파일럿 단계)</span>
-  <span>자동 테스트 <b>1100개</b></span>
+  <span>버전 <b>v0.12.23</b> (파일럿 단계)</span>
+  <span>자동 테스트 <b>1102개</b></span>
   <span>Python <b>3.8 이상</b></span>
   <span>라이선스 <b>MIT</b></span>
 </div>
@@ -660,7 +660,7 @@ python3 scripts/pm_report.py --changes  # 변경 이력</code></pre></div>
   <tr><td>개요</td><td class="wrap-cell">현재 진행 단계(state stage 기록만, 없으면 기록 없음)·요구사항 구현 진척율(완료/구현 SRS·기획 RFP 별도)·에이전트 상태 요약(작업 중/대기/완료/차단, 맡은 요구사항, 마지막 이벤트 시각, 이벤트 없으면 기록 없음), UX 진행 현황(간단/상세·화면 흐름·상태 화면·기기 대응·접근성 답변 여부·연결 요구사항·디자인 스킬 참고, 기록 없으면 기록 없음), 오늘 할 일, 상태별 건수·마일스톤·차단 현황·담당자별 진척율(완료율 중복 표시 없음)</td></tr>
   <tr><td>요구사항</td><td class="wrap-cell">RFP 아래 SRS 서브 태스크(담당·모듈·상태·성공 목표·기준, 제안은 [제안] 표시)와 인터페이스 계약 칩, 전체 목록, 담당자 필터, 문서/PR 링크, 선택 시 상세 패널. 계약을 누르면 제공 모듈→계약→사용 모듈, 연산·이벤트, 요청·응답·오류, 연결된 BDD 시나리오 상세 팝업</td></tr>
   <tr><td>데이터베이스</td><td class="wrap-cell">ERD 구성(테이블 박스 PK/FK·타입, FK 연결선, 많으면 접기·스크롤)과 테이블 상세(컬럼·인덱스·보관 기간·연결 SRS·코드 경로·마이그레이션). DB 기록이 없으면 탭 숨김</td></tr>
-  <tr><td>검증</td><td class="wrap-cell">마지막 verify 실행 신선도(verify.sh가 실행 끝에 결과·시각·커밋을 <code>.harness/last-verify.json</code>에 남기고, 기록이 없으면 "기록 없음", 7일 넘으면 "오래됨" 경고), verify·게이트·리워드 해킹 검사 기록(없으면 기록 없음), 수용 기준·테스트·verify·완료 증거 없음·TDD 증거, REQ·마일스톤·담당자 관계 그래프(드래그·줌·검색·필터)</td></tr>
+  <tr><td>검증</td><td class="wrap-cell">마지막 verify 실행 신선도(verify.sh가 실행 끝에 결과·시각·커밋을 <code>.harness/last-verify.json</code>에 남기고, 기록이 없으면 "기록 없음", 7일 넘으면 "오래됨" 경고), verify·게이트·리워드 해킹 검사 기록(없으면 기록 없음), 수용 기준·테스트·verify·완료 증거 없음(증거 레코드 기준 표시는 후단계)·TDD 증거, REQ·마일스톤·담당자 관계 그래프(드래그·줌·검색·필터)</td></tr>
   <tr><td>변경이력</td><td class="wrap-cell">원장·스펙 스냅샷 대비 최근 변경 (수용 기준·정책·예외 변경은 건수+해시 요약)</td></tr>
   <tr><td>에이전트</td><td class="wrap-cell">에이전트별 상태(맡은 요구사항·마지막 이벤트), 오피스(상태별 귀여운 캐릭터 GIF — 작업 중 크게 뜬 눈+땀·대기 처진 눈꺼풀로 졸음·완료 웃는 눈+반짝임·차단 굵은 X자 눈+떨림·상태 말풍선)·카드·타임라인, 캐릭터를 누르면 담당 요구사항·상태·마지막 이벤트·최근 활동 상세 팝업</td></tr>
 </table>
@@ -709,6 +709,12 @@ python3 $S/ralph_loop.py --project-dir . --reviewer --pr   # PR까지 (기본 �
 <h2 id="g-doctor">doctor로 점검하는 법</h2>
 <div class="codeblock"><pre><code>python3 $S/doctor.py .</code></pre></div>
 <p>드리프트, 미적용 <code>.new</code> 제안, 정책에 없는 추가 MCP·allow까지 검사하고 FAIL마다 조치를 안내합니다. 컨텍스트 린트(지침 파일 줄 수 상한·깨진 내부 링크)도 WARN으로 알립니다. <code>req_check.py --project-dir .</code>는 AC가 가리키는 테스트 파일과 <code>code_paths</code>가 실제로 있는지, done인데 증거가 없는지를 P2로 알려 줍니다.</p>
+<p>완료 증거는 <code>HARNESS_EVIDENCE_SRS=SRS-001 ./verify.sh</code>처럼
+실행하면 <code>reports/evidence.jsonl</code>에 지문 포함 레코드가 남고,
+req_check가 지문이 현재 작업 트리와 같은 pass 레코드나 CI 연결 PR
+(<code>links.pr</code>+<code>links.ci</code>)만 done 증거로 인정합니다.
+레코드는 gitignore된 로컬 전용이며 지문은 위조 방지가 아니라 누락·낡음
+방지입니다.</p>
 <p>보호 훅이 실제로 막고 여는지는 <code>python3 $S/hook_selftest.py .</code>로 직접 확인할 수 있습니다. 차단·허용 케이스 21건(차단 14·허용 7)을 훅에 넣어 종료 코드를 대조하고 파일은 바꾸지 않습니다. <code>--timeout</code>으로 케이스당 제한 시간을 조정할 수 있고, 케이스 fixture가 잘못되면 exit 2로 보고합니다. 대상 훅을 실제로 실행하므로 신뢰한 프로젝트에서만 실행하세요. 다만 이것은 훅 자체의 확인이라, 실제 세션에서 호스트가 훅을 불러 준다는 뜻은 아닙니다.</p>
 
 <ol>
@@ -1126,7 +1132,7 @@ macOS에서도 동작하도록 python3로 겁니다. Claude Code 샌드박스는
 <ul>
   <li><b>TDD로 개발</b>: 새 테스트를 먼저 작성해 실패(red)를 확인한 뒤 구현해 통과(green)시키는
   순서를 버전마다 지켰습니다. 감리·리뷰 지적(P0/P1/P2)은 반례를 재현하는 실패 테스트부터 만들었습니다.</li>
-  <li><b>규모</b>: 표준 라이브러리 unittest 총 <b>1100개</b>(v0.12.22). 패키지 루트에서
+  <li><b>규모</b>: 표준 라이브러리 unittest 총 <b>1102개</b>(v0.12.23). 패키지 루트에서
   <code>python3 -m unittest discover -s tests -v</code>로 실행합니다.</li>
   <li><b>커버리지</b>: 측정 도구는 개발 자산이라 패키지에 동봉하지
   않습니다(다이어트). 재측정하지 않아 수치를 표기하지 않습니다.</li>
@@ -1366,7 +1372,7 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 RFP 요�
 구현 대상에서 제외되고, 숫자 id는 문자열로 정규화됩니다. 코덱스 검토 권고 묶음(apply_patch fail-closed, auto-merge 브랜치 보호·필수 리뷰·필수 체크 사전 확인, 보존 allow·MCP 해시, 승인 증거 오프라인 실존 확인)과 전체리뷰5 권고(공허 verify 단언형 fallback·정보 전용 명령 거부, pom/gradle 테스트 exclude 탐지)도 반영했습니다.</p>
 
 <h2 id="d-limits">알려진 한계와 실측 공백</h2>
-<p>v0.12.22은 <b>파일럿 단계</b>입니다. 자동 테스트 1100개와 예제 렌더 후 doctor FAIL 0은 확인됐지만,
+<p>v0.12.23 — <b>파일럿 단계</b>입니다. 자동 테스트 1102개와 예제 렌더 후 doctor FAIL 0은 확인됐지만,
 아래 항목은 아직 실측되지 않았습니다. 확인 안 된 항목을 확인된 것처럼 쓰지 않습니다.</p>
 <table>
   <tr><th>항목</th><th>상태</th></tr>
@@ -1534,9 +1540,10 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 RFP 요�
 <p class="small muted">측정 항목은 파일럿 검증 체크리스트의
 “파일럿 이후 검토 항목 결정용 측정” 절에서 기록합니다.</p>
 <details>
-  <summary>최근 버전 변경 요약 (구 1.7.0 ~ 0.12.22)</summary>
+  <summary>최근 버전 변경 요약 (구 1.7.0 ~ 0.12.23)</summary>
   <div class="body">
     <ul>
+      <li><b>0.12.23</b> — 증거 사용법(HARNESS_EVIDENCE_*) 문서화와 대시보드 서술 정정, k8s 렌더 _pyversion 누락 수정, 증거 e2e 테스트입니다. 파일럿 단계 표기는 유지합니다.</li>
       <li><b>0.12.22</b> — verify.sh가 reports/evidence.jsonl에 증거 레코드를 남기고, req_check가 지문 일치 pass 레코드·CI 연결 PR만 done 증거로 인정합니다.</li>
       <li><b>0.12.21</b> — 자가진단 fixture 검증 순서(비해시 id·expect_exit 불리언 거부)와 stderr 중복 억제 테스트, 가이드 가드 직전 버전 li 파생입니다. 파일럿 단계 표기는 유지합니다.</li>
       <li><b>0.12.20</b> — 가이드 동기화 가드가 테스트 수 3곳·현재 버전 이력·요약을 모두 보게 하고, 자가진단 fixture 오류 문구·<code>--timeout</code> 검증·CLI exit 2 테스트를 정리했습니다. 파일럿 단계 표기는 유지합니다.</li>
@@ -1611,7 +1618,7 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 RFP 요�
 </section>
 
 <footer>
-  <p>harness-interview v0.12.22 기준 가이드입니다. 패키지의 README·SKILL.md·references·CHANGELOG
+  <p>harness-interview v0.12.23 기준 가이드입니다. 패키지의 README·SKILL.md·references·CHANGELOG
   내용과 일치하게 작성했으며, 미실측 항목은 그렇게 표시했습니다.</p>
 </footer>
 </div>

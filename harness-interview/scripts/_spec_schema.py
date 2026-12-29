@@ -1688,7 +1688,9 @@ def done_evidence_state(req, records, fingerprint):
     for rec in records or []:
         if str(rec.get("result") or "").strip().lower() != "pass":
             continue
-        if rec.get("exit_code") not in (0, "0"):
+        exit_code = rec.get("exit_code")
+        if not ((type(exit_code) is int and exit_code == 0)
+                or exit_code == "0"):
             continue
         if not evidence_record_matches(req, rec):
             continue

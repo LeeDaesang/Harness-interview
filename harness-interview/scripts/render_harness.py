@@ -103,7 +103,7 @@ from _gate import (HARNESS_DIM_MIN, HARNESS_WEIGHTS, NAME_RE,
                    validate_seed_structure)
 
 # 버전 단일 원본: manifest.yaml과 policy.json에 이 값을 기록한다.
-SKILL_VERSION = "0.12.22"
+SKILL_VERSION = "0.12.23"
 
 PRESET_PATHS = {
     "private-aks": ["k8s/**", "helm/**", "charts/**", "**/Chart.yaml"],
@@ -7587,8 +7587,11 @@ def render_verify(seed, warnings):
             "            digest.update(b'unreadable')",
             "        digest.update(b'\\0')",
             "    return 'sha256:' + digest.hexdigest()",
-            "_head = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True)",
-    "head = _head.stdout.strip() if _head.returncode == 0 else ''",
+            "try:",
+            "    _head = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True)",
+            "except Exception:",
+            "    _head = None",
+    "head = _head.stdout.strip() if _head is not None and _head.returncode == 0 else ''",
             "rec = {'ts': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),",
             "       'srs': ids('HARNESS_EVIDENCE_SRS'), 'sc': ids('HARNESS_EVIDENCE_SC'),",
             "       'tests': ids('HARNESS_EVIDENCE_TESTS'), 'command': './verify.sh',",
@@ -8036,6 +8039,12 @@ def plan(seed, warnings, mcp_entries=None):
         checker = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_k8s_policy.py")
         if os.path.exists(checker):
             files["scripts/check_k8s_policy.py"] = Path(checker).read_text(encoding="utf-8")
+        # check_k8s_policy.py가 import하는 _pyversion.py도 함께 복사한다.
+        # 빠지면 렌더된 프로젝트에서 verify.sh k8s 단계가
+        # ModuleNotFoundError로 항상 실패한다.
+        pyversion = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_pyversion.py")
+        if os.path.exists(pyversion):
+            files["scripts/_pyversion.py"] = Path(pyversion).read_text(encoding="utf-8")
     return files
 
 # ---------------------------------------------------------------- 경로 포함 검사

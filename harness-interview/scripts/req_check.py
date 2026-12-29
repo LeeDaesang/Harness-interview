@@ -1292,13 +1292,6 @@ def _project_risk(seed, harness_seed=None):
     return None
 
 
-def _done_evidence_missing(req, records=None, fingerprint=None):
-    """done인데 구조화된 완료 증거가 없는지 (하위호환 래퍼)."""
-    if str(req.get("status") or "").strip().lower() != "done":
-        return False
-    return schema.done_evidence_state(req, records, fingerprint) != "ok"
-
-
 def _path_exists_inside(project_dir, rel_path):
     """프로젝트 안 상대 경로 실재 여부. 탈출·절대 경로는 False."""
     text = str(rel_path).strip().replace("\\", "/")
@@ -2201,8 +2194,8 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
             "./verify.sh를 실행해 reports/evidence.jsonl에 증거를 "
             "남기거나(HARNESS_EVIDENCE_SRS에 요구사항 ID 지정), "
             "CI 결과와 연결된 PR(links.pr+links.ci)을 남기세요. "
-            "증거 없는 done은 대시보드 검증 탭에도 '증거 없음'으로 "
-            "표시됩니다", req_id)
+            "대시보드 검증 탭의 증거 표시는 후단계라 아직 옛 기준"
+            "(PR·verify 문자열)으로 표시될 수 있습니다", req_id)
 
     # 경로 실재(P2): 프로젝트 폴더를 알 때만 검사한다. 모르면
     # 선언 ID 대조까지만 하고 거짓 경고를 만들지 않는다.

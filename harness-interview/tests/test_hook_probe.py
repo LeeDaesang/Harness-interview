@@ -173,9 +173,9 @@ class WindowsWarnExpectationTest(unittest.TestCase):
 
 class Version095Test(unittest.TestCase):
     def test_version_and_windows_prerequisites(self):
-        self.assertIn("0.12.22", read("README.md"))
-        self.assertIn("버전: 0.12.22", read("SKILL.md"))
-        self.assertIn('SKILL_VERSION = "0.12.22"',
+        self.assertIn("0.12.23", read("README.md"))
+        self.assertIn("버전: 0.12.23", read("SKILL.md"))
+        self.assertIn('SKILL_VERSION = "0.12.23"',
                       read(os.path.join("scripts", "render_harness.py")))
         self.assertIn("## 0.9.5", read("CHANGELOG.md"))
         readme = read("README.md")

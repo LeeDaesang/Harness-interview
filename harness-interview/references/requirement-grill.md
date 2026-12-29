@@ -204,7 +204,8 @@ POL-/MET-/EXC-/TEST- ID로 연결된다. req_check가 ID 중복·끊긴 참조·
 묻지 않는다. 단 고위험(`project.risk: high|regulated|sensitive-data`)
 이면 감리 관점은 신호와 무관하게 본다 — 기록이 없으면 P1이고,
 interviewer와 approver가 같으면 직무 분리 문제로 지적한다. done인데
-지문 일치 증거 레코드·CI 연결 PR이 없는 REQ는 증거 없음(P2)으로, AC가
+지문 일치 증거 레코드(`HARNESS_EVIDENCE_SRS=<ID> ./verify.sh`로 기록)·
+CI 연결 PR이 없는 REQ는 증거 없음(P2)으로, AC가
 가리키는 테스트 파일이 실제로 없는 경우도 거짓 안심으로 지적한다
 (req_check `--project-dir`). 핵심 여섯 관점 기록은 강제하지 않지만, 조건부 관점
 신호가 있는데 `perspective_reviews` 기록이 없으면 발견 항목이다

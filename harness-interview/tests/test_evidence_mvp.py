@@ -1,4 +1,4 @@
-"""증거 레코드 MVP(0.12.22): verify.sh 기록 + req_check 대조."""
+"""증거 레코드 MVP(0.12.23): verify.sh 기록 + req_check 대조."""
 import json
 import os
 import subprocess
@@ -95,6 +95,13 @@ class DoneEvidenceStateTest(unittest.TestCase):
         self.assertEqual(
             schema.done_evidence_state(req, [rec], "sha256:xyz"),
             "missing")
+        # bool/float exit_code는 pass로 인정하지 않는다 (False == 0)
+        for bad in (False, 0.0):
+            rec = {"srs": ["SRS-001"], "result": "pass",
+                   "exit_code": bad, "tree_fingerprint": "sha256:abc"}
+            self.assertEqual(
+                schema.done_evidence_state(req, [rec], "sha256:abc"),
+                "missing", bad)
 
     def test_pr_without_ci_and_verify_string_unstructured(self):
         base = seed_done()["requirements"][0]
@@ -141,6 +148,84 @@ class ReqCheckEvidenceTest(unittest.TestCase):
 
 
 class RenderVerifyEvidenceTest(unittest.TestCase):
+    def test_verify_sh_e2e_fingerprint_matches_req_check(self):
+        # 렌더된 verify.sh가 기록한 지문 == _spec_schema 지문 == req_check
+        # 판정을 한 흐름으로 고정한다 (지문 구현 두 벌의 드리프트 방지).
+        with tempfile.TemporaryDirectory() as tmp:
+            make_repo(tmp)
+            os.makedirs(os.path.join(tmp, "tests"))
+            with open(os.path.join(tmp, "tests", "test_x.py"), "w",
+                      encoding="utf-8") as fh:
+                fh.write("import unittest\n"
+                         "class T(unittest.TestCase):\n"
+                         "    def test_ok(self): self.assertTrue(True)\n")
+            warnings = []
+            script = rh.render_verify(
+                {"stack": {"test_cmd":
+                           "python3 -m unittest discover -s tests"}},
+                warnings)
+            self.assertEqual(warnings, [])
+            verify = os.path.join(tmp, "verify.sh")
+            with open(verify, "w", encoding="utf-8") as fh:
+                fh.write(script)
+            env = dict(os.environ, HARNESS_EVIDENCE_SRS="SRS-001",
+                       HARNESS_EVIDENCE_SC="SC-001",
+                       HARNESS_EVIDENCE_TESTS="TEST-001")
+            run = subprocess.run(["bash", "verify.sh"], cwd=tmp, env=env,
+                                 capture_output=True, text=True,
+                                 encoding="utf-8")
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            records = schema.load_evidence_records(tmp)
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0]["result"], "pass")
+            self.assertEqual(records[0]["tree_fingerprint"],
+                             schema.tree_fingerprint(tmp))
+            findings = req_check.check(
+                seed_done(), "none", project_dir=tmp)
+            self.assertNotIn("done-evidence-missing", codes(findings))
+            with open(os.path.join(tmp, "a.txt"), "a",
+                      encoding="utf-8") as fh:
+                fh.write("edit\n")
+            findings = req_check.check(
+                seed_done(), "none", project_dir=tmp)
+            self.assertIn("done-evidence-missing", codes(findings))
+            # 실패한 verify는 fail 레코드를 남기고 증거로 인정되지 않는다
+            with open(os.path.join(tmp, "tests", "test_x.py"), "w",
+                      encoding="utf-8") as fh:
+                fh.write("import unittest\n"
+                         "class T(unittest.TestCase):\n"
+                         "    def test_ng(self): self.assertTrue(False)\n")
+            run = subprocess.run(["bash", "verify.sh"], cwd=tmp, env=env,
+                                 capture_output=True, text=True,
+                                 encoding="utf-8")
+            self.assertNotEqual(run.returncode, 0)
+            records = schema.load_evidence_records(tmp)
+            self.assertEqual(records[-1]["result"], "fail")
+            findings = req_check.check(
+                seed_done(), "none", project_dir=tmp)
+            self.assertIn("done-evidence-missing", codes(findings))
+
+    def test_k8s_preset_renders_pyversion_and_checker_runs(self):
+        # check_k8s_policy.py가 import하는 _pyversion.py가 함께 렌더돼
+        # 생성 프로젝트에서 자립 실행되는지 고정한다.
+        seed = rh.load_seed(
+            os.path.join(ROOT, "examples", "harness-seed.example.yaml"))
+        files = rh.plan(seed, [])
+        self.assertIn("scripts/check_k8s_policy.py", files)
+        self.assertIn("scripts/_pyversion.py", files)
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "scripts"))
+            for name in ("check_k8s_policy.py", "_pyversion.py"):
+                with open(os.path.join(tmp, "scripts", name), "w",
+                          encoding="utf-8") as fh:
+                    fh.write(files["scripts/" + name])
+            run = subprocess.run(
+                [sys.executable,
+                 os.path.join(tmp, "scripts", "check_k8s_policy.py"), tmp],
+                capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("정책 검사 통과", run.stdout)
+
     def test_verify_sh_records_evidence(self):
         warnings = []
         out = rh.render_verify(

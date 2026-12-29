@@ -4,6 +4,24 @@
 README와 SKILL.md 본문의 버전 표기는 이를 따른다.
 0.6.0부터 기록을 시작하며, 그 이전 버전의 이력은 소급해 적지 않는다.
 
+## 0.12.23 — 2026-12-30
+
+점검 반영(be61cfef 리뷰 수용): README·SKILL·req_check가 대시보드
+검증 탭이 증거 레코드 기준으로 표시한다고 적은 서술을 실제(표시는
+후단계, 지금은 옛 기준)로 정정하고, 증거 만드는 법
+(HARNESS_EVIDENCE_SRS/_SC/_TESTS, links.pr+links.ci, 레코드는
+gitignore된 로컬 전용, 지문은 위조 방지가 아니라 누락·낡음 방지)을
+README·SKILL·references·가이드에 적었다. done 증거 판정이 불리언·
+실수 exit_code를 pass로 인정하던 엣지를 막고, 렌더된 verify.sh
+실행부터 req_check 판정까지 잇는 e2e 테스트(지문 두 벌 동등성 포함)를
+추가했다. private-aks·vm-onprem 프리셋 렌더에 check_k8s_policy.py가
+import하는 _pyversion.py를 함께 복사해 verify.sh k8s 단계가
+ModuleNotFoundError로 항상 실패하던 기존 결함을 고쳤다. 가이드 조사
+오타를 조사 비의존 문형으로 바꾸고, 죽은 래퍼와 git 없는 환경에서
+증거 기록이 조용히 실패하던 경로를 정리했다.
+자동 테스트 1102개, 체크리스트 I-2 749건.
+파일럿 표기 유지.
+
 ## 0.12.22 — 2026-12-29
 
 추적성·증거 구조 MVP: verify.sh 실행 자체가

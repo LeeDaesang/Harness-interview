@@ -380,7 +380,9 @@ seed `pr` 섹션(`automation`/`base_branch`/`branch_prefix`/`labels`/`reviewers`
   가리키는 tests[].path와 code_paths의 파일 실재도 P2로 검사한다
   (차단 아님). render_specs 재검사는 프로젝트 폴더를 아니까 자동으로
   돌려 P2를 WARN으로 출력한다. done인데 지문 일치 증거 레코드·CI 연결 PR이
-  없으면 증거 없음(P2)이다.
+  없으면 증거 없음(P2)이다. 증거는 `HARNESS_EVIDENCE_SRS=<ID> ./verify.sh`로
+  남기고(레코드는 gitignore된 reports/evidence.jsonl 로컬 전용), 대시보드
+  증거 표시는 후단계다.
 - 코드 지도: 기본 꺼짐·수동 생성·조언 전용이라 생성물이 아니다.
   `scripts/code_map.py generate`를 사람이 실행한 프로젝트에만
   `.harness/code-map.json`이 생기고 gitignore에 들어간다(렌더

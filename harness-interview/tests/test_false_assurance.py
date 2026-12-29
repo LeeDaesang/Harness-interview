@@ -176,13 +176,20 @@ class DoneEvidenceTest(unittest.TestCase):
             seed([dev_req(status="done")]), "none")
         self.assertIn("done-evidence-missing", codes(findings, "P2"))
 
-    def test_done_with_pr_or_verify_clean(self):
+    def test_done_with_ci_pr_clean_unstructured_p2(self):
+        # 0.12.22: CI 결과와 연결된 PR만 증거로 인정한다. CI 없는 PR
+        # 링크와 verify 자유 문자열은 구조화되지 않은 증거라 P2 유지.
+        findings = self.req_check.check(
+            seed([dev_req(status="done", links={
+                "pr": "https://example.com/pull/1",
+                "ci": "https://example.com/ci/1"})]), "none")
+        self.assertNotIn("done-evidence-missing", codes(findings))
         for over in ({"links": {"pr": "https://example.com/pull/1"}},
                      {"pr_url": "https://example.com/pull/1"},
                      {"verify": "verify.sh 통과 2026-12-19"}):
             findings = self.req_check.check(
                 seed([dev_req(status="done", **over)]), "none")
-            self.assertNotIn("done-evidence-missing", codes(findings), over)
+            self.assertIn("done-evidence-missing", codes(findings), over)
 
     def test_not_done_no_evidence_finding(self):
         findings = self.req_check.check(seed(), "none")

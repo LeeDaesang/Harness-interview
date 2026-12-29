@@ -29,7 +29,9 @@ SRS마다 성공 목표(success_goal)·성공 기준(success_criteria SC-,
 수치 포함 문자열)이 없으면 허용 회귀 범위 누락(P2),
 code_paths 경로 형식(P2)과 --project-dir 지정 시 AC verification이
 가리키는 tests[].path·code_paths 실재(P2, 차단 아님),
-status done인데 links.pr·verify 기록이 모두 없으면 증거 없음(P2),
+status done인데 증거 레코드(reports/evidence.jsonl, 지문 일치)·
+CI 연결 PR이 없으면 증거 없음(P2, verify 자유 문자열·CI 없는 PR은
+구조화되지 않은 증거로 P2),
 고위험(project.risk high/regulated/sensitive-data, harness-seed에서
 읽음)이면 감리 관점 perspective_reviews 기록 강제(P1),
 화면 있는 형태(web/mobile-app/desktop)·화면 신호가 있는데 UX
@@ -1290,15 +1292,11 @@ def _project_risk(seed, harness_seed=None):
     return None
 
 
-def _done_evidence_missing(req):
-    """done인데 links.pr/pr_url·verify 기록이 모두 없는지."""
+def _done_evidence_missing(req, records=None, fingerprint=None):
+    """done인데 구조화된 완료 증거가 없는지 (하위호환 래퍼)."""
     if str(req.get("status") or "").strip().lower() != "done":
         return False
-    links = req.get("links") if isinstance(req.get("links"), dict) else {}
-    pr = links.get("pr") or req.get("pr_url")
-    verify = req.get("verify")
-    return not (str(pr).strip() if pr else "") and \
-        not (str(verify).strip() if verify else "")
+    return schema.done_evidence_state(req, records, fingerprint) != "ok"
 
 
 def _path_exists_inside(project_dir, rel_path):
@@ -2177,16 +2175,34 @@ def check(seed, pm_mode, project_dir=None, harness_seed=None):
                 "옮기세요", req_id)
 
     # done 증거 게이트(P2): 완료 선언만으로 완료율이 부풀지 않게,
-    # links.pr·verify 기록이 모두 없으면 증거 없음으로 알린다.
+    # 지문이 현재 작업 트리와 같은 pass 증거 레코드
+    # (reports/evidence.jsonl, verify.sh가 기록)나 CI 결과와 연결된
+    # PR이 없으면 증거 없음으로 알린다. verify 자유 문자열과 CI 없는
+    # PR 링크는 구조화되지 않은 증거라 P2를 유지한다.
+    evidence_records = schema.load_evidence_records(project_dir)
+    evidence_fingerprint = (
+        schema.tree_fingerprint(project_dir)
+        if evidence_records else None)
     for req_id in sorted(req_by_id):
-        if _done_evidence_missing(req_by_id[req_id]):
-            _finding(
-                findings, "P2", "done-evidence-missing",
-                f"{req_id} status가 done인데 완료 증거가 없습니다 "
-                "(links.pr·verify 기록 모두 없음)",
-                "PR 링크(links.pr)나 verify 실행 기록(verify)을 "
-                "남기세요. 증거 없는 done은 대시보드 검증 탭에도 "
-                "'증거 없음'으로 표시됩니다", req_id)
+        req = req_by_id[req_id]
+        if str(req.get("status") or "").strip().lower() != "done":
+            continue
+        state = schema.done_evidence_state(
+            req, evidence_records, evidence_fingerprint)
+        if state == "ok":
+            continue
+        detail = ("verify 기록·PR 링크는 있으나 구조화된 증거가 "
+                  "아닙니다" if state == "unstructured"
+                  else "완료 증거가 없습니다")
+        _finding(
+            findings, "P2", "done-evidence-missing",
+            f"{req_id} status가 done인데 {detail} "
+            "(지문 일치 pass 증거 레코드·CI 연결 PR 없음)",
+            "./verify.sh를 실행해 reports/evidence.jsonl에 증거를 "
+            "남기거나(HARNESS_EVIDENCE_SRS에 요구사항 ID 지정), "
+            "CI 결과와 연결된 PR(links.pr+links.ci)을 남기세요. "
+            "증거 없는 done은 대시보드 검증 탭에도 '증거 없음'으로 "
+            "표시됩니다", req_id)
 
     # 경로 실재(P2): 프로젝트 폴더를 알 때만 검사한다. 모르면
     # 선언 ID 대조까지만 하고 거짓 경고를 만들지 않는다.

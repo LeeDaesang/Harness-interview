@@ -74,7 +74,11 @@ decision: not_applicable과 사유로 생략한다. 스냅샷 대비 스키마�
 git diff 변경 파일에서 영향 REQ를 역추적한다. 없으면 그 REQ는
 영향 목록에 잡히지 않는다 — 간접 의존은 테스트가 잡는 영역이다.
 """
+import hashlib
+import json
+import os
 import re
+import subprocess
 import sys
 import os as _os
 sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -1565,3 +1569,133 @@ def _normalize_deployment(value):
         "existing_integration": str(
             value.get("existing_integration") or "").strip(),
     }
+
+
+# --- 검증 증거 레코드 (0.12.22 MVP) ---
+# verify.sh 실행 자체가 reports/evidence.jsonl에 append하고, req_check가
+# done 판정에 대조한다. 지문은 HEAD가 아니라 작업 트리 파일 내용 해시다:
+# 검증 통과 -> 그대로 커밋해도 지문이 같고, 검증 후 파일을 고치면 달라진다.
+# 증거 파일 자신과 .harness 기록은 지문에서 제외한다(기록이 지문을 바꾸면
+# 자기참조로 항상 불일치한다).
+EVIDENCE_REL_PATH = "reports/evidence.jsonl"
+_EVIDENCE_EXCLUDED = ("reports/evidence.jsonl", ".harness/")
+
+
+def tree_fingerprint(project_dir):
+    """작업 트리 지문(sha256:...) 또는 git 저장소가 아니면 None."""
+    if not project_dir or not os.path.isdir(project_dir):
+        return None
+    try:
+        out = subprocess.run(
+            ["git", "-C", project_dir, "ls-files", "-co",
+             "--exclude-standard", "-z"],
+            capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    paths = sorted(
+        p.decode("utf-8", "surrogateescape")
+        for p in out.stdout.split(b"\0") if p)
+    digest = hashlib.sha256()
+    for rel in paths:
+        if rel in _EVIDENCE_EXCLUDED or rel.startswith(".harness/"):
+            continue
+        full = os.path.join(project_dir, rel)
+        digest.update(rel.encode("utf-8", "surrogateescape"))
+        digest.update(b"\0")
+        try:
+            if os.path.islink(full):
+                digest.update(b"link:")
+                digest.update(os.readlink(full).encode(
+                    "utf-8", "surrogateescape"))
+            elif os.path.isfile(full):
+                if os.access(full, os.X_OK):
+                    digest.update(b"x")
+                with open(full, "rb") as fh:
+                    for chunk in iter(lambda: fh.read(65536), b""):
+                        digest.update(chunk)
+            else:
+                digest.update(b"missing")
+        except OSError:
+            digest.update(b"unreadable")
+        digest.update(b"\0")
+    return "sha256:" + digest.hexdigest()
+
+
+def load_evidence_records(project_dir):
+    """reports/evidence.jsonl 레코드 목록. 없거나 깨진 줄은 건너뛴다."""
+    if not project_dir:
+        return []
+    path = os.path.join(project_dir, EVIDENCE_REL_PATH)
+    if os.path.islink(path) or not os.path.isfile(path):
+        return []
+    records = []
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(rec, dict):
+                    records.append(rec)
+    except OSError:
+        return []
+    return records
+
+
+def _evidence_id_set(rec, key):
+    value = rec.get(key)
+    if isinstance(value, list):
+        return {str(v).strip() for v in value if str(v).strip()}
+    if isinstance(value, str) and value.strip():
+        return {value.strip()}
+    return set()
+
+
+def evidence_record_matches(req, rec):
+    """레코드가 이 요구사항(SRS/SC/TEST 연결)을 가리키는지."""
+    req_id = str(req.get("id") or "")
+    if req_id and req_id in _evidence_id_set(rec, "srs"):
+        return True
+    sc_ids = {str(c.get("id")) for c in normalize_success_criteria(req)
+              if isinstance(c, dict) and c.get("id")}
+    if sc_ids & _evidence_id_set(rec, "sc"):
+        return True
+    if declared_test_ids(req) & _evidence_id_set(rec, "tests"):
+        return True
+    return False
+
+
+def done_evidence_state(req, records, fingerprint):
+    """done 증거 상태: ok | unstructured | missing.
+
+    ok: 지문이 현재 작업 트리와 같은 pass 레코드, 또는 CI 결과와
+    연결된 PR(links.pr + links.ci). unstructured: verify 자유 문자열
+    또는 CI 없는 PR 링크만 있는 경우(구조화되지 않은 증거, P2).
+    fingerprint가 None(git 없음)이면 지문 대조를 건너뛰고 pass
+    레코드 존재만으로 ok로 본다(거짓 경고 금지).
+    """
+    links = req.get("links") if isinstance(req.get("links"), dict) else {}
+    pr = str(links.get("pr") or req.get("pr_url") or "").strip()
+    ci = str(links.get("ci") or req.get("ci_url") or "").strip()
+    if pr and ci:
+        return "ok"
+    for rec in records or []:
+        if str(rec.get("result") or "").strip().lower() != "pass":
+            continue
+        if rec.get("exit_code") not in (0, "0"):
+            continue
+        if not evidence_record_matches(req, rec):
+            continue
+        rec_fp = str(rec.get("tree_fingerprint") or "").strip()
+        if fingerprint is None or (rec_fp and rec_fp == fingerprint):
+            return "ok"
+    verify = str(req.get("verify") or "").strip()
+    if pr or verify:
+        return "unstructured"
+    return "missing"

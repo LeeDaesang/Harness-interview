@@ -18,6 +18,7 @@
 """
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -39,7 +40,9 @@ def load_cases(path=CASES_PATH):
             cases = json.load(f)["cases"]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise ValueError("케이스 fixture를 읽지 못했습니다: {} ({})".format(path, exc))
-    if not isinstance(cases, list) or not cases:
+    if not isinstance(cases, list):
+        raise ValueError("케이스 fixture의 cases는 리스트여야 합니다: " + path)
+    if not cases:
         raise ValueError("케이스 fixture가 비어 있습니다: " + path)
     seen = set()
     for case in cases:
@@ -52,6 +55,12 @@ def load_cases(path=CASES_PATH):
             raise ValueError("expect_exit는 0 또는 2여야 합니다: " + str(case["id"]))
         if ("payload" in case) == ("raw" in case):
             raise ValueError("케이스는 payload와 raw 중 하나만 가져야 합니다: " + str(case["id"]))
+        if not isinstance(case["id"], str) or not isinstance(case["label"], str):
+            raise ValueError("케이스 id·label은 문자열이어야 합니다: " + str(case["id"]))
+        if "payload" in case and not isinstance(case["payload"], dict):
+            raise ValueError("케이스 payload는 객체여야 합니다: " + str(case["id"]))
+        if "raw" in case and not isinstance(case["raw"], str):
+            raise ValueError("케이스 raw는 문자열이어야 합니다: " + str(case["id"]))
     return cases
 
 
@@ -111,6 +120,8 @@ def main(argv=None):
     parser.add_argument("--timeout", type=float, default=30,
                         help="케이스당 훅 실행 제한 시간(초, 기본 30)")
     args = parser.parse_args(argv)
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        parser.error("--timeout은 0보다 큰 초 단위 숫자여야 합니다")
     report = selftest(args.project, timeout=args.timeout)
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -118,12 +129,17 @@ def main(argv=None):
         print(report["error"])
         print(report["note"])
     else:
+        seen_stderr = set()
         for r in report["cases"]:
             mark = "OK " if r["ok"] else "FAIL"
             print("[{}] {} (기대 exit {}, 실제 exit {})".format(
                 mark, r["label"], r["expect_exit"], r["exit_code"]))
             if not r["ok"] and r["stderr"]:
-                print("     " + r["stderr"])
+                if r["stderr"] in seen_stderr:
+                    print("     (위와 같은 stderr)")
+                else:
+                    seen_stderr.add(r["stderr"])
+                    print("     " + r["stderr"])
         print("통과 {}/{}건. {}".format(
             report["passed"], len(report["cases"]), report["note"]))
     if report.get("error"):

@@ -1,4 +1,4 @@
-"""v0.12.19: 훅 자가진단(hook_selftest.py) — fixture 단일 원본, --json,
+"""v0.12.20: 훅 자가진단(hook_selftest.py) — fixture 단일 원본, --json,
 파일 무변경, 세션 발동과 다르다는 명시."""
 import os
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
@@ -111,6 +111,39 @@ class HookSelftestTest(unittest.TestCase):
         self.assertEqual(seen["timeout"], 7)
         self.assertIsNone(result["exit_code"])
         self.assertFalse(result["ok"])
+
+    def test_cli_bad_fixture_and_timeout_exit_2(self):
+        # N56: 손상 fixture·잘못된 --timeout은 CLI에서도 exit 2 (트레이스백 없음)
+        import shutil
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("hook_selftest.py", "_pyversion.py"):
+                shutil.copy(os.path.join(SCRIPTS, name), os.path.join(d, name))
+            with open(os.path.join(d, "hook_selftest_cases.json"), "w",
+                      encoding="utf-8") as f:
+                f.write('{"cases": "abc"}')
+            bad = subprocess.run(
+                [sys.executable, os.path.join(d, "hook_selftest.py"), self.proj],
+                capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(bad.returncode, 2, bad.stdout + bad.stderr)
+            self.assertIn("리스트여야", bad.stdout)
+            self.assertNotIn("Traceback", bad.stderr)
+        script = os.path.join(SCRIPTS, "hook_selftest.py")
+        for value in ("0", "-1", "nan", "inf"):
+            result = subprocess.run(
+                [sys.executable, script, self.proj, "--timeout", value],
+                capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(result.returncode, 2, value)
+        # 타입이 틀린 fixture도 ValueError로 거부
+        for content in ('{"cases": [{"id": "x", "label": 1,'
+                        ' "expect_exit": 0, "payload": {}}]}',
+                        '{"cases": [{"id": "x", "label": "x",'
+                        ' "expect_exit": 0, "raw": 1}]}'):
+            with tempfile.TemporaryDirectory() as d:
+                path = os.path.join(d, "cases.json")
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(content)
+                with self.assertRaises(ValueError):
+                    self.selftest.load_cases(path)
 
     def test_broken_hook_reports_failure_exit_1(self):
         hook = os.path.join(self.proj, ".claude", "hooks",

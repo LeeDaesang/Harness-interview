@@ -1,4 +1,4 @@
-"""증거 레코드 MVP(0.12.25): verify.sh 기록 + req_check 대조."""
+"""증거 레코드 MVP(0.12.26): verify.sh 기록 + req_check 대조."""
 import json
 import os
 import subprocess
@@ -202,6 +202,13 @@ class RenderVerifyEvidenceTest(unittest.TestCase):
             self.skipTest("verify.sh 실행 셸 없음")
         with tempfile.TemporaryDirectory() as tmp:
             make_repo(tmp)
+            # 제외 3파일을 실제로 둬야 verify.sh 임베드 제외 목록이
+            # _spec_schema와 어긋날 때 이 e2e가 잡는다
+            for name in ("spec-seed.yaml", "tasks.yaml",
+                         "traceability.yaml"):
+                with open(os.path.join(tmp, name), "w",
+                          encoding="utf-8") as fh:
+                    fh.write("status: in-progress\n")
             os.makedirs(os.path.join(tmp, "tests"))
             with open(os.path.join(tmp, "tests", "test_x.py"), "w",
                       encoding="utf-8") as fh:
@@ -227,6 +234,17 @@ class RenderVerifyEvidenceTest(unittest.TestCase):
             records = schema.load_evidence_records(tmp)
             self.assertEqual(len(records), 1)
             self.assertEqual(records[0]["result"], "pass")
+            self.assertEqual(records[0]["tree_fingerprint"],
+                             schema.tree_fingerprint(tmp))
+            findings = req_check.check(
+                seed_done(), "none", project_dir=tmp)
+            self.assertNotIn("done-evidence-missing", codes(findings))
+            # verify 후 done 표시 편집은 지문을 바꾸지 않아야 한다
+            for name in ("spec-seed.yaml", "tasks.yaml",
+                         "traceability.yaml"):
+                with open(os.path.join(tmp, name), "w",
+                          encoding="utf-8") as fh:
+                    fh.write("status: done\n")
             self.assertEqual(records[0]["tree_fingerprint"],
                              schema.tree_fingerprint(tmp))
             findings = req_check.check(

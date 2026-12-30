@@ -10,7 +10,7 @@ license: MIT
 먼저 인터뷰로 "어떤 하네스가 필요한가"를 확정하고, 그 결정을 `harness-seed.yaml`에
 결정화한 뒤, 승인 게이트를 거쳐 결정적 템플릿으로 생성한다.
 
-버전: 0.12.25 (파일럿 단계 — 트리거 실세션 미실측) (변경 내역은 패키지의 `CHANGELOG.md` 참고.
+버전: 0.12.26 (파일럿 단계 — 트리거 실세션 미실측) (변경 내역은 패키지의 `CHANGELOG.md` 참고.
 frontmatter에는 스킬 스펙에 없는 버전 필드를 넣지 않고 본문에 표기한다.
 라이선스는 frontmatter `license: MIT`(SPDX 식별자)이며 원문은 패키지의 `LICENSE`를 따른다.)
 Windows에서는 생성 훅용 `python3` 별칭이 실제 Python 3.8+로 실행되어야 하고 PATH에 Git Bash의 `bash`가 필요합니다. doctor가 두 명령을 실제로 실행해 깨진 shim을 경고합니다.
@@ -620,8 +620,11 @@ render_specs 재검사는 프로젝트 폴더를 아니까 자동으로 돌려 W
 PR(links.pr+links.ci)이 없으면 증거 없음(P2)이다. 증거는
 `HARNESS_EVIDENCE_SRS=<ID> ./verify.sh`(SC·TESTS도 같은 방식)로 남기며,
 레코드는 gitignore된 로컬 전용이고 지문은 위조 방지가 아니라 누락·낡음
-방지다. 지문은 코드 트리 기준이라 spec-seed·tasks·traceability 편집
-(status done 표시 포함)은 증거를 낡게 하지 않는다.
+방지다. 지문은 작업 트리 기준(증거 파일·.harness·기본 경로의
+spec-seed·tasks·traceability 제외)이라 그 메타 편집(status done
+표시 포함)은 증거를 낡게 하지 않지만 그 밖의 문서·파일 편집은
+지문을 바꾼다. 제외는 기본 경로 기준이라 커스텀
+traceability.ledger 경로 파일은 제외되지 않는다.
 대시보드 검증 탭의 증거 표시는 후단계라 아직 옛 기준일 수 있다.
 코드 지도(`interview.code_map_tool`): 기본 꺼짐·조언 전용이다.
 선택지는 `none`(기본 꺼짐, 선권고) | `builtin`(내장 코드 지도) |

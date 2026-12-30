@@ -268,7 +268,7 @@ class R2FollowupTest(HookCase):
             readme = f.read()
         self.assertIn("easy-mode.md", readme)
         guide = os.path.join(
-            ROOT, "harness-interview-가이드-v0.12.28.html")
+            ROOT, "harness-interview-가이드-v0.12.29.html")
         with open(guide, encoding="utf-8") as f:
             self.assertIn("easy-mode.md", f.read())
         with open(os.path.join(SCRIPTS, "doctor.py"),

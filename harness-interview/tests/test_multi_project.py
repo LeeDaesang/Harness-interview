@@ -111,7 +111,7 @@ class MultiProjectDocsTest(unittest.TestCase):
             self.assertIn("멀티 프로젝트", text, rel)
             self.assertIn("프로젝트별", text, rel)
             self.assertIn("의도 파악부터 스펙 정의", text, rel)
-        guide = read("harness-interview-가이드-v0.12.28.html")
+        guide = read("harness-interview-가이드-v0.12.29.html")
         self.assertIn("멀티 프로젝트", guide)
         self.assertIn("의도 파악부터 스펙 정의", guide)
 

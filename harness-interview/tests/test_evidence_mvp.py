@@ -1,6 +1,7 @@
-"""증거 레코드 MVP(0.12.28): verify.sh 기록 + req_check 대조."""
+"""증거 레코드 MVP(0.12.29): verify.sh 기록 + req_check 대조."""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -306,9 +307,13 @@ class RenderVerifyEvidenceTest(unittest.TestCase):
         self.assertIn(
             "        if rel in %r or rel.startswith('.harness/'):"
             % (schema.EVIDENCE_EXCLUDED,), out)
+        # 인용부호 스타일을 바꿔 복제해도 잡히도록 정규식으로 본다.
+        literal = re.compile(r"rel in \(\s*['\"]reports/")
+        self.assertRegex("rel in ('reports/evidence.jsonl',)", literal)
+        self.assertRegex('rel in ("reports/evidence.jsonl",)', literal)
         with open(os.path.join(SCRIPTS, "render_harness.py"),
                   encoding="utf-8") as fh:
-            self.assertNotIn("rel in ('reports/", fh.read())
+            self.assertNotRegex(fh.read(), literal)
 
 
 if __name__ == "__main__":

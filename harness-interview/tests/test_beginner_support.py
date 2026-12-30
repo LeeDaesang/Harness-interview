@@ -53,7 +53,7 @@ class BeginnerSupportTest(unittest.TestCase):
             self.assertIn(phrase, skill)
 
     def test_guide_states_prerequisite_and_aid(self):
-        guide = read_outside("harness-interview-가이드-v0.12.28.html")
+        guide = read_outside("harness-interview-가이드-v0.12.29.html")
         if guide is None:
             self.skipTest("가이드 파일이 패키지 밖에 없음")
         for phrase in ("누가 쓸 수 있나", "git·터미널 명령 복붙",

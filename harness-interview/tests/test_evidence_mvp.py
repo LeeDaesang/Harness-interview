@@ -1,4 +1,4 @@
-"""증거 레코드 MVP(0.12.26): verify.sh 기록 + req_check 대조."""
+"""증거 레코드 MVP(0.12.27): verify.sh 기록 + req_check 대조."""
 import json
 import os
 import subprocess
@@ -300,6 +300,8 @@ class RenderVerifyEvidenceTest(unittest.TestCase):
         self.assertIn("reports/evidence.jsonl", out)
         self.assertIn("HARNESS_EVIDENCE_SRS", out)
         self.assertIn("_record_evidence", out)
+        # 제외 목록은 _spec_schema가 단일 원본이고 임베드는 주입값이다
+        self.assertIn(repr(schema.EVIDENCE_EXCLUDED), out)
 
 
 if __name__ == "__main__":

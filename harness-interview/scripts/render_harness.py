@@ -101,9 +101,10 @@ from _gate import (HARNESS_DIM_MIN, HARNESS_WEIGHTS, NAME_RE,
                    normalize_pm, normalize_platform, normalize_pr, normalize_targets,
                    normalize_tdd, render_pm_script, tdd_confirmed,
                    validate_seed_structure)
+from _spec_schema import EVIDENCE_EXCLUDED  # noqa: E402
 
 # 버전 단일 원본: manifest.yaml과 policy.json에 이 값을 기록한다.
-SKILL_VERSION = "0.12.26"
+SKILL_VERSION = "0.12.27"
 
 PRESET_PATHS = {
     "private-aks": ["k8s/**", "helm/**", "charts/**", "**/Chart.yaml"],
@@ -7575,7 +7576,7 @@ def render_verify(seed, warnings):
             "    paths = sorted(p.decode('utf-8', 'surrogateescape') for p in out.stdout.split(b'\\0') if p)",
             '    digest = hashlib.sha256()',
             '    for rel in paths:',
-            "        if rel in ('reports/evidence.jsonl', 'spec-seed.yaml', 'tasks.yaml', 'traceability.yaml') or rel.startswith('.harness/'):",
+            f"        if rel in {EVIDENCE_EXCLUDED!r} or rel.startswith('.harness/'):",
             '            continue',
             "        digest.update(rel.encode('utf-8', 'surrogateescape')); digest.update(b'\\0')",
             '        try:',

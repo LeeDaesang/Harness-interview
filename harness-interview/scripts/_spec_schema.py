@@ -1578,12 +1578,14 @@ def _normalize_deployment(value):
 # 증거 파일 자신과 .harness 기록은 지문에서 제외한다(기록이 지문을 바꾸면
 # 자기참조로 항상 불일치한다).
 EVIDENCE_REL_PATH = "reports/evidence.jsonl"
-# 증거 파일 자신·.harness와 스펙/추적 메타는 지문에서 뺀다 —
-# status를 done으로 표시하는 편집 자체가 pass 레코드를 낡게 만들면
-# "verify 후 done 표시" 순서가 항상 P2가 된다(N68).
-_EVIDENCE_EXCLUDED = ("reports/evidence.jsonl", ".harness/",
-                      "spec-seed.yaml", "tasks.yaml",
-                      "traceability.yaml")
+# 증거 파일 자신과 스펙/추적 메타는 지문에서 뺀다 (.harness/ 아래는
+# tree_fingerprint의 startswith 검사가 따로 뺀다) — status를 done으로
+# 표시하는 편집 자체가 pass 레코드를 낡게 만들면 "verify 후 done 표시"
+# 순서가 항상 P2가 된다. 이 목록이 단일 원본이다: 생성 verify.sh의
+# 임베드 지문 코드도 render_harness가 이 값을 그대로 주입하므로,
+# 목록을 바꿀 때는 여기 한 곳만 고친다.
+EVIDENCE_EXCLUDED = ("reports/evidence.jsonl", "spec-seed.yaml",
+                     "tasks.yaml", "traceability.yaml")
 
 
 def tree_fingerprint(project_dir):
@@ -1604,7 +1606,7 @@ def tree_fingerprint(project_dir):
         for p in out.stdout.split(b"\0") if p)
     digest = hashlib.sha256()
     for rel in paths:
-        if rel in _EVIDENCE_EXCLUDED or rel.startswith(".harness/"):
+        if rel in EVIDENCE_EXCLUDED or rel.startswith(".harness/"):
             continue
         full = os.path.join(project_dir, rel)
         digest.update(rel.encode("utf-8", "surrogateescape"))

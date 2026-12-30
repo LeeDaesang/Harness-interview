@@ -1,4 +1,4 @@
-"""v0.12.27: 훅 자가진단(hook_selftest.py) — fixture 단일 원본, --json,
+"""v0.12.28: 훅 자가진단(hook_selftest.py) — fixture 단일 원본, --json,
 파일 무변경, 세션 발동과 다르다는 명시."""
 import os
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
@@ -50,7 +50,7 @@ class HookSelftestTest(unittest.TestCase):
         self.assertGreaterEqual(len(blocked), 5)
         self.assertGreaterEqual(len(allowed), 5)
         self.assertEqual(len({c["id"] for c in cases}), len(cases))
-        for c in cases:  # 스키마: 키·expect_exit·payload/raw 배타 (N52·N54)
+        for c in cases:  # 스키마: 키·expect_exit·payload/raw 배타
             self.assertTrue({"id", "label", "expect_exit"} <= set(c), c)
             self.assertIn(c["expect_exit"], (0, 2), c)
             self.assertNotEqual("payload" in c, "raw" in c, c)
@@ -80,7 +80,7 @@ class HookSelftestTest(unittest.TestCase):
             self.assertIn("찾지 못했습니다", missing.stdout)
 
     def test_bad_or_empty_fixture_is_error_exit_2(self):
-        # N51: fixture 없음·손상·빈 케이스는 트레이스백이 아니라 error 보고
+        # fixture 없음·손상·빈 케이스는 트레이스백이 아니라 error 보고
         for content in (None, "not json", '{"cases": []}',
                         '{"cases": [{"id": "x"}]}'):
             with tempfile.TemporaryDirectory() as d:
@@ -93,7 +93,7 @@ class HookSelftestTest(unittest.TestCase):
                 self.assertEqual(report["cases"], [])
 
     def test_quote_in_project_path_and_timeout(self):
-        # N51: 경로에 따옴표가 있어도 payload JSON이 깨지지 않는다
+        # 경로에 따옴표가 있어도 payload JSON이 깨지지 않는다
         case = {"id": "abs", "label": "abs", "expect_exit": 2,
                 "payload": {"tool_name": "Read",
                             "tool_input": {"file_path": "{project}/.env"}}}
@@ -113,7 +113,7 @@ class HookSelftestTest(unittest.TestCase):
         self.assertFalse(result["ok"])
 
     def test_cli_bad_fixture_and_timeout_exit_2(self):
-        # N56: 손상 fixture·잘못된 --timeout은 CLI에서도 exit 2 (트레이스백 없음)
+        # 손상 fixture·잘못된 --timeout은 CLI에서도 exit 2 (트레이스백 없음)
         import shutil
         with tempfile.TemporaryDirectory() as d:
             for name in ("hook_selftest.py", "_pyversion.py"):
@@ -160,7 +160,7 @@ class HookSelftestTest(unittest.TestCase):
                                 encoding="utf-8")
         self.assertEqual(result.returncode, 1)
         self.assertIn("FAIL", result.stdout)
-        # N59: 깨진 훅의 같은 stderr는 텍스트에서 한 번만, JSON은 케이스별 유지
+        # 깨진 훅의 같은 stderr는 텍스트에서 한 번만, JSON은 케이스별 유지
         with open(hook, "w", encoding="utf-8", newline="\n") as f:
             f.write("def broken(:\n")
         result = subprocess.run([sys.executable, script, self.proj],

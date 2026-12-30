@@ -177,7 +177,7 @@ class DoneEvidenceTest(unittest.TestCase):
         self.assertIn("done-evidence-missing", codes(findings, "P2"))
 
     def test_done_with_ci_pr_clean_unstructured_p2(self):
-        # 0.12.27: CI 결과와 연결된 PR만 증거로 인정한다. CI 없는 PR
+        # 0.12.28: CI 결과와 연결된 PR만 증거로 인정한다. CI 없는 PR
         # 링크와 verify 자유 문자열은 구조화되지 않은 증거라 P2 유지.
         findings = self.req_check.check(
             seed([dev_req(status="done", links={

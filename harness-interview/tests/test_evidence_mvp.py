@@ -1,4 +1,4 @@
-"""증거 레코드 MVP(0.12.27): verify.sh 기록 + req_check 대조."""
+"""증거 레코드 MVP(0.12.28): verify.sh 기록 + req_check 대조."""
 import json
 import os
 import subprocess
@@ -82,7 +82,7 @@ class FingerprintTest(unittest.TestCase):
             self.assertEqual(before, schema.tree_fingerprint(tmp))
 
     def test_spec_meta_excluded_from_fingerprint(self):
-        # N68: verify 후 status를 done으로 표시하는 편집이 지문을
+        # verify 후 status를 done으로 표시하는 편집이 지문을
         # 바꾸면 안 된다. 코드 파일 편집은 여전히 바꿔야 한다.
         with tempfile.TemporaryDirectory() as tmp:
             make_repo(tmp)
@@ -115,7 +115,7 @@ class DoneEvidenceStateTest(unittest.TestCase):
                "tree_fingerprint": "sha256:abc"}
         self.assertEqual(
             schema.done_evidence_state(req, [rec], "sha256:abc"), "ok")
-        # 레코드는 있으나 지문이 다르면 missing이 아니라 stale(N68)
+        # 레코드는 있으나 지문이 다르면 missing이 아니라 stale
         self.assertEqual(
             schema.done_evidence_state(req, [rec], "sha256:xyz"),
             "stale")
@@ -300,8 +300,15 @@ class RenderVerifyEvidenceTest(unittest.TestCase):
         self.assertIn("reports/evidence.jsonl", out)
         self.assertIn("HARNESS_EVIDENCE_SRS", out)
         self.assertIn("_record_evidence", out)
-        # 제외 목록은 _spec_schema가 단일 원본이고 임베드는 주입값이다
-        self.assertIn(repr(schema.EVIDENCE_EXCLUDED), out)
+        # 제외 목록은 _spec_schema가 단일 원본이고 임베드는 주입값이다:
+        # 임베드 줄 전체가 주입값과 같고, 템플릿에 튜플 리터럴 복제가
+        # 다시 나타나지 않아야 한다.
+        self.assertIn(
+            "        if rel in %r or rel.startswith('.harness/'):"
+            % (schema.EVIDENCE_EXCLUDED,), out)
+        with open(os.path.join(SCRIPTS, "render_harness.py"),
+                  encoding="utf-8") as fh:
+            self.assertNotIn("rel in ('reports/", fh.read())
 
 
 if __name__ == "__main__":

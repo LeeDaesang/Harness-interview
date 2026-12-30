@@ -433,10 +433,10 @@ class ReqDetailPanelTest(unittest.TestCase):
         self.assertIn("carol", removed)
 
     def test_version_and_docs_sync(self):
-        self.assertIn('SKILL_VERSION = "0.12.27"',
+        self.assertIn('SKILL_VERSION = "0.12.28"',
                       read("scripts/render_harness.py"))
-        self.assertIn("0.12.27", read("README.md"))
-        self.assertIn("버전: 0.12.27", read("SKILL.md"))
+        self.assertIn("0.12.28", read("README.md"))
+        self.assertIn("버전: 0.12.28", read("SKILL.md"))
         self.assertIn("## 0.12.0", read("CHANGELOG.md"))
 
 

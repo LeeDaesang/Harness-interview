@@ -1,6 +1,9 @@
-"""create_pr --record-links(0.12.30): links.pr/ci 자동 기록."""
+"""create_pr --record-links(0.12.30, 엣지 보완 0.12.31): links.pr/ci 기록."""
 import importlib.util
+import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -109,6 +112,38 @@ class RecordLinksTextTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             cpt.record_links_text(SEED, ["SRS-001"], "not-a-url", CI)
 
+    def test_flow_quoted_value_key_not_matched(self):
+        seed = SEED.replace(
+            'links: {doc: "docs/adr/0001.md"}',
+            'links: {doc: "docs/pr: note.md", pr: "old"}')
+        out, _ = cpt.record_links_text(seed, ["SRS-001"], PR, CI)
+        self.assertIn('doc: "docs/pr: note.md"', out)
+        self.assertIn('pr: "%s", ci: "%s"}' % (PR, CI), out)
+        self.assertNotIn('"old"', out)
+
+    def test_block_links_indent_detected(self):
+        seed = SEED.replace(
+            '    links: {doc: "docs/adr/0001.md"}',
+            '    links:\n        doc: "docs/adr/0001.md"')
+        out, _ = cpt.record_links_text(seed, ["SRS-001"], PR, CI)
+        self.assertIn('        pr: "%s"' % PR, out)
+        self.assertIn('        ci: "%s"' % CI, out)
+        self.assertIn('        doc: "docs/adr/0001.md"', out)
+
+    def test_nested_status_not_block_status(self):
+        seed = SEED.replace("    status: done\n", "").replace(
+            "        format: checklist",
+            "        status: done")
+        with self.assertRaises(ValueError):
+            cpt.record_links_text(seed, [], PR, CI)
+
+    def test_alias_order_pr_before_ci(self):
+        seed = SEED.replace(
+            '    links: {doc: "docs/adr/0001.md"}',
+            '    ci_url: "https://old.example/ci"')
+        out, _ = cpt.record_links_text(seed, ["SRS-001"], PR, CI)
+        self.assertLess(out.index("pr_url:"), out.index("ci_url:"))
+
     def test_idempotent(self):
         once, _ = cpt.record_links_text(SEED, [], PR, CI)
         twice, _ = cpt.record_links_text(once, [], PR, CI)
@@ -126,10 +161,116 @@ class RecordLinksFileTest(unittest.TestCase):
             ids, changed = cpt.record_links_file(path, [], PR, CI)
             self.assertEqual((ids, changed), (["SRS-001"], False))
 
+    def test_crlf_file_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "spec-seed.yaml")
+            with open(path, "wb") as f:
+                f.write(SEED.replace("\n", "\r\n").encode("utf-8"))
+            cpt.record_links_file(path, [], PR, CI)
+            with open(path, "rb") as f:
+                data = f.read()
+            self.assertEqual(data.count(b"\r\n"), data.count(b"\n"))
+            self.assertIn(PR.encode(), data)
+
     def test_missing_file_rejected(self):
         with self.assertRaises(ValueError):
             cpt.record_links_file("/nonexistent/spec-seed.yaml",
                                   [], PR, CI)
+
+
+@unittest.skipIf(os.name == "nt", "fake gh PATH 스텁은 POSIX 기준")
+class MainStubTest(unittest.TestCase):
+    """main() 실행 경로: fake gh + 로컬 bare origin으로 실제 실행."""
+
+    def make_project(self, checks_exit=0):
+        tmp = tempfile.mkdtemp()
+        origin = os.path.join(tmp, "origin.git")
+        work = os.path.join(tmp, "work")
+        subprocess.run(["git", "init", "-q", "--bare", origin],
+                       check=True)
+        subprocess.run(["git", "clone", "-q", origin, work],
+                       check=True, capture_output=True)
+        def git(*args):
+            subprocess.run(["git", "-C", work, *args], check=True,
+                           capture_output=True)
+        git("config", "user.email", "t@example.com")
+        git("config", "user.name", "t")
+        git("checkout", "-q", "-b", "feature/x")
+        with open(os.path.join(SCRIPTS, "create_pr_template.py"),
+                  encoding="utf-8") as f:
+            template = f.read()
+        body = template.replace("__PR_AUTOMATION__", "ready").replace(
+            "__PR_CONFIG_JSON__",
+            json.dumps({"automation": "ready", "base_branch": "main",
+                        "branch_prefix": "feature/", "labels": [],
+                        "reviewers": [], "merge_method": "squash"}))
+        script = os.path.join(work, "create_pr.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(body)
+        seed = os.path.join(work, "spec-seed.yaml")
+        with open(seed, "w", encoding="utf-8") as f:
+            f.write(SEED)
+        git("add", "-A")
+        git("commit", "-q", "-m", "init")
+        bindir = os.path.join(tmp, "bin")
+        os.makedirs(bindir)
+        gh = os.path.join(bindir, "gh")
+        with open(gh, "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\n"
+                    "if [ \"$1 $2\" = \"pr create\" ]; then "
+                    "echo " + PR + "; exit 0; fi\n"
+                    "if [ \"$1 $2\" = \"pr checks\" ]; then "
+                    "exit %d; fi\n"
+                    "exit 0\n" % checks_exit)
+        os.chmod(gh, 0o755)
+        # Windows PATHEXT용 병행 목 (확장자 없는 목 단독 금지 규칙)
+        with open(os.path.join(bindir, "gh.cmd"), "w",
+                  encoding="utf-8", newline="\r\n") as f:
+            f.write("@echo off\r\n"
+                    "if \"%1 %2\"==\"pr create\" "
+                    "(echo " + PR + " & exit /b 0)\r\n"
+                    "if \"%1 %2\"==\"pr checks\" "
+                    "exit /b " + str(checks_exit) + "\r\n"
+                    "exit /b 0\r\n")
+        env = dict(os.environ)
+        env["PATH"] = bindir + os.pathsep + env["PATH"]
+        return work, script, seed, env
+
+    def run_main(self, work, script, env, *args):
+        return subprocess.run(
+            [sys.executable, script, "--allow-dirty", *args],
+            capture_output=True, text=True, encoding="utf-8",
+            cwd=work, env=env)
+
+    def test_ready_create_records_pr_and_ci(self):
+        work, script, seed, env = self.make_project()
+        r = self.run_main(work, script, env, "--record-links")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(seed, encoding="utf-8") as f:
+            self.assertIn('pr: "%s", ci: "%s"' % (PR, CI), f.read())
+
+    def test_ci_failure_no_record_and_retry_hint(self):
+        work, script, seed, env = self.make_project(checks_exit=1)
+        r = self.run_main(work, script, env, "--record-links")
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("--pr-url " + PR, r.stderr)
+        with open(seed, encoding="utf-8") as f:
+            self.assertNotIn(PR, f.read())
+
+    def test_pr_url_records_without_create(self):
+        work, script, seed, env = self.make_project(checks_exit=1)
+        r = self.run_main(work, script, env, "--record-links",
+                          "SRS-001", "--pr-url", PR)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(seed, encoding="utf-8") as f:
+            self.assertIn('pr: "%s", ci: "%s"' % (PR, CI), f.read())
+
+    def test_record_only_options_require_record_links(self):
+        work, script, seed, env = self.make_project()
+        for args in (("--pr-url", PR), ("--ci-url", CI),
+                     ("--record-links", "--pr-url", "not-a-url")):
+            r = self.run_main(work, script, env, *args)
+            self.assertEqual(r.returncode, 2, (args, r.stdout, r.stderr))
 
 
 if __name__ == "__main__":

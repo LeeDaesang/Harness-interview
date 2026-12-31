@@ -1,4 +1,4 @@
-"""증거 레코드 MVP(0.12.30): verify.sh 기록 + req_check 대조."""
+"""증거 레코드 MVP(0.12.31): verify.sh 기록 + req_check 대조."""
 import json
 import os
 import re

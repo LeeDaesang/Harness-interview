@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="data:,">
-<title>harness-interview 가이드 — v0.12.30</title>
+<title>harness-interview 가이드 — v0.12.31</title>
 <style>
 :root{
   --bg:#ffffff; --ink:#1a1d21; --muted:#5c6470; --faint:#646e7a;
@@ -107,13 +107,13 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:v
 <div class="wrap">
 
 <h1>harness-interview 가이드</h1>
-<p>v0.12.30: create_pr --record-links로 PR 생성 뒤 spec-seed에 links.pr/ci를 자동 기록합니다.</p>
+<p>v0.12.31: --record-links 엣지 보완(CRLF 보존·인용값 오인 방지)과 이미 만든 PR 기록용 --pr-url을 더했습니다.</p>
 <p class="lede">“하네스 구성해줘” 한 줄로 추측해서 만들지 않고, 인터뷰로 먼저 확정한 뒤
 결정을 <code>harness-seed.yaml</code>에 고정하고, 승인 게이트를 거쳐 프로젝트 하네스를
 결정적으로 생성하는 메타 스킬입니다. Claude Code·Codex에서 동작하고, OpenCode는 실험적입니다.</p>
 <div class="meta">
-  <span>버전 <b>v0.12.30</b> (파일럿 단계)</span>
-  <span>자동 테스트 <b>1118개</b></span>
+  <span>버전 <b>v0.12.31</b> (파일럿 단계)</span>
+  <span>자동 테스트 <b>1127개</b></span>
   <span>Python <b>3.8 이상</b></span>
   <span>라이선스 <b>MIT</b></span>
 </div>
@@ -1137,7 +1137,7 @@ macOS에서도 동작하도록 python3로 겁니다. Claude Code 샌드박스는
 <ul>
   <li><b>TDD로 개발</b>: 새 테스트를 먼저 작성해 실패(red)를 확인한 뒤 구현해 통과(green)시키는
   순서를 버전마다 지켰습니다. 감리·리뷰 지적(P0/P1/P2)은 반례를 재현하는 실패 테스트부터 만들었습니다.</li>
-  <li><b>규모</b>: 표준 라이브러리 unittest 총 <b>1118개</b>(v0.12.30). 패키지 루트에서
+  <li><b>규모</b>: 표준 라이브러리 unittest 총 <b>1127개</b>(v0.12.31). 패키지 루트에서
   <code>python3 -m unittest discover -s tests -v</code>로 실행합니다.</li>
   <li><b>커버리지</b>: 측정 도구는 개발 자산이라 패키지에 동봉하지
   않습니다(다이어트). 재측정하지 않아 수치를 표기하지 않습니다.</li>
@@ -1208,7 +1208,8 @@ BDD 시나리오 검증 → TDD 개발 순으로 갑니다. 작은 프로젝트(
   기존 CI 파일이 있으면 덮어쓰지 않고 <code>.new</code>로 제안합니다.
   <code>create_pr.py --record-links</code>를 주면 생성 뒤(2단계 이상은 CI 통과 뒤)
   spec-seed 대상 SRS(생략 시 done 전체)에 links.pr/ci를 기록해 완료 증거를 닫습니다.
-  draft는 <code>--ci-url</code>이 없으면 pr만 기록하고, 기록된 spec-seed 변경은 사람이 커밋합니다.
+  draft는 <code>--ci-url</code>이 없으면 pr만 기록하고, 이미 만든 PR은 <code>--pr-url</code>로 기록만 하며,
+  기록된 spec-seed 변경은 사람이 커밋합니다.
   실제 실행 전에
   <code>python3 scripts/create_pr.py --dry-run</code>으로 실행될 명령을 먼저 확인하세요.
   실제 gh/glab 실환경은 아직 미검증이고 dry-run·목(mock) 검증만 했습니다.</td></tr>
@@ -1381,7 +1382,7 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 RFP 요�
 구현 대상에서 제외되고, 숫자 id는 문자열로 정규화됩니다. 코덱스 검토 권고 묶음(apply_patch fail-closed, auto-merge 브랜치 보호·필수 리뷰·필수 체크 사전 확인, 보존 allow·MCP 해시, 승인 증거 오프라인 실존 확인)과 전체리뷰5 권고(공허 verify 단언형 fallback·정보 전용 명령 거부, pom/gradle 테스트 exclude 탐지)도 반영했습니다.</p>
 
 <h2 id="d-limits">알려진 한계와 실측 공백</h2>
-<p>v0.12.30 — <b>파일럿 단계</b>입니다. 자동 테스트 1118개와 예제 렌더 후 doctor FAIL 0은 확인됐지만,
+<p>v0.12.31 — <b>파일럿 단계</b>입니다. 자동 테스트 1127개와 예제 렌더 후 doctor FAIL 0은 확인됐지만,
 아래 항목은 아직 실측되지 않았습니다. 확인 안 된 항목을 확인된 것처럼 쓰지 않습니다.</p>
 <table>
   <tr><th>항목</th><th>상태</th></tr>
@@ -1549,9 +1550,10 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 RFP 요�
 <p class="small muted">측정 항목은 파일럿 검증 체크리스트의
 “파일럿 이후 검토 항목 결정용 측정” 절에서 기록합니다.</p>
 <details>
-  <summary>최근 버전 변경 요약 (구 1.7.0 ~ 0.12.30)</summary>
+  <summary>최근 버전 변경 요약 (구 1.7.0 ~ 0.12.31)</summary>
   <div class="body">
     <ul>
+      <li><b>0.12.31</b> — --record-links 엣지 보완: CRLF 줄바꿈 보존, flow 인용값 속 pr:/ci: 오인 방지, 블록 들여쓰기 감지, 이미 만든 PR은 --pr-url로 기록만(CI 실패 후 재시도). 파일럿 단계 표기는 유지합니다.</li>
       <li><b>0.12.30</b> — create_pr --record-links: PR/MR 생성 뒤(2단계 이상은 CI 통과 뒤) spec-seed 대상 SRS(생략 시 done 전체)에 links.pr/ci를 기록합니다. draft는 --ci-url이 없으면 pr만 기록하고, 기록된 변경은 사람이 커밋합니다. 파일럿 단계 표기는 유지합니다.</li>
       <li><b>0.12.29</b> — 제외 목록을 큰따옴표로 복제해도 테스트가 실패하게 단언을 일반화했습니다(동작 변경 없음). 파일럿 단계 표기는 유지합니다.</li>
       <li><b>0.12.28</b> — 제외 목록 복제가 다시 들어오면 테스트가 실패하게 막고 테스트 주석 내부 ID를 지웠습니다(동작 변경 없음). 파일럿 단계 표기는 유지합니다.</li>
@@ -1634,7 +1636,7 @@ CODEOWNERS·미추적 폴더까지 보며, <code>product</code> 종류 RFP 요�
 </section>
 
 <footer>
-  <p>harness-interview v0.12.30 기준 가이드입니다. 패키지의 README·SKILL.md·references·CHANGELOG
+  <p>harness-interview v0.12.31 기준 가이드입니다. 패키지의 README·SKILL.md·references·CHANGELOG
   내용과 일치하게 작성했으며, 미실측 항목은 그렇게 표시했습니다.</p>
 </footer>
 </div>

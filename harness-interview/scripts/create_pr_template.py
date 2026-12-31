@@ -22,6 +22,9 @@ CI 링크는 --ci-url이 없으면 2단계 이상에서 PR checks/MR pipelines
 없으면 pr만 기록한다. 기록은 줄 단위 텍스트 편집이라 주석·다른
 필드를 보존하며, 형식을 확신할 수 없으면 파일을 건드리지 않고
 실패를 알린다. 기록된 spec-seed.yaml 변경은 사람이 커밋한다.
+이미 만든 PR/MR(CI 실패 후 재시도·웹 UI 생성)은
+--record-links --pr-url <URL>로 명령 실행 없이 기록만 한다
+(CI 통과를 검증하지 않으므로 체크 결과를 확인한 뒤 실행한다).
 """
 import argparse
 import json
@@ -190,23 +193,87 @@ def _requirement_blocks(lines):
     for idx, block in enumerate(blocks):
         block["end"] = (blocks[idx + 1]["start"]
                         if idx + 1 < len(blocks) else req_end)
+        child_indent = None
         for j in range(block["start"] + 1, block["end"]):
             child = lines[j].strip()
-            if _line_indent(lines[j]) > block["indent"]:
-                status = re.match(r"status\s*:\s*[\"\']?([\w-]+)",
-                                  child)
-                if status and not block["status"]:
-                    block["status"] = status.group(1)
+            if not child or child.startswith("#"):
+                continue
+            indent = _line_indent(lines[j])
+            if indent <= block["indent"]:
+                continue
+            if child_indent is None:
+                child_indent = indent
+            if indent != child_indent:
+                continue  # 중첩 자식(AC 항목 등)의 status는 블록 status가 아니다
+            status = re.match(r"status\s*:\s*[\"\']?([\w-]+)",
+                              child)
+            if status and not block["status"]:
+                block["status"] = status.group(1)
     return blocks
 
 
+def _flow_value_end(inner, i):
+    """flow 값 시작 위치 i에서 값 끝 위치를 반환한다."""
+    if i < len(inner) and inner[i] in "\"'":
+        quote = inner[i]
+        i += 1
+        while i < len(inner):
+            if quote == '"' and inner[i] == "\\":
+                i += 2
+                continue
+            if inner[i] == quote:
+                if quote == "'" and inner[i + 1:i + 2] == "'":
+                    i += 2
+                    continue
+                return i + 1
+            i += 1
+        return len(inner)
+    depth = 0
+    while i < len(inner):
+        char = inner[i]
+        if char in "{[":
+            depth += 1
+        elif char in "}]":
+            if depth == 0:
+                break
+            depth -= 1
+        elif char == "," and depth == 0:
+            break
+        i += 1
+    return i
+
+
 def _set_flow_key(inner, key, url):
-    """flow mapping 본문에서 key 값을 교체하거나 뒤에 붙인다."""
-    pattern = re.compile(
-        r"(?<![\w-])" + key + r"\s*:\s*(\"[^\"]*\"|'[^']*'|[^,}]+)")
+    """flow mapping 본문에서 최상위 key 값을 교체하거나 뒤에 붙인다.
+
+    인용 문자열 안의 `pr:` 같은 글자와 중첩 mapping 안의 같은
+    이름 키는 건너뛴다 — 값 속 글자를 키로 오인해 손상하지 않는다.
+    """
     quoted = json.dumps(url, ensure_ascii=False)
-    if pattern.search(inner):
-        return pattern.sub(f"{key}: {quoted}", inner, count=1)
+    i, depth = 0, 0
+    while i < len(inner):
+        char = inner[i]
+        if char in "\"'":
+            i = _flow_value_end(inner, i)
+            continue
+        if char in "{[":
+            depth += 1
+            i += 1
+            continue
+        if char in "}]":
+            depth = max(0, depth - 1)
+            i += 1
+            continue
+        if depth == 0 and inner.startswith(key, i) and (
+                i == 0 or not (inner[i - 1].isalnum()
+                               or inner[i - 1] in "_-")):
+            match = re.match(r"\s*:\s*", inner[i + len(key):])
+            if match:
+                value_start = i + len(key) + match.end()
+                value_end = _flow_value_end(inner, value_start)
+                return (inner[:i] + f"{key}: {quoted}"
+                        + inner[value_end:])
+        i += 1
     inner = inner.rstrip()
     if inner:
         return f"{inner}, {key}: {quoted}"
@@ -252,18 +319,25 @@ def _record_links_in_block(lines, block, pr_url, ci_url):
             raise ValueError(
                 f"{block['id']} links 형식을 확신할 수 없어 기록하지 "
                 f"않습니다: {lines[links_idx].strip()}")
-        # 블록형 links: 하위 pr/ci 줄 교체, 없으면 links 아래 삽입
+        # 블록형 links: 하위 pr/ci 줄 교체, 없으면 links 아래 삽입.
+        # 하위 들여쓰기는 기존 하위 키에서 감지한다(4칸 스타일 등).
         child_end = links_idx + 1
         found = {}
+        sub_indent = None
         while child_end < end:
             line = lines[child_end]
             if line.strip() and _line_indent(line) <= child_indent:
                 break
-            key_match = re.match(r"(pr|ci)\s*:", line.strip())
-            if key_match and key_match.group(1) not in found:
-                found[key_match.group(1)] = child_end
+            if line.strip() and not line.strip().startswith("#"):
+                if sub_indent is None:
+                    sub_indent = _line_indent(line)
+                if _line_indent(line) == sub_indent:
+                    key_match = re.match(r"(pr|ci)\s*:", line.strip())
+                    if key_match and key_match.group(1) not in found:
+                        found[key_match.group(1)] = child_end
             child_end += 1
-        sub_pad = " " * (child_indent + 2)
+        sub_pad = " " * (sub_indent if sub_indent is not None
+                         else child_indent + 2)
         for key, url in pairs:
             quoted = json.dumps(url, ensure_ascii=False)
             if key in found:
@@ -276,16 +350,23 @@ def _record_links_in_block(lines, block, pr_url, ci_url):
         return lines
     if pr_url_idx is not None or ci_url_idx is not None:
         # 구형 pr_url/ci_url 별칭을 쓰는 블록은 그 키를 갱신한다.
-        insert_at = max(i for i in (pr_url_idx, ci_url_idx)
-                        if i is not None) + 1
+        # 없는 키는 pr_url이 ci_url보다 앞에 오게 끼워 순서를 지킨다.
         for key, url in pairs:
             quoted = json.dumps(url, ensure_ascii=False)
             idx = pr_url_idx if key == "pr" else ci_url_idx
             if idx is not None:
                 lines[idx] = f"{pad}{key}_url: {quoted}"
             elif url:
-                lines.insert(insert_at, f"{pad}{key}_url: {quoted}")
-                insert_at += 1
+                if key == "pr" and ci_url_idx is not None:
+                    lines.insert(ci_url_idx, f"{pad}pr_url: {quoted}")
+                    ci_url_idx += 1
+                    pr_url_idx = ci_url_idx - 1
+                else:
+                    at = (pr_url_idx if pr_url_idx is not None
+                          else ci_url_idx) + 1
+                    lines.insert(at, f"{pad}{key}_url: {quoted}")
+                    if key == "ci":
+                        ci_url_idx = at
         return lines
     inner = ", ".join(
         f"{key}: {json.dumps(url, ensure_ascii=False)}"
@@ -339,15 +420,28 @@ def record_links_file(path, ids, pr_url, ci_url=""):
         raise ValueError(f"{path}가 없습니다 (--spec-seed로 경로 지정)")
     if os.path.getsize(path) > MAX_LEDGER_BYTES:
         raise ValueError(f"{path}가 1MiB 상한을 넘어 기록하지 않습니다")
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
+    # 바이너리로 읽어야 CRLF seed의 \r\n이 번역 없이 남아
+    # record_links_text의 줄바꿈 감지가 파일 경로에서도 동작한다.
+    with open(path, "rb") as f:
+        text = f.read().decode("utf-8")
     new_text, targets = record_links_text(text, ids, pr_url, ci_url)
     if new_text == text:
         return targets, False
     tmp = path + ".tmp-record-links"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(new_text)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "wb") as f:
+            f.write(new_text.encode("utf-8"))
+        try:
+            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        except OSError:
+            pass
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
     return targets, True
 
 
@@ -652,8 +746,11 @@ def main(argv=None):
     ap.add_argument("--ci-url", default=None,
                     help="links.ci로 기록할 CI 결과 URL (기본: 2단계 "
                          "이상에서 PR checks/MR pipelines 주소 유도)")
-    ap.add_argument("--spec-seed", default="spec-seed.yaml",
-                    help="links를 기록할 spec-seed 경로")
+    ap.add_argument("--pr-url", default=None,
+                    help="이미 만든 PR/MR URL — 명령 실행 없이 "
+                         "--record-links 기록만 수행 (재시도·수동 경로)")
+    ap.add_argument("--spec-seed", default=None,
+                    help="links를 기록할 spec-seed 경로 (기본 spec-seed.yaml)")
     args = ap.parse_args(argv)
     if args.ci_url and args.record_links is None:
         print("오류: --ci-url은 --record-links와 함께 써야 합니다.",
@@ -663,6 +760,51 @@ def main(argv=None):
         print(f"오류: --ci-url 형식이 아닙니다: {args.ci_url}",
               file=sys.stderr)
         return 2
+    if args.pr_url and args.record_links is None:
+        print("오류: --pr-url은 --record-links와 함께 써야 합니다.",
+              file=sys.stderr)
+        return 2
+    if args.pr_url and not _valid_link_url(args.pr_url):
+        print(f"오류: --pr-url 형식이 아닙니다: {args.pr_url}",
+              file=sys.stderr)
+        return 2
+    if args.spec_seed and args.record_links is None:
+        print("경고: --spec-seed는 --record-links와 함께 쓸 때만 "
+              "쓰입니다. 기록 없이 진행합니다.", file=sys.stderr)
+    args.spec_seed = args.spec_seed or "spec-seed.yaml"
+    if args.pr_url:
+        # 기록 전용 경로: 생성·머지·CI 확인을 하지 않는다.
+        ci_url = args.ci_url or (derive_ci_url(args.pr_url)
+                                 if LEVEL >= 2 else "")
+        ids = [part.strip() for part in args.record_links.split(",")
+               if part.strip()]
+        if args.dry_run:
+            target = args.record_links or "status: done인 SRS 전체"
+            print(f"기록 예정(dry-run): {args.spec_seed}의 {target}에 "
+                  f"links.pr={args.pr_url}"
+                  + (f" links.ci={ci_url}" if ci_url
+                     else " (ci 미기록)"))
+            return 0
+        try:
+            targets, changed = record_links_file(
+                args.spec_seed, ids, args.pr_url, ci_url)
+        except Exception as e:
+            print(f"오류: links 기록에 실패했습니다 ({e}). "
+                  f"{args.spec_seed} 대상 SRS links에 pr"
+                  + (f"와 ci({ci_url})" if ci_url else "")
+                  + f"를 직접 기록하세요: {args.pr_url}",
+                  file=sys.stderr)
+            return 1
+        print(f"links 기록 {'완료' if changed else '이미 같음'}: "
+              f"{args.spec_seed} {', '.join(targets)} "
+              f"links.pr={args.pr_url}"
+              + (f" links.ci={ci_url}" if ci_url else
+                 " (ci 미기록 — links.ci가 있어야 done 증거로 "
+                 "인정됩니다)"))
+        if changed:
+            print(f"{args.spec_seed} 변경을 커밋하세요 "
+                  "(기록만으로는 원격에 반영되지 않습니다).")
+        return 0
 
     if LEVEL == 0:
         print("오류: PR/MR 자동화가 꺼져 있습니다 (pr.automation=none). "
@@ -708,11 +850,13 @@ def main(argv=None):
             print("  " + shlex.join(cmd))
         if args.record_links is not None:
             target = args.record_links or "status: done인 SRS 전체"
-            ci_note = (args.ci_url or
-                       ("PR checks/MR pipelines 주소 유도" if LEVEL >= 2
-                        else "기록 안 함 (draft는 CI 대기 없음)"))
-            print(f"기록: {args.spec_seed}의 {target}에 links.pr"
-                  f" + links.ci({ci_note})")
+            if args.ci_url or LEVEL >= 2:
+                ci_note = args.ci_url or "PR checks/MR pipelines 주소 유도"
+                print(f"기록: {args.spec_seed}의 {target}에 links.pr"
+                      f" + links.ci({ci_note})")
+            else:
+                print(f"기록: {args.spec_seed}의 {target}에 links.pr만 "
+                      "(ci 미기록 — draft는 CI 대기 없음)")
         if LEVEL == 1:
             print("1단계(draft): Ready 전환·리뷰 요청·머지는 사람이 합니다.")
         elif LEVEL == 2:
@@ -767,6 +911,10 @@ def main(argv=None):
             if cmd[1:3] in (["pr", "checks"], ["ci", "status"]):
                 print("CI 체크가 실패했거나 완료되지 않았습니다. PR/MR은 열려 있으니 "
                       "체크 결과를 확인하세요.", file=sys.stderr)
+            if args.record_links is not None and pr_url:
+                print("links는 아직 기록하지 않았습니다. 체크를 고친 뒤 "
+                      f"--record-links {args.record_links} --pr-url {pr_url} "
+                      "로 기록만 다시 실행하세요.", file=sys.stderr)
             return result.returncode or 1
         if cmd[1:3] in (["pr", "create"], ["mr", "create"]) and result.stdout.strip():
             print(result.stdout.strip())

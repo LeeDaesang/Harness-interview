@@ -20,11 +20,14 @@ spec-seed.yaml의 대상 SRS에 links.pr와 links.ci를 기록해 done
 CI 링크는 --ci-url이 없으면 2단계 이상에서 PR checks/MR pipelines
 주소로 유도하고, 1단계(draft)는 CI를 기다리지 않으므로 --ci-url이
 없으면 pr만 기록한다. 기록은 줄 단위 텍스트 편집이라 주석·다른
-필드를 보존하며, 형식을 확신할 수 없으면 파일을 건드리지 않고
-실패를 알린다. 기록된 spec-seed.yaml 변경은 사람이 커밋한다.
+필드를 보존한다. 지원 형태는 블록형 SRS의 flow/block mapping
+links 또는 pr_url/ci_url 별칭이며, 시퀀스·스칼라 links와 flow형
+SRS 등 형식을 확신할 수 없으면 파일을 건드리지 않고 실패를
+알린다. 기록된 spec-seed.yaml 변경은 사람이 커밋한다.
 이미 만든 PR/MR(CI 실패 후 재시도·웹 UI 생성)은
 --record-links --pr-url <URL>로 명령 실행 없이 기록만 한다
 (CI 통과를 검증하지 않으므로 체크 결과를 확인한 뒤 실행한다).
+이 기록 전용 경로는 자동화가 none이어도 동작한다.
 """
 import argparse
 import json
@@ -267,7 +270,7 @@ def _set_flow_key(inner, key, url):
         if depth == 0 and inner.startswith(key, i) and (
                 i == 0 or not (inner[i - 1].isalnum()
                                or inner[i - 1] in "_-")):
-            match = re.match(r"\s*:\s*", inner[i + len(key):])
+            match = re.match(r"\s*:(?=[\s,}]|$)\s*", inner[i + len(key):])
             if match:
                 value_start = i + len(key) + match.end()
                 value_end = _flow_value_end(inner, value_start)
@@ -329,6 +332,10 @@ def _record_links_in_block(lines, block, pr_url, ci_url):
             if line.strip() and _line_indent(line) <= child_indent:
                 break
             if line.strip() and not line.strip().startswith("#"):
+                if line.strip() == "-" or line.strip().startswith("- "):
+                    raise ValueError(
+                        f"{block['id']} links가 시퀀스형이라 기록하지 "
+                        "않습니다 (mapping형 links로 바꾸세요)")
                 if sub_indent is None:
                     sub_indent = _line_indent(line)
                 if _line_indent(line) == sub_indent:
@@ -912,9 +919,15 @@ def main(argv=None):
                 print("CI 체크가 실패했거나 완료되지 않았습니다. PR/MR은 열려 있으니 "
                       "체크 결과를 확인하세요.", file=sys.stderr)
             if args.record_links is not None and pr_url:
+                retry = ["--record-links"]
+                if args.record_links:
+                    retry.append(args.record_links)
+                retry += ["--pr-url", pr_url]
+                if args.spec_seed != "spec-seed.yaml":
+                    retry += ["--spec-seed", args.spec_seed]
                 print("links는 아직 기록하지 않았습니다. 체크를 고친 뒤 "
-                      f"--record-links {args.record_links} --pr-url {pr_url} "
-                      "로 기록만 다시 실행하세요.", file=sys.stderr)
+                      + shlex.join(retry)
+                      + " 로 기록만 다시 실행하세요.", file=sys.stderr)
             return result.returncode or 1
         if cmd[1:3] in (["pr", "create"], ["mr", "create"]) and result.stdout.strip():
             print(result.stdout.strip())

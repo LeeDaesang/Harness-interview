@@ -1,7 +1,8 @@
-"""create_pr --record-links(0.12.30, 엣지 보완 0.12.31): links.pr/ci 기록."""
+"""create_pr --record-links(0.12.30, 엣지 보완 0.12.31·0.12.32): links.pr/ci 기록."""
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,7 @@ def load_template():
 cpt = load_template()
 PR = "https://github.com/example-org/example-repo/pull/12"
 CI = PR + "/checks"
+MR = "https://gitlab.com/group/proj/-/merge_requests/7"
 
 SEED = """project: demo
 requirements:
@@ -121,6 +123,21 @@ class RecordLinksTextTest(unittest.TestCase):
         self.assertIn('pr: "%s", ci: "%s"}' % (PR, CI), out)
         self.assertNotIn('"old"', out)
 
+    def test_flow_unquoted_value_key_not_matched(self):
+        seed = SEED.replace(
+            'links: {doc: "docs/adr/0001.md"}',
+            'links: {doc: docs/pr:note.md}')
+        out, _ = cpt.record_links_text(seed, ["SRS-001"], PR, CI)
+        self.assertIn('doc: docs/pr:note.md', out)
+        self.assertIn('pr: "%s", ci: "%s"}' % (PR, CI), out)
+
+    def test_sequence_links_rejected(self):
+        seed = SEED.replace(
+            '    links: {doc: "docs/adr/0001.md"}',
+            '    links:\n      - pr: "https://old.example/pull/1"')
+        with self.assertRaises(ValueError):
+            cpt.record_links_text(seed, ["SRS-001"], PR, CI)
+
     def test_block_links_indent_detected(self):
         seed = SEED.replace(
             '    links: {doc: "docs/adr/0001.md"}',
@@ -182,8 +199,9 @@ class RecordLinksFileTest(unittest.TestCase):
 class MainStubTest(unittest.TestCase):
     """main() 실행 경로: fake gh + 로컬 bare origin으로 실제 실행."""
 
-    def make_project(self, checks_exit=0):
+    def make_project(self, checks_exit=0, provider="github"):
         tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         origin = os.path.join(tmp, "origin.git")
         work = os.path.join(tmp, "work")
         subprocess.run(["git", "init", "-q", "--bare", origin],
@@ -199,7 +217,9 @@ class MainStubTest(unittest.TestCase):
         with open(os.path.join(SCRIPTS, "create_pr_template.py"),
                   encoding="utf-8") as f:
             template = f.read()
-        body = template.replace("__PR_AUTOMATION__", "ready").replace(
+        body = template.replace(
+            "__PLATFORM_PROVIDER__", provider).replace(
+            "__PR_AUTOMATION__", "ready").replace(
             "__PR_CONFIG_JSON__",
             json.dumps({"automation": "ready", "base_branch": "main",
                         "branch_prefix": "feature/", "labels": [],
@@ -214,22 +234,26 @@ class MainStubTest(unittest.TestCase):
         git("commit", "-q", "-m", "init")
         bindir = os.path.join(tmp, "bin")
         os.makedirs(bindir)
-        gh = os.path.join(bindir, "gh")
+        cli = "glab" if provider == "gitlab" else "gh"
+        create_cmd = "mr create" if provider == "gitlab" else "pr create"
+        check_cmd = "ci status" if provider == "gitlab" else "pr checks"
+        url = MR if provider == "gitlab" else PR
+        gh = os.path.join(bindir, cli)
         with open(gh, "w", encoding="utf-8") as f:
             f.write("#!/bin/sh\n"
-                    "if [ \"$1 $2\" = \"pr create\" ]; then "
-                    "echo " + PR + "; exit 0; fi\n"
-                    "if [ \"$1 $2\" = \"pr checks\" ]; then "
+                    "if [ \"$1 $2\" = \"" + create_cmd + "\" ]; then "
+                    "echo " + url + "; exit 0; fi\n"
+                    "if [ \"$1 $2\" = \"" + check_cmd + "\" ]; then "
                     "exit %d; fi\n"
                     "exit 0\n" % checks_exit)
         os.chmod(gh, 0o755)
         # Windows PATHEXT용 병행 목 (확장자 없는 목 단독 금지 규칙)
-        with open(os.path.join(bindir, "gh.cmd"), "w",
-                  encoding="utf-8", newline="\r\n") as f:
+        with open(os.path.join(bindir, cli + ".cmd"), "w",
+                  encoding="utf-8", newline="") as f:
             f.write("@echo off\r\n"
-                    "if \"%1 %2\"==\"pr create\" "
-                    "(echo " + PR + " & exit /b 0)\r\n"
-                    "if \"%1 %2\"==\"pr checks\" "
+                    "if \"%1 %2\"==\"" + create_cmd + "\" "
+                    "(echo " + url + " & exit /b 0)\r\n"
+                    "if \"%1 %2\"==\"" + check_cmd + "\" "
                     "exit /b " + str(checks_exit) + "\r\n"
                     "exit /b 0\r\n")
         env = dict(os.environ)
@@ -264,6 +288,23 @@ class MainStubTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         with open(seed, encoding="utf-8") as f:
             self.assertIn('pr: "%s", ci: "%s"' % (PR, CI), f.read())
+
+    def test_ci_failure_retry_hint_includes_spec_seed(self):
+        work, script, seed, env = self.make_project(checks_exit=1)
+        r = self.run_main(work, script, env, "--record-links",
+                          "--spec-seed", "custom-seed.yaml")
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("--record-links --pr-url " + PR
+                      + " --spec-seed custom-seed.yaml", r.stderr)
+        self.assertNotIn("--record-links  --pr-url", r.stderr)
+
+    def test_gitlab_ready_create_records_mr_and_ci(self):
+        work, script, seed, env = self.make_project(provider="gitlab")
+        r = self.run_main(work, script, env, "--record-links")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(seed, encoding="utf-8") as f:
+            self.assertIn('pr: "%s", ci: "%s/pipelines"' % (MR, MR),
+                          f.read())
 
     def test_record_only_options_require_record_links(self):
         work, script, seed, env = self.make_project()

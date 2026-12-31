@@ -4,6 +4,22 @@
 README와 SKILL.md 본문의 버전 표기는 이를 따른다.
 0.6.0부터 기록을 시작하며, 그 이전 버전의 이력은 소급해 적지 않는다.
 
+## 0.12.30 — 2026-12-31
+
+후보 1 반영(사용자 결정): create_pr --record-links.
+생성된 scripts/create_pr.py에 --record-links [SRS-001[,SRS-002]]를
+추가해, PR/MR 생성 뒤(2단계 이상은 CI 체크 통과 뒤) spec-seed.yaml
+대상 SRS(생략 시 status: done 전체)에 links.pr와 links.ci를
+기록한다. CI 링크는 --ci-url이 없으면 2단계 이상에서 PR checks/MR
+pipelines 주소로 유도하고, draft(1단계)는 --ci-url이 없으면 pr만
+기록한다. 기록은 주석·다른 필드를 보존하는 줄 단위 텍스트 편집
+(flow/block links와 pr_url/ci_url 별칭 갱신)이며, 대상 없음·중복·
+형식 불확실이면 파일을 건드리지 않고 실패를 알린다. 기록된
+spec-seed.yaml 변경은 사람이 커밋한다. 기본 동작(옵션 없음)은
+바뀌지 않는다.
+자동 테스트 1118개, 체크리스트 I-2 749건.
+파일럿 표기 유지.
+
 ## 0.12.29 — 2026-12-31
 
 점검 반영(d1e99be0 리뷰 P3-1, 사용자 결정으로 지금 반영):

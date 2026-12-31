@@ -1,4 +1,4 @@
-"""v0.12.29: 훅 자가진단(hook_selftest.py) — fixture 단일 원본, --json,
+"""v0.12.30: 훅 자가진단(hook_selftest.py) — fixture 단일 원본, --json,
 파일 무변경, 세션 발동과 다르다는 명시."""
 import os
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")

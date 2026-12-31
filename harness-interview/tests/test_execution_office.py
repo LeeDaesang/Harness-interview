@@ -628,7 +628,7 @@ class ExecutionOfficeTest(unittest.TestCase):
             for needle in ("execution-events.jsonl", "--serve",
                            "127.0.0.1", "Ctrl+C", "에이전트 탭"):
                 self.assertIn(needle, text, f"{rel}: {needle}")
-        guide = read_outside("harness-interview-가이드-v0.12.29.html")
+        guide = read_outside("harness-interview-가이드-v0.12.30.html")
         if guide is None:
             self.skipTest("가이드가 패키지 밖에 없음")
         for needle in ("execution-events.jsonl", "--serve",

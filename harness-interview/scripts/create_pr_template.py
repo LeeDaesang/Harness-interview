@@ -14,6 +14,14 @@ ready(2)=리뷰어+라벨+CI 체크 대기 / auto-merge(3)=2단계+베이스 브
 기본 PR 본문에는 교차 리뷰 섹션이 항상 들어가며, 원장의
 ralph_post_steps.cross_note가 있으면 자동으로 실리고 없으면
 "미기록"으로 표시된다 (--cross-review로 명시 가능).
+--record-links를 주면 PR/MR 생성(2단계 이상은 CI 체크 통과) 뒤
+spec-seed.yaml의 대상 SRS에 links.pr와 links.ci를 기록해 done
+증거 경로를 닫는다. 대상을 생략하면 status: done인 SRS 전체다.
+CI 링크는 --ci-url이 없으면 2단계 이상에서 PR checks/MR pipelines
+주소로 유도하고, 1단계(draft)는 CI를 기다리지 않으므로 --ci-url이
+없으면 pr만 기록한다. 기록은 줄 단위 텍스트 편집이라 주석·다른
+필드를 보존하며, 형식을 확신할 수 없으면 파일을 건드리지 않고
+실패를 알린다. 기록된 spec-seed.yaml 변경은 사람이 커밋한다.
 """
 import argparse
 import json
@@ -117,6 +125,230 @@ def ledger_entries(root="."):
         if entries:
             break
     return entries
+
+
+def extract_pr_url(text):
+    """gh/glab create 출력에서 PR/MR URL을 뽑는다 (pull/merge_requests 우선)."""
+    urls = [u.rstrip(").,;]") for u in
+            re.findall(r"https?://[^\s\"\'<>]+", text or "")]
+    for url in urls:
+        if "/pull/" in url or "/merge_requests/" in url:
+            return url
+    return urls[-1] if urls else ""
+
+
+def derive_ci_url(pr_url):
+    """PR/MR URL에서 CI 결과 페이지 주소를 유도한다 (checks/pipelines)."""
+    base = (pr_url or "").rstrip("/")
+    if "/merge_requests/" in base:
+        return base + "/pipelines"
+    if "/pull/" in base:
+        return base + "/checks"
+    return ""
+
+
+def _valid_link_url(url):
+    return bool(re.fullmatch(r"https?://[^\s\"\'{}<>]+", url or ""))
+
+
+def _line_indent(line):
+    return len(line) - len(line.lstrip(" "))
+
+
+def _requirement_blocks(lines):
+    """spec-seed requirements 항목 블록 목록 (id/start/end/indent/status).
+
+    줄 단위 가벼운 파싱이다. `- id: SRS-001` 블록형만 다루고
+    flow형(`- {id: ...}`)은 블록으로 잡지 않는다 — 대상을 찾지
+    못하면 기록을 거부하므로 파일을 잘못 고치지 않는다.
+    """
+    blocks = []
+    in_requirements = False
+    item_indent = None
+    req_end = len(lines)
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = _line_indent(line)
+        if not in_requirements:
+            if indent == 0 and re.match(r"requirements\s*:\s*(#.*)?$",
+                                        stripped):
+                in_requirements = True
+            continue
+        match = re.match(
+            r"-\s+id\s*:\s*[\"\']?([A-Za-z][A-Za-z0-9]*-\d+)[\"\']?"
+            r"\s*(?:#.*)?$", stripped)
+        if match and (item_indent is None or indent == item_indent):
+            item_indent = indent
+            blocks.append({"id": match.group(1), "start": i,
+                           "indent": indent, "status": ""})
+            continue
+        if indent == 0 and not stripped.startswith("-"):
+            req_end = i
+            break
+    for idx, block in enumerate(blocks):
+        block["end"] = (blocks[idx + 1]["start"]
+                        if idx + 1 < len(blocks) else req_end)
+        for j in range(block["start"] + 1, block["end"]):
+            child = lines[j].strip()
+            if _line_indent(lines[j]) > block["indent"]:
+                status = re.match(r"status\s*:\s*[\"\']?([\w-]+)",
+                                  child)
+                if status and not block["status"]:
+                    block["status"] = status.group(1)
+    return blocks
+
+
+def _set_flow_key(inner, key, url):
+    """flow mapping 본문에서 key 값을 교체하거나 뒤에 붙인다."""
+    pattern = re.compile(
+        r"(?<![\w-])" + key + r"\s*:\s*(\"[^\"]*\"|'[^']*'|[^,}]+)")
+    quoted = json.dumps(url, ensure_ascii=False)
+    if pattern.search(inner):
+        return pattern.sub(f"{key}: {quoted}", inner, count=1)
+    inner = inner.rstrip()
+    if inner:
+        return f"{inner}, {key}: {quoted}"
+    return f"{key}: {quoted}"
+
+
+def _record_links_in_block(lines, block, pr_url, ci_url):
+    """한 SRS 블록에 links.pr/ci를 기록한 새 줄 목록을 반환한다."""
+    start, end = block["start"], block["end"]
+    child_indent = block["indent"] + 2
+    for j in range(start + 1, end):
+        if lines[j].strip() and not lines[j].strip().startswith("#") \
+                and _line_indent(lines[j]) > block["indent"]:
+            child_indent = _line_indent(lines[j])
+            break
+    pad = " " * child_indent
+    links_idx = pr_url_idx = ci_url_idx = status_idx = None
+    for j in range(start + 1, end):
+        if _line_indent(lines[j]) != child_indent:
+            continue
+        stripped = lines[j].strip()
+        if re.match(r"links\s*:", stripped):
+            links_idx = j
+        elif re.match(r"pr_url\s*:", stripped):
+            pr_url_idx = j
+        elif re.match(r"ci_url\s*:", stripped):
+            ci_url_idx = j
+        elif re.match(r"status\s*:", stripped):
+            status_idx = j
+    pairs = [("pr", pr_url)] + ([("ci", ci_url)] if ci_url else [])
+    if links_idx is not None:
+        value = lines[links_idx].split(":", 1)[1].strip()
+        comment = ""
+        flow = re.match(r"\{(.*)\}\s*(#.*)?$", value)
+        if flow:
+            inner = flow.group(1)
+            for key, url in pairs:
+                inner = _set_flow_key(inner, key, url)
+            comment = f"  {flow.group(2)}" if flow.group(2) else ""
+            lines[links_idx] = f"{pad}links: {{{inner}}}{comment}"
+            return lines
+        if value and not value.startswith("#"):
+            raise ValueError(
+                f"{block['id']} links 형식을 확신할 수 없어 기록하지 "
+                f"않습니다: {lines[links_idx].strip()}")
+        # 블록형 links: 하위 pr/ci 줄 교체, 없으면 links 아래 삽입
+        child_end = links_idx + 1
+        found = {}
+        while child_end < end:
+            line = lines[child_end]
+            if line.strip() and _line_indent(line) <= child_indent:
+                break
+            key_match = re.match(r"(pr|ci)\s*:", line.strip())
+            if key_match and key_match.group(1) not in found:
+                found[key_match.group(1)] = child_end
+            child_end += 1
+        sub_pad = " " * (child_indent + 2)
+        for key, url in pairs:
+            quoted = json.dumps(url, ensure_ascii=False)
+            if key in found:
+                lines[found[key]] = f"{sub_pad}{key}: {quoted}"
+        missing = [(k, u) for k, u in pairs if k not in found]
+        for offset, (key, url) in enumerate(missing):
+            quoted = json.dumps(url, ensure_ascii=False)
+            lines.insert(links_idx + 1 + offset,
+                         f"{sub_pad}{key}: {quoted}")
+        return lines
+    if pr_url_idx is not None or ci_url_idx is not None:
+        # 구형 pr_url/ci_url 별칭을 쓰는 블록은 그 키를 갱신한다.
+        insert_at = max(i for i in (pr_url_idx, ci_url_idx)
+                        if i is not None) + 1
+        for key, url in pairs:
+            quoted = json.dumps(url, ensure_ascii=False)
+            idx = pr_url_idx if key == "pr" else ci_url_idx
+            if idx is not None:
+                lines[idx] = f"{pad}{key}_url: {quoted}"
+            elif url:
+                lines.insert(insert_at, f"{pad}{key}_url: {quoted}")
+                insert_at += 1
+        return lines
+    inner = ", ".join(
+        f"{key}: {json.dumps(url, ensure_ascii=False)}"
+        for key, url in pairs)
+    at = status_idx + 1 if status_idx is not None else start + 1
+    lines.insert(at, f"{pad}links: {{{inner}}}")
+    return lines
+
+
+def record_links_text(text, ids, pr_url, ci_url=""):
+    """spec-seed 텍스트에 links를 기록한다. (새 텍스트, 대상 id 목록).
+
+    ids가 비면 status: done인 SRS 전체가 대상이다. 대상을 찾지
+    못하거나 중복이면 ValueError — 부분 기록 없이 전체를 거부한다.
+    """
+    if not _valid_link_url(pr_url):
+        raise ValueError(f"PR/MR URL 형식이 아닙니다: {pr_url!r}")
+    if ci_url and not _valid_link_url(ci_url):
+        raise ValueError(f"CI URL 형식이 아닙니다: {ci_url!r}")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    lines = text.splitlines()
+    blocks = _requirement_blocks(lines)
+    targets = list(dict.fromkeys(ids or []))
+    if not targets:
+        targets = [b["id"] for b in blocks if b["status"] == "done"]
+        if not targets:
+            raise ValueError(
+                "기록 대상이 없습니다 (status: done인 SRS가 없습니다. "
+                "--record-links SRS-001처럼 대상을 지정하세요)")
+    chosen = []
+    for req_id in targets:
+        hits = [b for b in blocks if b["id"] == req_id]
+        if not hits:
+            raise ValueError(
+                f"spec-seed에서 {req_id} 블록을 찾지 못했습니다 "
+                "(flow형 `- {id: ...}`은 지원하지 않습니다)")
+        if len(hits) > 1:
+            raise ValueError(f"spec-seed에 {req_id} 블록이 중복됩니다")
+        chosen.append(hits[0])
+    for block in sorted(chosen, key=lambda b: b["start"], reverse=True):
+        lines = _record_links_in_block(lines, block, pr_url, ci_url)
+    result = newline.join(lines)
+    if text.endswith(("\n", "\r")):
+        result += newline
+    return result, targets
+
+
+def record_links_file(path, ids, pr_url, ci_url=""):
+    """spec-seed 파일에 links를 기록한다. (대상 id 목록, 변경 여부)."""
+    if not os.path.exists(path):
+        raise ValueError(f"{path}가 없습니다 (--spec-seed로 경로 지정)")
+    if os.path.getsize(path) > MAX_LEDGER_BYTES:
+        raise ValueError(f"{path}가 1MiB 상한을 넘어 기록하지 않습니다")
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    new_text, targets = record_links_text(text, ids, pr_url, ci_url)
+    if new_text == text:
+        return targets, False
+    tmp = path + ".tmp-record-links"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(new_text)
+    os.replace(tmp, path)
+    return targets, True
 
 
 def cross_review_text(args, entries):
@@ -413,7 +645,24 @@ def main(argv=None):
     ap.add_argument("--create-branch", metavar="SLUG",
                     help="branch_prefix+SLUG 브랜치를 새로 만들어 사용")
     ap.add_argument("--base", help="베이스 브랜치 (기본: seed pr.base_branch)")
+    ap.add_argument("--record-links", nargs="?", const="", default=None,
+                    metavar="SRS-001[,SRS-002]",
+                    help="생성 뒤 spec-seed 대상 SRS에 links.pr/ci 기록 "
+                         "(대상 생략 시 status: done 전체)")
+    ap.add_argument("--ci-url", default=None,
+                    help="links.ci로 기록할 CI 결과 URL (기본: 2단계 "
+                         "이상에서 PR checks/MR pipelines 주소 유도)")
+    ap.add_argument("--spec-seed", default="spec-seed.yaml",
+                    help="links를 기록할 spec-seed 경로")
     args = ap.parse_args(argv)
+    if args.ci_url and args.record_links is None:
+        print("오류: --ci-url은 --record-links와 함께 써야 합니다.",
+              file=sys.stderr)
+        return 2
+    if args.ci_url and not _valid_link_url(args.ci_url):
+        print(f"오류: --ci-url 형식이 아닙니다: {args.ci_url}",
+              file=sys.stderr)
+        return 2
 
     if LEVEL == 0:
         print("오류: PR/MR 자동화가 꺼져 있습니다 (pr.automation=none). "
@@ -457,6 +706,13 @@ def main(argv=None):
         print("실행할 명령:")
         for cmd in commands:
             print("  " + shlex.join(cmd))
+        if args.record_links is not None:
+            target = args.record_links or "status: done인 SRS 전체"
+            ci_note = (args.ci_url or
+                       ("PR checks/MR pipelines 주소 유도" if LEVEL >= 2
+                        else "기록 안 함 (draft는 CI 대기 없음)"))
+            print(f"기록: {args.spec_seed}의 {target}에 links.pr"
+                  f" + links.ci({ci_note})")
         if LEVEL == 1:
             print("1단계(draft): Ready 전환·리뷰 요청·머지는 사람이 합니다.")
         elif LEVEL == 2:
@@ -499,6 +755,7 @@ def main(argv=None):
                 print(f"오류: {problem}", file=sys.stderr)
             return 2
 
+    pr_url = ""
     for cmd in commands[1:]:  # auth status는 위에서 확인 완료
         actual = [body if part == "<본문>" else part for part in cmd]
         print("+ " + shlex.join(cmd))
@@ -513,6 +770,33 @@ def main(argv=None):
             return result.returncode or 1
         if cmd[1:3] in (["pr", "create"], ["mr", "create"]) and result.stdout.strip():
             print(result.stdout.strip())
+            pr_url = extract_pr_url(result.stdout) or pr_url
+    if args.record_links is not None:
+        ci_url = args.ci_url or (derive_ci_url(pr_url)
+                                 if LEVEL >= 2 else "")
+        ids = [part.strip() for part in args.record_links.split(",")
+               if part.strip()]
+        try:
+            if not pr_url:
+                raise ValueError(
+                    "create 출력에서 PR/MR URL을 찾지 못했습니다")
+            targets, changed = record_links_file(
+                args.spec_seed, ids, pr_url, ci_url)
+        except Exception as e:
+            print(f"오류: PR/MR은 생성됐으나 links 기록에 실패했습니다 "
+                  f"({e}). {args.spec_seed} 대상 SRS links에 pr"
+                  + (f"와 ci({ci_url})" if ci_url else "")
+                  + f"를 직접 기록하세요: {pr_url}", file=sys.stderr)
+            return 1
+        print(f"links 기록 {'완료' if changed else '이미 같음'}: "
+              f"{args.spec_seed} {', '.join(targets)} "
+              f"links.pr={pr_url}"
+              + (f" links.ci={ci_url}" if ci_url else
+                 " (ci 미기록 — draft 단계라 CI 결과가 없습니다. "
+                 "links.ci가 있어야 done 증거로 인정됩니다)"))
+        if changed:
+            print(f"{args.spec_seed} 변경을 커밋하세요 "
+                  "(기록만으로는 원격에 반영되지 않습니다).")
     if LEVEL == 1:
         print(f"Draft {'MR' if PLATFORM_PROVIDER == 'gitlab' else 'PR'} 생성 완료. Ready 전환·리뷰 요청·머지는 사람이 합니다.")
     elif LEVEL == 2:

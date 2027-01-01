@@ -182,7 +182,7 @@ class AutoMergeQualifierTest(unittest.TestCase):
                                    r"자동 merge.{0,40}fan-in", rel)
 
     def test_guide_qualifies_fan_in_auto_merge(self):
-        guide = read_outside("harness-interview-가이드-v0.12.34.html")
+        guide = read_outside("harness-interview-가이드-v0.12.35.html")
         if guide is None:
             self.skipTest("가이드 파일이 패키지 밖에 없음")
         flat = " ".join(guide.split())

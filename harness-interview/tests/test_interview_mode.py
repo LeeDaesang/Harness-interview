@@ -92,11 +92,11 @@ class InterviewModeTest(unittest.TestCase):
             for phrase in phrases:
                 self.assertIn(phrase, text, f"{rel}: {phrase}")
         # 패키지 안 동봉 가이드를 먼저 본다 (zip 해제본에서도 skip 방지).
-        guide = os.path.join(ROOT, "harness-interview-가이드-v0.12.34.html")
+        guide = os.path.join(ROOT, "harness-interview-가이드-v0.12.35.html")
         if not os.path.exists(guide):
             guide = os.path.normpath(os.path.join(
                 os.path.dirname(ROOT), "..",
-                "harness-interview-가이드-v0.12.34.html"))
+                "harness-interview-가이드-v0.12.35.html"))
         if not os.path.exists(guide):
             self.skipTest("가이드 파일이 패키지 밖에 없음")
         with open(guide, encoding="utf-8") as fh:

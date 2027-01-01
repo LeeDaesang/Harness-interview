@@ -22,8 +22,8 @@ CI 링크는 --ci-url이 없으면 2단계 이상에서 PR checks/MR pipelines
 없으면 pr만 기록한다. 기록은 줄 단위 텍스트 편집이라 주석·다른
 필드를 보존한다. 지원 형태는 블록형 SRS의 flow/block mapping
 links 또는 pr_url/ci_url 별칭이다. 시퀀스형 links(키와 같은
-열의 대시 포함)·스칼라 links(다음 줄 스칼라·flow mapping
-포함)·flow형 SRS·닫는 중괄호를 확신할 수 없는 flow links는
+열의 대시 포함)·스칼라 links(다음 줄 포함)·다음 줄 flow
+mapping·flow형 SRS·닫는 중괄호를 확신할 수 없는 flow links는
 파일을 건드리지 않고 실패를 알린다.
 기록된 spec-seed.yaml 변경은 사람이 커밋한다.
 이미 만든 PR/MR(CI 실패 후 재시도·웹 UI 생성)은
@@ -384,7 +384,7 @@ def _record_links_in_block(lines, block, pr_url, ci_url):
                     "않습니다 (mapping형 links로 바꾸세요)")
             if _line_indent(lines[j]) > child_indent and not re.match(
                     r"(?:\"(?:[^\"\\]|\\.)*\"|'(?:[^']|'')*'"
-                    r"|[^ \t#{\[>|&*!%@`,?][^:#]*?)"
+                    r"|[^ \t#{\[>|&*!%@`,?\"'][^:#]*?)"
                     r"\s*:(?:[ \t]+.*|[ \t]*#.*)?$", stripped):
                 raise ValueError(
                     f"{block['id']} links 형식을 확신할 수 없어 "

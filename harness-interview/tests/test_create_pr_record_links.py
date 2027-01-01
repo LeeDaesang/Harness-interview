@@ -1,4 +1,4 @@
-"""create_pr --record-links(0.12.30, 엣지 보완 0.12.31·0.12.32·0.12.33·0.12.34): links.pr/ci 기록."""
+"""create_pr --record-links(0.12.30, 엣지 보완 0.12.31·0.12.32·0.12.33·0.12.34·0.12.35): links.pr/ci 기록."""
 import importlib.util
 import json
 import os
@@ -151,6 +151,8 @@ class RecordLinksTextTest(unittest.TestCase):
         for child in ('      docs/adr/0001.md',
                       '      "docs/adr/0001.md"',
                       "      'docs/adr/0001.md'",
+                      '      "a: b"',
+                      "      'note: see below'",
                       '      >\n        docs/adr/0001.md',
                       '      |\n        docs/adr/0001.md'):
             seed = SEED.replace(

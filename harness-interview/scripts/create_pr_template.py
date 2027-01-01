@@ -21,9 +21,10 @@ CI 링크는 --ci-url이 없으면 2단계 이상에서 PR checks/MR pipelines
 주소로 유도하고, 1단계(draft)는 CI를 기다리지 않으므로 --ci-url이
 없으면 pr만 기록한다. 기록은 줄 단위 텍스트 편집이라 주석·다른
 필드를 보존한다. 지원 형태는 블록형 SRS의 flow/block mapping
-links 또는 pr_url/ci_url 별칭이며, 시퀀스·스칼라 links와 flow형
-SRS 등 형식을 확신할 수 없으면 파일을 건드리지 않고 실패를
-알린다. 기록된 spec-seed.yaml 변경은 사람이 커밋한다.
+links 또는 pr_url/ci_url 별칭이다. 시퀀스형 links(키와 같은
+열의 대시 포함)·스칼라 links·flow형 SRS·닫는 중괄호를 확신할
+수 없는 flow links는 파일을 건드리지 않고 실패를 알린다.
+기록된 spec-seed.yaml 변경은 사람이 커밋한다.
 이미 만든 PR/MR(CI 실패 후 재시도·웹 UI 생성)은
 --record-links --pr-url <URL>로 명령 실행 없이 기록만 한다
 (CI 통과를 검증하지 않으므로 체크 결과를 확인한 뒤 실행한다).
@@ -278,9 +279,47 @@ def _set_flow_key(inner, key, url):
                         + inner[value_end:])
         i += 1
     inner = inner.rstrip()
+    while inner.endswith(","):  # 끝 쉼표 flow에 붙이면 ,,가 된다
+        inner = inner[:-1].rstrip()
     if inner:
         return f"{inner}, {key}: {quoted}"
     return f"{key}: {quoted}"
+
+
+def _flow_mapping_span(value):
+    """flow mapping 값에서 (본문, 주석)을 뽑는다. 확신 불가면 None.
+
+    인용·중첩 괄호를 인식해 닫는 중괄호를 찾는다 — 주석 속
+    `}`를 닫는 중괄호로 오인해 pr/ci를 주석 안에 쓰지 않는다.
+    닫는 중괄호 뒤에는 주석만 허용하고, 주석이 닫는 중괄호보다
+    먼저 시작하면(같은 줄에서 닫히지 않음) None이다.
+    """
+    if not value.startswith("{"):
+        return None
+    depth = 0
+    i = 0
+    while i < len(value):
+        char = value[i]
+        if char in "\"'":
+            i = _flow_value_end(value, i)
+            continue
+        if char == "#" and i > 0 and value[i - 1] in " \t,{":
+            return None  # 주석 시작 — 이 줄에서 닫히지 않는다
+        if char in "{[":
+            depth += 1
+        elif char in "}]":
+            depth -= 1
+            if depth == 0:
+                if char != "}":
+                    return None
+                rest = value[i + 1:].strip()
+                if rest and not rest.startswith("#"):
+                    return None
+                return value[1:i], rest
+            if depth < 0:
+                return None
+        i += 1
+    return None
 
 
 def _record_links_in_block(lines, block, pr_url, ci_url):
@@ -309,13 +348,16 @@ def _record_links_in_block(lines, block, pr_url, ci_url):
     pairs = [("pr", pr_url)] + ([("ci", ci_url)] if ci_url else [])
     if links_idx is not None:
         value = lines[links_idx].split(":", 1)[1].strip()
-        comment = ""
-        flow = re.match(r"\{(.*)\}\s*(#.*)?$", value)
-        if flow:
-            inner = flow.group(1)
+        if value.startswith("{"):
+            span = _flow_mapping_span(value)
+            if span is None:
+                raise ValueError(
+                    f"{block['id']} links 형식을 확신할 수 없어 "
+                    f"기록하지 않습니다: {lines[links_idx].strip()}")
+            inner, comment_text = span
             for key, url in pairs:
                 inner = _set_flow_key(inner, key, url)
-            comment = f"  {flow.group(2)}" if flow.group(2) else ""
+            comment = f"  {comment_text}" if comment_text else ""
             lines[links_idx] = f"{pad}links: {{{inner}}}{comment}"
             return lines
         if value and not value.startswith("#"):
@@ -324,6 +366,19 @@ def _record_links_in_block(lines, block, pr_url, ci_url):
                 f"않습니다: {lines[links_idx].strip()}")
         # 블록형 links: 하위 pr/ci 줄 교체, 없으면 links 아래 삽입.
         # 하위 들여쓰기는 기존 하위 키에서 감지한다(4칸 스타일 등).
+        # 시퀀스 여부는 첫 비주석 하위 줄만으로 판정한다 — 키와
+        # 같은 열의 대시(PyYAML safe_dump 기본 출력)도 시퀀스이고,
+        # 매핑 내부 중첩 시퀀스는 시퀀스형 links가 아니다.
+        for j in range(links_idx + 1, end):
+            stripped = lines[j].strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if _line_indent(lines[j]) >= child_indent and (
+                    stripped == "-" or stripped.startswith("- ")):
+                raise ValueError(
+                    f"{block['id']} links가 시퀀스형이라 기록하지 "
+                    "않습니다 (mapping형 links로 바꾸세요)")
+            break
         child_end = links_idx + 1
         found = {}
         sub_indent = None
@@ -332,10 +387,6 @@ def _record_links_in_block(lines, block, pr_url, ci_url):
             if line.strip() and _line_indent(line) <= child_indent:
                 break
             if line.strip() and not line.strip().startswith("#"):
-                if line.strip() == "-" or line.strip().startswith("- "):
-                    raise ValueError(
-                        f"{block['id']} links가 시퀀스형이라 기록하지 "
-                        "않습니다 (mapping형 links로 바꾸세요)")
                 if sub_indent is None:
                     sub_indent = _line_indent(line)
                 if _line_indent(line) == sub_indent:
@@ -923,6 +974,8 @@ def main(argv=None):
                 if args.record_links:
                     retry.append(args.record_links)
                 retry += ["--pr-url", pr_url]
+                if args.ci_url:
+                    retry += ["--ci-url", args.ci_url]
                 if args.spec_seed != "spec-seed.yaml":
                     retry += ["--spec-seed", args.spec_seed]
                 print("links는 아직 기록하지 않았습니다. 체크를 고친 뒤 "

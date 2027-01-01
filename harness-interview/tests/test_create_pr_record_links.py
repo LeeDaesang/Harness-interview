@@ -1,4 +1,4 @@
-"""create_pr --record-links(0.12.30, 엣지 보완 0.12.31·0.12.32): links.pr/ci 기록."""
+"""create_pr --record-links(0.12.30, 엣지 보완 0.12.31·0.12.33·0.12.33): links.pr/ci 기록."""
 import importlib.util
 import json
 import os
@@ -135,6 +135,49 @@ class RecordLinksTextTest(unittest.TestCase):
         seed = SEED.replace(
             '    links: {doc: "docs/adr/0001.md"}',
             '    links:\n      - pr: "https://old.example/pull/1"')
+        with self.assertRaises(ValueError):
+            cpt.record_links_text(seed, ["SRS-001"], PR, CI)
+
+    def test_same_indent_sequence_links_rejected(self):
+        # PyYAML safe_dump 기본 출력: 대시가 links 키와 같은 열
+        seed = SEED.replace(
+            '    links: {doc: "docs/adr/0001.md"}',
+            '    links:\n    - pr: "https://old.example/pull/1"')
+        with self.assertRaises(ValueError):
+            cpt.record_links_text(seed, ["SRS-001"], PR, CI)
+
+    def test_nested_sequence_in_block_links_ok(self):
+        seed = SEED.replace(
+            '    links: {doc: "docs/adr/0001.md"}',
+            '    links:\n      tags:\n      - adr\n'
+            '      doc: "docs/adr/0001.md"')
+        out, _ = cpt.record_links_text(seed, ["SRS-001"], PR, CI)
+        self.assertIn('      pr: "%s"' % PR, out)
+        self.assertIn('      ci: "%s"' % CI, out)
+        self.assertIn('      - adr', out)
+
+    def test_flow_trailing_comma_not_doubled(self):
+        seed = SEED.replace(
+            'links: {doc: "docs/adr/0001.md"}',
+            'links: {doc: "docs/adr/0001.md",}')
+        out, _ = cpt.record_links_text(seed, ["SRS-001"], PR, CI)
+        self.assertIn(
+            'links: {doc: "docs/adr/0001.md", pr: "%s", ci: "%s"}'
+            % (PR, CI), out)
+        self.assertNotIn(",,", out)
+
+    def test_flow_comment_brace_not_closing(self):
+        for links in ('links: {} # }',
+                      'links: {doc: "docs/adr/0001.md"} # }'):
+            seed = SEED.replace(
+                'links: {doc: "docs/adr/0001.md"}', links)
+            out, _ = cpt.record_links_text(seed, ["SRS-001"], PR, CI)
+            self.assertIn('pr: "%s", ci: "%s"}  # }' % (PR, CI), out)
+
+    def test_flow_comment_before_close_rejected(self):
+        seed = SEED.replace(
+            'links: {doc: "docs/adr/0001.md"}',
+            'links: {doc: "docs/adr/0001.md" # }')
         with self.assertRaises(ValueError):
             cpt.record_links_text(seed, ["SRS-001"], PR, CI)
 
@@ -297,6 +340,15 @@ class MainStubTest(unittest.TestCase):
         self.assertIn("--record-links --pr-url " + PR
                       + " --spec-seed custom-seed.yaml", r.stderr)
         self.assertNotIn("--record-links  --pr-url", r.stderr)
+
+    def test_ci_failure_retry_hint_includes_ci_url(self):
+        work, script, seed, env = self.make_project(checks_exit=1)
+        custom_ci = "https://ci.example.com/run/9"
+        r = self.run_main(work, script, env, "--record-links",
+                          "--ci-url", custom_ci)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("--pr-url " + PR + " --ci-url " + custom_ci,
+                      r.stderr)
 
     def test_gitlab_ready_create_records_mr_and_ci(self):
         work, script, seed, env = self.make_project(provider="gitlab")

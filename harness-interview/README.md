@@ -1,6 +1,6 @@
 # harness-interview — 인터뷰로 하네스를 구성하는 메타 스킬
 
-버전 **0.12.32 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
+버전 **0.12.33 (파일럿 단계 — 트리거 실세션 미실측)** · 변경 내역은 [CHANGELOG.md](CHANGELOG.md), 라이선스는 [LICENSE](LICENSE)(MIT)를 보세요.
 
 "하네스 구성해줘" 한 줄로 추측해서 만들지 않습니다.
 **심층 인터뷰**(질문 방식; 기획 범위를 고르는 간이/심층(전체 기획) 인터뷰와는 다름 — 게이트 차원은 한 질문씩, 독립 차원은 frontier 라운드; 가장 약한 차원 공략, 선권고 후 승인/수정/기각,
@@ -314,7 +314,7 @@ RFP 아래 SRS와 계약 상세 팝업을 봅니다. 성공 목표·기준은 SR
 ```
 harness-interview/
 ├── SKILL.md                          # 메타 스킬 본체 (Phase 0~5, 본문에 버전 표기)
-├── harness-interview-가이드-v0.12.32.html  # 사용 가이드 (zip에 함께 포함)
+├── harness-interview-가이드-v0.12.33.html  # 사용 가이드 (zip에 함께 포함)
 ├── CHANGELOG.md                      # 버전별 변경 내역
 ├── LICENSE                           # MIT
 ├── references/
@@ -359,7 +359,7 @@ harness-interview/
 │   ├── harness-seed.example.yaml      # MSA 예시 seed
 │   ├── spec-seed.example.yaml         # 스펙 인터뷰 예시 seed
 │   └── tasks.example.yaml             # 랄프 루프 작업 원장 예시
-└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 1131개)
+└── tests/                             # 자동 테스트 (표준 라이브러리 unittest, 총 1137개)
     ├── test_harness.py
     ├── test_audit_remediation.py
     ├── test_perspective_questions.py
@@ -810,8 +810,9 @@ pr:
   않으므로 `--ci-url`이 없으면 pr만 기록합니다(ci가 있어야 done
   증거로 인정됩니다). 기록은 주석·다른 필드를 보존하는 줄 단위
   편집입니다. 지원 형태는 블록형 SRS의 flow/block mapping
-  `links` 또는 `pr_url`/`ci_url` 별칭이며, 시퀀스·스칼라
-  `links`와 flow형 SRS 등 형식을 확신할 수 없으면 파일을
+  `links` 또는 `pr_url`/`ci_url` 별칭입니다. 시퀀스형
+  `links`(키와 같은 열의 대시 포함)·스칼라 `links`·flow형
+  SRS·닫는 중괄호를 확신할 수 없는 flow `links`는 파일을
   건드리지 않고 실패를 알립니다. 기록된 `spec-seed.yaml`
   변경은 사람이 커밋합니다. 이미 만든 PR/MR(CI 실패 후
   재시도·웹 UI 생성)은 `--record-links --pr-url <URL>`로
@@ -1435,7 +1436,7 @@ seed로 렌더돼 `create_pr.py`가 있어야 하며, 단계에 따라 Draft PR�
   `interview.decisions`에 permission/verification 근거가 없거나,
   샌드박스를 끄거나 deny를 비웠는데 `interview.risk_acceptance`가 없는 경우입니다.
   seed에 근거와 위험 수용 사유를 채워 넣으면 됩니다. seed 형식 자체의
-  `version: 1`은 패키지 버전(현재 0.12.32)과 별개의 seed 스키마 버전입니다.
+  `version: 1`은 패키지 버전(현재 0.12.33)과 별개의 seed 스키마 버전입니다.
 - 구버전 seed에 `targets`가 없으면 claude-code만으로 간주합니다.
   `verification.tdd` 값이 있으면 확정된 값으로 보고 다시 묻지 않으며,
   없으면 미확정으로 보고 생성 문서에 구현 착수 전 TDD 모드 선택 안내가

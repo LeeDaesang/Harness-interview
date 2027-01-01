@@ -1,4 +1,4 @@
-"""create_pr --record-links(0.12.30, 엣지 보완 0.12.31·0.12.33·0.12.33): links.pr/ci 기록."""
+"""create_pr --record-links(0.12.30, 엣지 보완 0.12.31·0.12.32·0.12.33·0.12.34): links.pr/ci 기록."""
 import importlib.util
 import json
 import os
@@ -145,6 +145,35 @@ class RecordLinksTextTest(unittest.TestCase):
             '    links:\n    - pr: "https://old.example/pull/1"')
         with self.assertRaises(ValueError):
             cpt.record_links_text(seed, ["SRS-001"], PR, CI)
+
+    def test_next_line_scalar_links_rejected(self):
+        # links: 다음 줄이 스칼라(plain·인용·블록)면 끼워 넣지 않는다
+        for child in ('      docs/adr/0001.md',
+                      '      "docs/adr/0001.md"',
+                      "      'docs/adr/0001.md'",
+                      '      >\n        docs/adr/0001.md',
+                      '      |\n        docs/adr/0001.md'):
+            seed = SEED.replace(
+                '    links: {doc: "docs/adr/0001.md"}',
+                '    links:\n' + child)
+            with self.assertRaises(ValueError, msg=child):
+                cpt.record_links_text(seed, ["SRS-001"], PR, CI)
+
+    def test_next_line_flow_mapping_links_rejected(self):
+        seed = SEED.replace(
+            '    links: {doc: "docs/adr/0001.md"}',
+            '    links:\n      {doc: "docs/adr/0001.md"}')
+        with self.assertRaises(ValueError):
+            cpt.record_links_text(seed, ["SRS-001"], PR, CI)
+
+    def test_quoted_key_block_links_ok(self):
+        seed = SEED.replace(
+            '    links: {doc: "docs/adr/0001.md"}',
+            '    links:\n      "doc": "docs/adr/0001.md"')
+        out, _ = cpt.record_links_text(seed, ["SRS-001"], PR, CI)
+        self.assertIn('      pr: "%s"' % PR, out)
+        self.assertIn('      ci: "%s"' % CI, out)
+        self.assertIn('      "doc": "docs/adr/0001.md"', out)
 
     def test_nested_sequence_in_block_links_ok(self):
         seed = SEED.replace(

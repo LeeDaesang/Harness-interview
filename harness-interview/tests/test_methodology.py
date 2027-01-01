@@ -34,10 +34,10 @@ class TestMethodologyDocs(unittest.TestCase):
                 self.assertIn(token, text)
 
         # 버전 동기화
-        self.assertIn("0.12.33", readme)
-        self.assertIn("버전: 0.12.33", skill)
+        self.assertIn("0.12.34", readme)
+        self.assertIn("버전: 0.12.34", skill)
         self.assertIn("## 0.9.2", read("CHANGELOG.md"))
-        self.assertIn('SKILL_VERSION = "0.12.33"',
+        self.assertIn('SKILL_VERSION = "0.12.34"',
                       read("scripts/render_harness.py"))
 
 

@@ -22,8 +22,9 @@ CI 링크는 --ci-url이 없으면 2단계 이상에서 PR checks/MR pipelines
 없으면 pr만 기록한다. 기록은 줄 단위 텍스트 편집이라 주석·다른
 필드를 보존한다. 지원 형태는 블록형 SRS의 flow/block mapping
 links 또는 pr_url/ci_url 별칭이다. 시퀀스형 links(키와 같은
-열의 대시 포함)·스칼라 links·flow형 SRS·닫는 중괄호를 확신할
-수 없는 flow links는 파일을 건드리지 않고 실패를 알린다.
+열의 대시 포함)·스칼라 links(다음 줄 스칼라·flow mapping
+포함)·flow형 SRS·닫는 중괄호를 확신할 수 없는 flow links는
+파일을 건드리지 않고 실패를 알린다.
 기록된 spec-seed.yaml 변경은 사람이 커밋한다.
 이미 만든 PR/MR(CI 실패 후 재시도·웹 UI 생성)은
 --record-links --pr-url <URL>로 명령 실행 없이 기록만 한다
@@ -366,9 +367,12 @@ def _record_links_in_block(lines, block, pr_url, ci_url):
                 f"않습니다: {lines[links_idx].strip()}")
         # 블록형 links: 하위 pr/ci 줄 교체, 없으면 links 아래 삽입.
         # 하위 들여쓰기는 기존 하위 키에서 감지한다(4칸 스타일 등).
-        # 시퀀스 여부는 첫 비주석 하위 줄만으로 판정한다 — 키와
-        # 같은 열의 대시(PyYAML safe_dump 기본 출력)도 시퀀스이고,
-        # 매핑 내부 중첩 시퀀스는 시퀀스형 links가 아니다.
+        # 첫 비주석 하위 줄만으로 형태를 판정한다 — 키와 같은 열의
+        # 대시(PyYAML safe_dump 기본 출력)도 시퀀스이고, 매핑 내부
+        # 중첩 시퀀스는 시퀀스형 links가 아니다. links보다 깊은 첫
+        # 줄이 블록 매핑 키 줄이 아니면(다음 줄 스칼라·블록 스칼라·
+        # flow mapping 등) 그 위에 pr/ci를 끼워 넣어 YAML을 깨뜨릴
+        # 수 있어 무변경 거부한다. 따옴표 키 매핑은 정상이다.
         for j in range(links_idx + 1, end):
             stripped = lines[j].strip()
             if not stripped or stripped.startswith("#"):
@@ -378,6 +382,13 @@ def _record_links_in_block(lines, block, pr_url, ci_url):
                 raise ValueError(
                     f"{block['id']} links가 시퀀스형이라 기록하지 "
                     "않습니다 (mapping형 links로 바꾸세요)")
+            if _line_indent(lines[j]) > child_indent and not re.match(
+                    r"(?:\"(?:[^\"\\]|\\.)*\"|'(?:[^']|'')*'"
+                    r"|[^ \t#{\[>|&*!%@`,?][^:#]*?)"
+                    r"\s*:(?:[ \t]+.*|[ \t]*#.*)?$", stripped):
+                raise ValueError(
+                    f"{block['id']} links 형식을 확신할 수 없어 "
+                    f"기록하지 않습니다: {stripped}")
             break
         child_end = links_idx + 1
         found = {}
